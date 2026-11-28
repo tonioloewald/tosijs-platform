@@ -39,6 +39,7 @@ time, carry the entry with the code.
 | [D26](#d26) | Game rooms: one room interface, two backends (our own host, and Firebase as an option whose scale is unproven); relay-only first | this repo + the room client + Manta |
 | [D27](#d27) | Rooms v1: our host only, on the preview box, with host-issued guest tokens; Firebase deferred (amends D26) | this repo + tosijs-rooms |
 | [D28](#d28) | The blog and asset manager are installable extensions of the core, built and published from this repo (amends D1) | this repo |
+| [D29](#d29) | Search for agents: `/.well-known/search` is a core feature, returning exactly what an anonymous listing returns | this repo (mechanism) + each extension (its searchable collections) |
 
 ---
 
@@ -791,4 +792,45 @@ owner)* Amends D1 and ROADMAP's "move client out".
 - **Lands here:** D11 (one definition of published), and the tosijs-blog parts of D20 and D24.
 - **Still open:** the package shape (subpath exports of `service-compris`, or separate packages
   published from this repo); and the order of the gaps, which ROADMAP will plan.
+
+---
+
+## D29
+**Sites answer agents' searches themselves. `/.well-known/search` is a core feature, and it
+returns exactly what an anonymous listing returns.** *(2026-11-28, owner)*
+
+Cloudflare's Search for Agents (beta, 2026-11-25) gives a site a search endpoint so agents query
+it instead of crawling it. It answers `GET /.well-known/search?q=…` (and the `QUERY` method, RFC
+10008) in Markdown: ranked passages with their scores, never a generated answer. Four `agent:*`
+meta tags in each page's head advertise it. Cloudflare documents it by example, not as a spec.
+The platform serves the same contract itself, on every host it runs on, without Cloudflare.
+
+- **Core, not the blog** (owner: a feature to provide "intrinsically"). Search works the same way
+  for any collection whose documents are public pages, so it belongs to content management, and
+  under D28 the core may not make it a blog feature. A manifest switches it on for its
+  collections; the blog does so for `blog:post` and `blog:page`.
+- **Search is public, as SSR is (D10).** The index holds what an anonymous listing returns and
+  nothing else. It is built as the public principal, at one enforcement point, with the listing's
+  own access check rather than a second one. A draft can be read by its link but is never listed,
+  so it is never searchable; a page needs `public` and `visible`. Search over an author's own
+  drafts would be a different feature.
+- **A searchable collection declares its documents' public URL.** A hit must name the page it
+  came from. Today the `/blog/<y>/<m>/<d>/<path>` pattern is written out in three places
+  (`functions/src/sitemap.ts`, `functions/src/render/site.ts`, `src/blog.ts`), the kind of drift
+  D8 names. The declaration is D8's route contribution: the sitemap, RSS, rendering and search all
+  take the URL from it. Its form is the same question as D28's server-side gap (#4309 step 4), so
+  the two are designed together.
+- **Why not switch Cloudflare's on:** it crawls the rendered site once a day and converts the
+  HTML back to Markdown, while the platform holds the Markdown source and knows the moment it
+  changes. And the platform runs on Firebase and on its own Bun host; its features do not depend
+  on one CDN.
+- **Composes with D9:** the agent-facing surface (docs, LLMs.txt, and now search) is served by the
+  platform, not bolted on per site.
+- **Still open:** keyword ranking first, or keyword and semantic from the start (semantic costs
+  an embedding call on every save); updating the index on write, as render on store does (D23);
+  the meta tags in every rendered page, under a switch in `config`; answering
+  `Accept: text/markdown` with a post's Markdown (Cloudflare's Markdown for Agents); and whether
+  Firebase Hosting passes `QUERY` to a function at all.
+
+Board: #4388.
 
