@@ -149,6 +149,25 @@ export interface MintInput {
 const isStringArray = (v: unknown): v is string[] =>
   Array.isArray(v) && v.every((x) => typeof x === 'string')
 
+/**
+ * Asking for `GET` asks for `LIST` too (#35). A list is a GET on the wire
+ * (`GET /docs`, the `since=` delta included), but the decision kernel checks it
+ * as a method of its own, so a token minted with `['GET']`, the obvious
+ * spelling of read-only, read single documents and found every list empty,
+ * behind the opaque 404. `LIST` is added when the token is asked for rather
+ * than implied by `GET` at each request: the consent page then shows exactly
+ * what the token will carry, and tokens already minted keep exactly what they
+ * were approved with. Anything that is not a list of strings is returned
+ * as-is, for the caller's own validation to refuse.
+ */
+export function withListForGet(methods: unknown): unknown {
+  if (!isStringArray(methods) || !methods.includes('GET') || methods.includes('LIST')) {
+    return methods
+  }
+  const after = methods.indexOf('GET') + 1
+  return [...methods.slice(0, after), 'LIST', ...methods.slice(after)]
+}
+
 export function decideMint(input: MintInput): MintDecision {
   const problems: string[] = []
   const fail = (m: string) => problems.push(m)
@@ -224,7 +243,7 @@ export function decideMint(input: MintInput): MintDecision {
       label: input.label.trim(),
       caveats: {
         roles: c.roles as string[],
-        methods: (c.methods as string[]) ?? [...DEFAULT_METHODS],
+        methods: (withListForGet(c.methods) as string[] | undefined) ?? [...DEFAULT_METHODS],
         ...(c.collections ? { collections: c.collections as string[] } : {}),
       },
       expiresAt: new Date(Date.parse(input.nowIso) + input.ttlMs).toJSON(),

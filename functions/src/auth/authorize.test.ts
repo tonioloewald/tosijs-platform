@@ -283,6 +283,31 @@ describe('what an anonymous caller can make the host store per request', () => {
   })
 })
 
+describe('a read-only request is shown as what the token will carry (#35)', () => {
+  const pinned = (methods: unknown) =>
+    (start({ caveats: { roles: ['author'], methods } }) as { record: AuthorizeRequest }).record
+      .caveats.methods
+
+  test("['GET'] is pinned at start as GET and LIST", () => {
+    expect(pinned(['GET'])).toEqual(['GET', 'LIST'])
+  })
+
+  test('no methods stays absent (the defaults include LIST); other lists are kept', () => {
+    expect(pinned(undefined)).toBeUndefined()
+    expect(pinned(['GET', 'LIST', 'POST'])).toEqual(['GET', 'LIST', 'POST'])
+    expect(pinned(['POST'])).toEqual(['POST'])
+  })
+
+  test('the consent page names LIST, so the approver sees the token can list', async () => {
+    const { consentPage } = await import('./consent-page')
+    const started = start({ caveats: { roles: ['author'], methods: ['GET'] } }) as {
+      record: AuthorizeRequest
+    }
+    const html = consentPage({ ...started.record, _id: 'r1', status: 'pending' }, 'r1')
+    expect(html).toContain('<code>LIST</code>')
+  })
+})
+
 describe('the consent page with a hostile request (0.4.0 re-review)', () => {
   test('nothing an anonymous caller wrote reaches the page as markup', async () => {
     const { consentPage } = await import('./consent-page')

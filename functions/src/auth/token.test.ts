@@ -123,7 +123,7 @@ describe('minting attenuates and nothing else', () => {
     expect(d.status).toBe('minted')
     expect(
       (d as { record: { caveats: { methods: string[] } } }).record.caveats.methods
-    ).toEqual(['GET', 'DELETE'])
+    ).toEqual(['GET', 'LIST', 'DELETE'])
   })
 
   test('an invented method is refused', () => {
@@ -212,6 +212,52 @@ describe('authority is recomputed live — the whole design', () => {
     const expires = NOW_MS + DAY
     expect(tokenAuthority(record(), [ROLES.author], expires - 1).status).toBe('ok')
     expect(tokenAuthority(record(), [ROLES.author], expires).status).toBe('refused')
+  })
+})
+
+describe('a read-only token can list (#35)', () => {
+  const methodsOf = (d: ReturnType<typeof decideMint>) =>
+    (d as { record: { caveats: { methods: string[] } } }).record.caveats.methods
+
+  test("['GET'] mints as GET and LIST: a list is a GET on the wire", () => {
+    expect(methodsOf(mint({ caveats: { roles: [ROLES.author], methods: ['GET'] } }))).toEqual([
+      'GET',
+      'LIST',
+    ])
+  })
+
+  test('the minted read-only token reaches a list, and still nothing that writes', () => {
+    const d = mint({ caveats: { roles: [ROLES.author], methods: ['GET'] } })
+    const minted = { ...(d as { record: TokenRecord }).record, hash: 'h', _id: 't1' }
+    const a = tokenAuthority(minted, [ROLES.author], NOW_MS) as Extract<
+      TokenAuthority,
+      { status: 'ok' }
+    >
+    expect(caveatsAllow(a, 'LIST', 'virta:event')).toBe(true)
+    expect(caveatsAllow(a, 'GET', 'virta:event')).toBe(true)
+    for (const m of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+      expect(caveatsAllow(a, m, 'virta:event')).toBe(false)
+    }
+  })
+
+  test('a list that already names LIST, or has no GET, is kept as asked', () => {
+    expect(
+      methodsOf(mint({ caveats: { roles: [ROLES.author], methods: ['LIST', 'GET'] } }))
+    ).toEqual(['LIST', 'GET'])
+    expect(methodsOf(mint({ caveats: { roles: [ROLES.author], methods: ['POST'] } }))).toEqual([
+      'POST',
+    ])
+  })
+
+  test('a token minted before this keeps exactly what it was approved with', () => {
+    // GET does not imply LIST at request time: only new requests are widened,
+    // and only where the approver sees it.
+    const a = tokenAuthority(
+      record({ caveats: { roles: [ROLES.author], methods: ['GET'] } }),
+      [ROLES.author],
+      NOW_MS
+    ) as Extract<TokenAuthority, { status: 'ok' }>
+    expect(caveatsAllow(a, 'LIST', 'virta:event')).toBe(false)
   })
 })
 

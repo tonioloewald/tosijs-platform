@@ -94,6 +94,13 @@ when content is stored (D22, D23).
   nothing**, and the parked upgrade was reported as installed.
 - Stored-data validators no longer fail a document for the fields the endpoint
   stamps (`_by` and friends).
+- **A read-only token could not list** (#35). A token asked for with
+  `methods: ['GET']` read single documents, but every `GET /docs` (the
+  `since=` delta included) is checked as `LIST`, so lists came back as an
+  opaque 404, like an empty collection. Asking for `GET` now records `LIST`
+  beside it, at `/token` and when an `/authorize` request starts, so the
+  consent page shows both. Tokens minted before this keep exactly what they
+  were approved with: mint a new one to list.
 
 ### Upgrading a host
 

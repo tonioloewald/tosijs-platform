@@ -490,6 +490,9 @@ on **every request** as `rolesOf(principal) ∩ caveats.roles`. So:
   interactive session, not to a secret in a file;
 - a token cannot mint another token;
 - `DELETE` is not in the default methods. Ask for it explicitly.
+- `methods: ['GET']` is read-only, and the token records `GET` and `LIST`: a
+  list (`GET /docs`, the `since=` delta included) is checked as `LIST`. A token
+  minted with only `GET` before this cannot list; mint a new one.
 
 **The token is the provenance.** Its label — machine × repo — travels with every
 write it makes, so "which agent wrote this" is answerable from the record rather

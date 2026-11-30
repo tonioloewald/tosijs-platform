@@ -51,6 +51,7 @@
  */
 
 import { createHash, randomBytes } from 'crypto'
+import { withListForGet } from './token'
 
 /** Unregistered, so deny-default makes it unreachable through /doc. */
 export const AUTHORIZE_COLLECTION = 'system:authorize'
@@ -120,6 +121,14 @@ export interface StartInput {
  */
 export const MAX_REQUEST_BYTES = 4096
 
+/**
+ * The caveats as the token will carry them, pinned at start so the consent
+ * page shows exactly that: a read-only request (`['GET']`) appears as GET and
+ * LIST (#35, `withListForGet`).
+ */
+const pinnedCaveats = (caveats: Record<string, unknown>): Record<string, unknown> =>
+  caveats.methods === undefined ? caveats : { ...caveats, methods: withListForGet(caveats.methods) }
+
 export function decideStart(input: StartInput): StartDecision {
   const problems: string[] = []
   const fail = (m: string) => problems.push(m)
@@ -173,7 +182,7 @@ export function decideStart(input: StartInput): StartDecision {
     status: 'started',
     record: {
       label: (input.label as string).trim(),
-      caveats: caveats as Record<string, unknown>,
+      caveats: pinnedCaveats(caveats as Record<string, unknown>),
       // Carried through so the token's own lifetime is decided by the CLI at
       // start and approved along with everything else.
       ttlMs: Number(
