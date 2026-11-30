@@ -11,6 +11,7 @@
 import { onRequest } from 'firebase-functions/v2/https'
 import { defineSecret } from 'firebase-functions/params'
 import { PUBLIC_ENDPOINT } from '../../endpoint-options'
+import type { HttpRequest, HttpResponse } from '../../http'
 import type { Endpoint } from '../../kernel'
 
 export const firebaseEndpoint = ({ handler, secrets, timeoutSeconds }: Endpoint) =>
@@ -20,5 +21,10 @@ export const firebaseEndpoint = ({ handler, secrets, timeoutSeconds }: Endpoint)
       ...(secrets?.length ? { secrets: secrets.map((name) => defineSecret(name)) } : {}),
       ...(timeoutSeconds ? { timeoutSeconds } : {}),
     },
-    handler
+    // Since 7.4, firebase-functions types its request and response with
+    // Express 5's types, while the port (http.ts) uses Express 4's, matching
+    // the `express` this package depends on. The types differ only by what
+    // Express 5 removed (`req.param()`, `res.sendfile()`), which no handler
+    // calls, so these casts are the one place the two type versions meet.
+    (req, res) => handler(req as unknown as HttpRequest, res as unknown as HttpResponse)
   )
