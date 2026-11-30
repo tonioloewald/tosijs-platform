@@ -15,12 +15,11 @@
  */
 import { describe, test, expect } from 'bun:test'
 import { readFileSync } from 'fs'
-import { unenforcedKeywords } from 'tosijs-schema'
+import { unenforcedKeywords, validate as schemaValidate } from 'tosijs-schema'
 import { validateManifest, type Manifest } from './manifest'
 import { compileManifest } from './compile'
 import { ROLES, anonymousUser, type RoleName, type UserRoles } from '../collections/roles'
 import { ALL, getMethodAccess, type CollectionMap, type REST_METHOD } from '../collections/access'
-import { validate as schemaValidate } from 'tosijs-schema'
 import { decidePut, isPublicArea } from '../collections/blob'
 
 const manifest = JSON.parse(

@@ -34,11 +34,17 @@ if (
 }
 const CLEAR = `http://${HOST}/emulator/v1/projects/${PROJECT}/databases/(default)/documents`
 
+// Ask Firestore's REST API for a document, not just whether the port answers:
+// anything can listen on 8080 (a `python -m http.server` did, and every test
+// here then timed out instead of skipping). The emulator answers with a JSON
+// body (404 or 403 under the deny-all rules); a web server answers with HTML.
 let running = false
 try {
-  running = (
-    await fetch(`http://${HOST}/`, { signal: AbortSignal.timeout(2000) })
-  ).ok
+  const res = await fetch(
+    `http://${HOST}/v1/projects/${PROJECT}/databases/(default)/documents/probe/probe`,
+    { signal: AbortSignal.timeout(2000) }
+  )
+  running = (res.headers.get('content-type') ?? '').includes('application/json')
 } catch {
   running = false
 }
