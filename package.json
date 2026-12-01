@@ -121,6 +121,26 @@
       "dist",
       "dist-lib"
     ],
+    "securityEntries": [
+      "functions/src/kernel.ts",
+      "functions/src/index.ts",
+      "functions/src/adapters/bun/serve.ts",
+      "functions/src/adapters/bun/rooms-host.ts",
+      "firestore.rules",
+      "storage.rules",
+      "firebase.json",
+      "manifests/blog.json",
+      "extensions/assets/manifest.json",
+      "lib/index.ts",
+      "extensions/assets/index.ts",
+      "src/firebase.ts",
+      "scripts/cli-login.js",
+      "scripts/claim.js",
+      "scripts/sandbox-lib.js",
+      "scripts/seed-registry.js",
+      "scripts/install-manifest.js",
+      "scripts/deploy-rooms-host.ts"
+    ],
     "auditExemptions": {
       "GHSA-m9gg-hp2v-232j": {
         "reason": "@grpc/grpc-js 1.9.x, reached only through the firebase client SDK (a devDependency): @firebase/firestore pins ~1.9.0 even in its latest release (Firebase 13), so no in-range or major upgrade fixes it. The browser build uses Firestore's webchannel transport, and dist/ contains no grpc-js; the advisory concerns getAuthContext on a gRPC server, which nothing here runs. Re-check when @firebase/firestore moves off ~1.9.",
