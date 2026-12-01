@@ -207,11 +207,12 @@ describe('serving the platform from a data directory', () => {
     })
 
     test('the dev site on localhost is answered, by its own origin rather than *', async () => {
-      const res = await fetch(fn('hello'), { headers: { Origin: 'https://localhost:8020' } })
+      // Its own client address: rate limits count per address, process-wide, across test files.
+      const res = await fetch(fn('hello'), { headers: { Origin: 'https://localhost:8020', 'X-Forwarded-For': '198.51.100.40' } })
       expect(res.status).toBe(200)
       expect(res.headers.get('access-control-allow-origin')).toBe('https://localhost:8020')
       expect(res.headers.get('vary')).toContain('Origin')
-      expect((await raw(functionPath('hello'), { Host: `localhost:${port()}` })).status).toBe(200)
+      expect((await raw(functionPath('hello'), { Host: `localhost:${port()}`, 'X-Forwarded-For': '198.51.100.41' })).status).toBe(200)
     })
 
     test('a room socket opened by another site is refused; one from this machine opens', async () => {
@@ -244,7 +245,9 @@ describe('serving the platform from a data directory', () => {
     try {
       for (const url of [`http://127.0.0.1:${inside.port}/secret`, `http://localhost:${inside.port}/redir`]) {
         // No Origin: from another site, the M3 guard would refuse it before cachedQuery ran.
-        const res = await fetch(`${fn('cachedQuery')}?url=${encodeURIComponent(url)}`)
+        const res = await fetch(`${fn('cachedQuery')}?url=${encodeURIComponent(url)}`, {
+          headers: { 'X-Forwarded-For': '198.51.100.42' }, // its own address, as above
+        })
         expect([url, res.status]).toEqual([url, 400])
         expect(await res.text()).not.toContain('from-inside')
       }

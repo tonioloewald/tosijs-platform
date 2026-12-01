@@ -26,7 +26,10 @@ const VERBOSE = process.argv.includes('--verbose')
 const steps = [
   { name: 'build the published library', cmd: 'bun run build:lib' },
   { name: 'typecheck', cmd: 'bun run typecheck' },
-  { name: 'client tests', cmd: 'bun test' },
+  // Named roots: a bare `bun test` here also matches functions/src and runs it
+  // under the client's happy-dom preload, where the rooms socket test hangs
+  // the run (0.4.0 review V1).
+  { name: 'client tests', cmd: 'bun test ./src ./scripts ./extensions' },
   { name: 'functions tests', cmd: 'bun test', cwd: path.join(root, 'functions') },
   { name: 'functions lint', cmd: 'npm run lint', cwd: path.join(root, 'functions') },
   { name: 'the tarball imports', cmd: 'bun scripts/verify-package.js' },
