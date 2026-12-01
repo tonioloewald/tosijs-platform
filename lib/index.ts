@@ -36,16 +36,17 @@
  * Everything is dependency-injected, so it runs in a test with no emulator, no
  * network and no clock.
  *
- * ## Stability (0.2.x, 0.3.x)
+ * ## Stability (0.2.x to 0.4.x)
  *
  * Settled, and changed within 0.2.x only to fix bugs: the exports below, the
  * `WriteOutcome` shape and its rejection reasons, the lattice-join semantics of
  * `getMethodAccess`, and the role vocabulary. A NEW rejection reason is a minor
  * release — it breaks exhaustive `switch`es, so it will be announced.
  *
- * New in 0.3.0 and provisional through 0.3.x: the storage-area decisions. Their
- * wire behaviour (BETA.md "Store files") is settled; the function shapes may
- * still move.
+ * New in 0.3.0 and still provisional through 0.4.x: the storage-area
+ * decisions. Their wire behaviour (BETA.md "Store files") is settled; the
+ * function shapes may still move. `service-compris/assets` (D28) is new in
+ * 0.4.0 and provisional through 0.4.x.
  *
  * Still provisional, and each will change this API when it lands:
  * `isWriteAllowed` (the monotonicity property depends on it) and schema-valued

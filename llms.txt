@@ -5,10 +5,11 @@
 > no function deployment, no code review, no redeploy. Agents authenticate with
 > scoped tokens that attenuate their human's authority and die when it does.
 
-Status: **0.2.1**, 2026-09-26 (0.2.0 was the first stable release). Two production hosts run it:
+Status: **0.4.0** (0.2.0 was the first stable release). Two production hosts run it:
 tosijs-virta's (the first consumer, which broke the betas and got every break fixed) and
-loewald.com. Verified against a real deployed host on every change: 99 checks across
-six ceremonies (`scripts/verify-*.js`).
+loewald.com. Verified against a real deployed host by seven acceptance scripts
+(`scripts/verify-*.js`). The same endpoints also run in one Bun process on SQLite
+(`bun run serve:local`), with no Firebase.
 
 ## Start here
 
@@ -33,9 +34,10 @@ six ceremonies (`scripts/verify-*.js`).
 4. **In a manifest, `access` is an array, not a role-keyed object.** (The kernel's
    compiled `CollectionConfig` keys it by role.) Grants join as a lattice, so order is
    meaningless and holding more roles never grants less.
-5. **A fresh function may answer `401` with HTML from *Google*, not from us.** It needs
-   an `allUsers` run.invoker binding. Ours carry CORS and rate-limit headers; that is
-   the tell. `provision-sandbox.js` grants them.
+5. **A fresh function may answer `401` with HTML from *Google*, not from us.** It is
+   not publicly invocable. Every endpoint declares `invoker: 'public'` in code
+   (`functions/src/endpoint-options.ts`), so redeploying fixes it. Ours carry CORS and
+   rate-limit headers; that is the tell.
 6. **Errors are `{error: "<code>", message, details?}`.** Switch on the code; the
    prose is free to change. Opaque `404`s carry no detail, by design. The codes, with
    statuses and when each fires, are the table under "Errors" in BETA.md.
@@ -48,14 +50,20 @@ six ceremonies (`scripts/verify-*.js`).
   `POST`/`PUT`/`PATCH` take `{p, data}` in the body. `?p=coll/field=value` resolves
   by a field in `unique` or `tagFields`.
 - `/docs` — collection queries (`?p=`, `c=` limit, `f=` fields, `o=` order), the
-  delta cursor (`since=<seq>` → `{rows, cursor, more}`), and `POST {writes:[…]}`
-  for an atomic multi-document commit.
+  delta cursor (`since=<seq>` → `{rows, cursor, more}`), `modifiedAfter=<ISO time>`
+  (documents edited since, newest first), and `POST {writes:[…]}` for an atomic
+  multi-document commit.
 - `/install` — `POST {manifest, approving?}` installs or upgrades; `GET` lists;
   `DELETE ?name=` revokes. Requires `configurator`, and specifically **not** `owner`.
   `GET ?name=<ns>` answers `{name, version, status}` to any authenticated
-  principal, tokens included.
-- `/claim` — `GET` publishes a nonce; write it into the datastore by hand to prove
-  ownership, then `POST` (authenticated) to mint the first `configurator`.
+  principal, tokens included. Or approve in a browser: `POST ?action=propose` needs no
+  credentials and returns a link (`GET ?request=<id>`, a dry run and an Approve button
+  for a configurator); `?action=preview|approve|status`. `scripts/install-manifest.js`
+  does this.
+- `/claim` — `GET` publishes a nonce; write it into the datastore to prove ownership,
+  then `POST` (authenticated) to mint the first `configurator`. `bun scripts/claim.js
+  --alias <host> [--for <email>]` does both and opens `/claim?page`, where that person
+  signs in and clicks Claim.
 - `/token` — `POST` mints a scoped token, `GET` lists your own, `DELETE ?id=` revokes.
 - `/blob` — files in a **storage area** (a manifest collection with `blob: {maxBytes,
   contentTypes?}`). `PUT/GET/DELETE /blob/<area>/<path>`; `POST {op:"move", from, to}`.
@@ -63,9 +71,12 @@ six ceremonies (`scripts/verify-*.js`).
   written only through `/blob`. 25 MB ceiling. See BETA.md "Store files".
 - `/authorize` — the browser loop that gives a CLI its first token.
   `?action=start|approve|exchange|config`; `GET ?request=<id>` is the consent page.
-- `/esm`, `/stored`, `/gen`, `/prefetch`, `/cachedQuery`, `/user`, `/sitemap` — the
-  older surface. See `docs/`, but trust the code over the file paths in it: they
-  predate the `collections/` reorganisation.
+- `/room` and the `/rooms` WebSocket — game rooms (D26, D27), on Bun hosts only (Cloud
+  Functions cannot hold a socket). The rooms host serves them alone, with guest tokens;
+  the client is `tosijs-rooms`.
+- `/esm`, `/stored`, `/gen`, `/prefetch`, `/cachedQuery` (fetches public addresses
+  only), `/user`, `/sitemap` — the older surface. See `docs/`, but trust the code over
+  the file paths in it: they predate the `collections/` reorganisation.
 
 ## Rules a manifest lives by
 
@@ -112,21 +123,30 @@ secret is shown once and never stored, only hashed.
 
 ## Repository shape
 
-- `functions/src/collections/` — the portable decision kernel. No Firebase imports.
-  The `service-compris` npm package publishes part of it: `write-pipeline`, `access`
-  and `roles` (plus `auth/caveats`), through `lib/index.ts`.
-- The platform's OWN collections (`post`, `page`, `role`, …) can be served from stored
-  configs in `system:registry` (`PLATFORM_CONFIGS_FROM_REGISTRY=true`, off by default).
-  Seed them with `scripts/seed-registry.js` and `--check` BEFORE turning it on; with the
-  switch on and nothing seeded, those collections are inaccessible.
+- `functions/src/collections/` — the portable decision kernel. The `service-compris`
+  npm package publishes part of it: `write-pipeline`, `access` and `roles` (plus
+  `auth/caveats`), through `lib/index.ts`. No kernel file names a vendor: the
+  datastore, files, identity, logger and HTTP are ports, with adapters in
+  `functions/src/adapters/` (Firebase; SQLite and Bun for `serve:local`).
+- Blog posts and pages are NOT platform collections. They are `blog:post` and
+  `blog:page`, from the blog manifest (`manifests/blog.json`, D28); a host has them
+  once it is installed. The asset manager is `service-compris/assets`, with its own
+  manifest.
+- The platform's OWN collections (`role`, `config`, `module`, …) can be served from
+  stored configs in `system:registry` (`PLATFORM_CONFIGS_FROM_REGISTRY=true`, off by
+  default; on in production). Seed them with `scripts/seed-registry.js` and `--check`
+  BEFORE turning it on; with the switch on and nothing seeded, those collections are
+  inaccessible.
 - `functions/src/install/`, `functions/src/auth/` — install and auth, each split into
   pure decisions plus a thin HTTP handler. If it is a judgement, it belongs in the
   pure half where it runs without a cloud.
-- `scripts/verify-*.js` — acceptance against a LIVE host, six ceremonies:
-  install, token, authorize, sequence, batch, provenance. `--alias <name>`
+- `scripts/verify-*.js` — acceptance against a LIVE host, seven ceremonies:
+  install, token, authorize, sequence, batch, provenance, blob. `--alias <name>`
   targets a project. Run these first on a new host; if they pass, anything you
   hit afterwards is your manifest or our design, not a broken deploy.
-- `src/` — client code, which is **leaving**. Do not build on it; see ROADMAP.md.
+- `src/` and `extensions/` — the blog and the asset manager, which stay here as
+  installable extensions of the core (D28). Generic client pieces go upstream to
+  tosijs-ui.
 
 ## Where to push hardest
 

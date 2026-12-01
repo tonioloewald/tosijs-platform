@@ -1,12 +1,80 @@
 # Changelog
 
-## 0.4.0 — 2026-10-07
+## 0.4.0 — unreleased
 
-Setup without the cloud console, the ceremonies as pages, and pages rendered
-when content is stored (D22, D23).
+The platform runs without Firebase, posts and pages become the blog's, and
+setup needs no cloud console (D22). The kernel reaches its datastore, files,
+identity, logging and HTTP only through ports, so the same endpoints run on
+Cloud Functions or in one Bun process on SQLite (`serve:local`). Posts and
+pages move into the installable blog manifest (D28), and the asset manager
+ships as `service-compris/assets`. The ceremonies (claim, install approval,
+authorization) are pages, pages are rendered when content is stored (D23),
+and game rooms run on a small host of their own (D26, D27).
+
+### Security
+
+Holes this release closes in versions already published, with the versions
+affected and what to do.
+
+- **One `/authorize` approval could mint several tokens** (0.2.0-beta.1 to
+  0.3.0). The exchange read, decided and wrote with no transaction, so
+  concurrent exchanges each saw "approved, unused": on the sandbox, 8 at once
+  minted 7. Only the holder of the verifier could exchange, so the extra
+  tokens went to the party being authorized, and every one was listed and
+  revocable. Each step now runs in a transaction that re-reads the request.
+  **Action:** list your tokens (`GET /token`) and revoke any you do not
+  recognise.
+- **`storage.rules` let content roles write straight to `blog/`, and any
+  signed-in user to `users/<uid>/`** (0.3.0 and earlier). A file written
+  there skips `/blob`'s limits, metadata and provenance, and lands where the
+  asset manager no longer looks. Both folders are now read-only; `public/`
+  keeps its admin-only writes. **Action:** deploy `storage.rules`
+  (`bun run deploy` does) on every host, consumer hosts included.
+- **`/cachedQuery` fetched any `http(s)` URL for anyone, followed redirects,
+  and so reached loopback, the private network and the metadata server**
+  (0.3.0 and earlier, on Firebase). It now fetches only public addresses,
+  checks each redirect hop, gives up after 15 s and reads at most 1 MB
+  (`functions/src/egress.ts`). It is still anonymous. **Action:** deploy
+  functions.
+- Hardening: `/token` refuses to revoke an id containing `/`.
+
+Two more were found and fixed before release, in code this release adds: the
+rooms host read up to 32 MB of body on any path for anyone (now 4 KB, on its
+two routes that take one), and `serve:local`'s unsigned dev identities could
+be used by any web page (it now answers only loopback names, and only pages
+served from the same machine).
 
 ### Added
 
+- **`bun run serve:local`: the whole platform in one Bun process**, with no
+  Firebase and no emulators: every endpoint and the site, documents and the
+  render cache in SQLite, files in a directory, and dev identities that a
+  browser picks at `/__dev/login`. Dev identities are unsigned, so they are
+  served only on loopback. `bun run import:local -- <backup dir>` loads a
+  `bun run backup` snapshot, so a copy of a real site can run locally.
+- **Game rooms** (D26, D27): `/room` makes rooms and manages their members,
+  and the `/rooms` WebSocket relays messages between members. They are served
+  by Bun hosts only, since Cloud Functions cannot hold a socket. The rooms
+  host (`functions/src/adapters/bun/rooms-host.ts`) serves rooms and nothing
+  else, with host-signed guest tokens instead of accounts; `bun run
+  build:rooms-host` compiles it and `scripts/deploy-rooms-host.ts` deploys it.
+  The client is the `tosijs-rooms` package.
+- **`/docs?modifiedAfter=<ISO time>`** lists the documents edited after a
+  time, newest first (#4050). It is a convenience for polling collections
+  without sequences; replication uses `since=<seq>`.
+- **A post is readable without JavaScript** (#4063). With render on store,
+  the page carries the post as plain HTML (`<article data-ssr>`), written
+  fresh from an allowlist of tags and attributes (D25), for fetchers and
+  readers that run no script. The client removes it when it mounts.
+- **A bad URL is a 404**, showing a short note over the home page, on both
+  render paths (#3891, #3913). It used to be a 200.
+- Blog editor: drafts list most recently edited first and refresh on
+  switching (#4003); Generate Summary reports failures, and its prompt is
+  editable; URLs and Markdown marks are readable in the editor.
+- An endpoint may set its own time limit; `/gen` takes five minutes, so a
+  long proofread no longer times out.
+- `scripts/set-post-keywords.js` sets posts' keywords from a reviewed plan;
+  `migrate-blog-files.js --only <name>` copies one file.
 - **`service-compris/assets`: the asset manager as an installable extension**
   (D28). The `<asset-manager>` component, `blobFiles()` (an `AssetFiles` over
   a host's storage areas: `/blob` for the bytes, `/docs` for the listing, a
@@ -61,7 +129,8 @@ when content is stored (D22, D23).
   to Apache-2.0 from its next release.
 - **Posts and pages are the blog's, not the platform's (D28).** They are
   `blog:post` and `blog:page`, collections the blog manifest (1.1.0,
-  `manifests/blog.json`) installs, with the rules `post` and `page` had. The
+  `manifests/blog.json`) installs, with the rules `post` and `page` had
+  (including D24's author rule, below). The
   platform no longer defines `post` or `page`: a host without the blog
   manifest has no blog. Side effects attached by name (the blog cache, render
   on store) now reach namespaced collections too. Render artifacts are `r5`.
@@ -73,6 +142,26 @@ when content is stored (D22, D23).
   of caches. It used to name five, which left out storage-area metadata,
   installed manifests, the registry and grants. The off-site archive keeps
   `token` and `system:claim` local along with `role`.
+- **A post always names its author** (D24). An empty `author` is filled from
+  the writer's published name, the one `_by` records, and a write with no
+  name to use is refused. A post went out with no byline when the editor had
+  not yet loaded the signed-in name.
+- **`/doc` GET reports the document's own path in `_path`** (`blog:post/<id>`),
+  not the lookup it was fetched by (`blog:post/path=<slug>`). The editor saves
+  to `_path`, so after a slug change the next save could not find the post.
+- `/docs?p=<collection>/<id>` (a document, not a collection) lists nothing; it
+  answered 500.
+- **The kernel names no vendor.** Endpoints are plain handlers, and the
+  datastore, files, identity, logger and HTTP are ports a host installs:
+  Firebase is one set of adapters, SQLite and Bun another. Nothing changes for
+  a Firebase host.
+- Dependencies: functions adds `express`, `linkedom` and `tosijs-kilpi`, and
+  `marked` (now 16) moves to `dependencies`; tjs-lang is pinned at 0.14.0. The
+  client moves to tosijs-ui 1.20 and tosijs 1.10, which make the site's entry
+  about 44 KB larger gzipped.
+- The deploy check fails when a function is not serving its newest revision.
+  A revision that cannot start leaves the old one serving, so the check used
+  to pass (it happened when `marked` was a dev dependency).
 - `/stored` ignores a query string.
 - An install proposal holds at most 64 KB (`413 too-large` past that), and an
   authorization request's label and caveats together at most 4 KB.
@@ -99,6 +188,10 @@ when content is stored (D22, D23).
   nothing**, and the parked upgrade was reported as installed.
 - Stored-data validators no longer fail a document for the fields the endpoint
   stamps (`_by` and friends).
+- The blog editor's Path field fills in after a new post is saved (#3747).
+- The dev server (`bun start`) no longer writes `dist/`, which the deploy
+  uploads. A running dev server could race a deploy, and a deploy could upload
+  a client built for the wrong project.
 - **A read-only token could not list** (#35). A token asked for with
   `methods: ['GET']` read single documents, but every `GET /docs` (the
   `since=` delta included) is checked as `LIST`, so lists came back as an
@@ -121,6 +214,11 @@ changes all three).
   `post` and `page` stay as the rollback. `bun run deploy` refuses a host whose
   posts are still only in `post`. Anything that reads or writes `/doc?p=post…`
   directly (scripts, agents, a token scoped to `post`) must name `blog:post`.
+  **Then retire the old rules:** once the deployed site checks out, run
+  `bun scripts/migrate-blog-collections.js --alias <host> --retire`. Until
+  then the registry still holds `post` and `page`, and they still accept
+  writes. The data stays either way.
+- **Deploy `storage.rules`** (see Security). `bun run deploy` does.
 
 - **`firebase.json`, if you maintain your own:** add rewrites for
   `/authorize`, `/claim` and `/install` to their functions, **before** any
