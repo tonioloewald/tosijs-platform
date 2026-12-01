@@ -159,6 +159,29 @@ describe('serving the platform from a data directory', () => {
     expect(html).not.toContain('<script>alert(1)</script>')
     expect(html).toContain('&#60;script&#62;')
   })
+
+  test('/cachedQuery fetches no loopback address, directly or by redirect (0.4.0 review M2)', async () => {
+    // A service only this machine should reach, answering something worth stealing.
+    const inside = Bun.serve({
+      port: 0,
+      hostname: '127.0.0.1',
+      fetch: (req) =>
+        new URL(req.url).pathname === '/redir'
+          ? new Response(null, { status: 302, headers: { location: `http://127.0.0.1:${inside.port}/secret` } })
+          : Response.json({ access_token: 'from-inside' }),
+    })
+    try {
+      for (const url of [`http://127.0.0.1:${inside.port}/secret`, `http://localhost:${inside.port}/redir`]) {
+        const res = await fetch(`${fn('cachedQuery')}?url=${encodeURIComponent(url)}`, {
+          headers: { Origin: 'https://evil.example' },
+        })
+        expect([url, res.status]).toEqual([url, 400])
+        expect(await res.text()).not.toContain('from-inside')
+      }
+    } finally {
+      inside.stop(true)
+    }
+  })
 })
 
 test('without dev identities there is no dev sign-in', async () => {

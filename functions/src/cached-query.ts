@@ -8,11 +8,18 @@ await fb.service.cachedQuery.get({url: 'https://itunes.apple.com/search?term=jac
 ```
 
 This returns JSON from the url provided. Queries are cached for 24h. This both solves issues with content-security-policies and CORS and allows easy access to rate-limited services.
+
+Only public addresses are fetched: a URL whose host resolves to loopback, a
+private network, link-local (the cloud metadata server) or another
+special-purpose range is refused, and so is a redirect to one (`egress.ts`).
+Responses over 1 MB are refused (a cached record is one document).
 */
 
 import type { Handler } from './http'
 import compression from 'compression'
 import crypto from 'crypto'
+import { EgressRefused, fetchPublic, readCapped } from './egress'
+import { fail } from './errors'
 import {
   optionsResponse,
   getRecord,
@@ -23,6 +30,8 @@ import {
 
 const CACHE_DURATION_MS = 24 * 3600 * 1000
 const SIMPLE_URL_CHECK = /^https?:\/\/[^\s]+$/
+/** A cached record is one document (Firestore's limit is 1 MiB). */
+const MAX_RESPONSE_BYTES = 1_000_000
 
 interface CachedRecord extends FirestoreDoc {
   url: string
@@ -70,8 +79,12 @@ export const handleCachedQuery: Handler = async (req, res) => {
 
   let fetchResponse: Response
   try {
-    fetchResponse = await fetch(url)
+    fetchResponse = await fetchPublic(url)
   } catch (error) {
+    if (error instanceof EgressRefused) {
+      fail(res, 400, 'bad-request', `refused: ${error.message}`)
+      return
+    }
     // 3. Network/DNS/Fetch Error
     // Use 503 (Service Unavailable) for issues reaching the external service
     const errorMessage =
@@ -91,8 +104,15 @@ export const handleCachedQuery: Handler = async (req, res) => {
   }
 
   const doc: CachedRecord = { url, data: null, timestamp: '' }
+  let text: string
   try {
-    doc.data = await fetchResponse.json()
+    text = await readCapped(fetchResponse, MAX_RESPONSE_BYTES)
+  } catch (e) {
+    res.status(502).json({ message: e instanceof Error ? e.message : 'the response could not be read' })
+    return
+  }
+  try {
+    doc.data = JSON.parse(text)
     doc.timestamp = timestamp()
     await setRecord<CachedRecord>('cached-record', doc, docId)
   } catch (e) {
