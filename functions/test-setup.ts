@@ -35,7 +35,14 @@ writeFileSync(
   })
 )
 
-process.env.FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080'
+// Another loopback port when something else holds 8080
+// (TEST_FIRESTORE_EMULATOR_HOST=127.0.0.1:8085, with the emulator started
+// there). Loopback only: this preload exists to keep tests off anything real.
+const firestoreHost = process.env.TEST_FIRESTORE_EMULATOR_HOST ?? '127.0.0.1:8080'
+if (!/^127\.0\.0\.1:\d{2,5}$/.test(firestoreHost)) {
+  throw new Error(`TEST_FIRESTORE_EMULATOR_HOST must be 127.0.0.1:<port>, not ${firestoreHost}`)
+}
+process.env.FIRESTORE_EMULATOR_HOST = firestoreHost
 process.env.FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:9099'
 process.env.FIREBASE_STORAGE_EMULATOR_HOST = '127.0.0.1:9199'
 process.env.STORAGE_EMULATOR_HOST = 'http://127.0.0.1:9199'

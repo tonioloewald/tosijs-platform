@@ -12,6 +12,8 @@
  *
  * Run: npx -y firebase-tools@latest emulators:start --only firestore
  *      cd functions && bun test src/adapters/firebase/firestore-store.integration.test.ts
+ * With 8080 taken, start the emulator on another port and name it:
+ *      TEST_FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 bun test src/adapters/firebase/firestore-store.integration.test.ts
  */
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore - bun:test types intermittently available
@@ -21,13 +23,10 @@ import { storeConformance } from '../../collections/store.suite'
 import { firestoreSet, firestoreStoreFor } from './firestore-store'
 import type { CollectionMap } from '../../collections/access'
 
-const HOST = '127.0.0.1:8080'
+const HOST = process.env.FIRESTORE_EMULATOR_HOST ?? ''
 const PROJECT = process.env.GCLOUD_PROJECT ?? ''
 // Refuse outright rather than trust the preload: this suite WRITES.
-if (
-  process.env.FIRESTORE_EMULATOR_HOST !== HOST ||
-  !PROJECT.startsWith('demo-')
-) {
+if (!/^127\.0\.0\.1:\d+$/.test(HOST) || !PROJECT.startsWith('demo-')) {
   throw new Error(
     'Store conformance: not pointed at the Firestore emulator; is test-setup.ts preloaded?'
   )
