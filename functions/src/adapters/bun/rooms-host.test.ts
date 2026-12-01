@@ -107,7 +107,55 @@ describe('the rooms host', () => {
     for (const path of ['/doc?p=room/x', '/docs', '/user', '/demo-local/us-central1/doc', '/']) {
       expect((await call(path)).status).toBe(404)
     }
-    expect(await (await call('/health')).json()).toEqual({ ok: true })
+    expect(await (await call('/health')).json()).toEqual({ ok: true, service: 'tosijs-rooms', commit: 'dev' })
+  })
+
+  test('no path reads a body larger than the cap (0.4.0 review M1)', async () => {
+    // Was: a 32 MB parser on every path, before routing and rate limits, so
+    // one anonymous POST anywhere raised the service's memory by ~430 MB.
+    const big = JSON.stringify({ name: 'x'.repeat(64 * 1024) })
+    for (const path of ['/guest', '/room', '/nope']) {
+      const r = await fetch(`${host.url}${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.20' },
+        body: big,
+      })
+      expect(r.status).toBe(413)
+      expect(((await r.json()) as { error: string }).error).toBe('too-large')
+    }
+  })
+
+  test('a chunked body, which declares no length, is stopped at the same cap', async () => {
+    const chunk = new TextEncoder().encode('x'.repeat(2048))
+    let sent = 0
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent === 0) controller.enqueue(new TextEncoder().encode('{"name":"'))
+        if (sent++ < 8) controller.enqueue(chunk)
+        else {
+          controller.enqueue(new TextEncoder().encode('"}'))
+          controller.close()
+        }
+      },
+    })
+    const r = await fetch(`${host.url}/guest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.21' },
+      body: stream,
+      duplex: 'half',
+    } as RequestInit)
+    expect(r.status).toBe(413)
+  })
+
+  test('a body at the cap is still read, and bad JSON is a 400, not a 500', async () => {
+    const r = await call('/guest', 'POST', undefined, { name: 'Ada' }, { 'X-Forwarded-For': '198.51.100.22' })
+    expect(r.status).toBe(201)
+    const bad = await fetch(`${host.url}/guest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.23' },
+      body: '{not json',
+    })
+    expect(bad.status).toBe(400)
   })
 
   test('a guest outlives a restart: the secret is kept', async () => {

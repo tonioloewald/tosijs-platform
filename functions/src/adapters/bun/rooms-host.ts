@@ -5,7 +5,7 @@
  *   POST /guest   { name? }   a guest token (adapters/local/guest-identity.ts)
  *        /room                make, join, see, leave, close rooms (room-endpoint.ts)
  *        /rooms               the room WebSocket (rooms-socket.ts)
- *   GET  /health
+ *   GET  /health  { ok, service: 'tosijs-rooms', commit }
  *
  * Unlike `serve:local` it binds no other endpoint, no site and no files, so a
  * guest can reach nothing but rooms. Documents are SQLite (`<data>/host.db`).
@@ -27,7 +27,7 @@ import { join, resolve } from 'path'
 import { setDataStoreProvider } from '../../datastore'
 import { identity, setIdentityProvider } from '../../identity'
 import { sqliteDataStore } from '../sqlite/datastore'
-import { parseBodies, run } from '../local/http'
+import { run } from '../local/http'
 import type { HttpRequest } from '../../http'
 import { guestIdentities } from '../local/guest-identity'
 import { mountRoomSockets, type RoomSockets } from './rooms-socket'
@@ -58,6 +58,34 @@ export interface RoomsHost {
   close(): Promise<void>
 }
 
+/**
+ * The most a request body may hold, in bytes. `/guest` and `/room` take a few
+ * small JSON fields, and nothing else takes a body at all. The cap is checked
+ * before routing, so no path reads more than this: the shared parser used to
+ * read 32 MB on any path for anyone, so a handful of anonymous POSTs could
+ * push the service past its memory limit (0.4.0 review M1).
+ */
+export const ROOMS_BODY_LIMIT = 4096
+
+const tooLarge = (res: Parameters<typeof fail>[0]) => {
+  noStore(res)
+  // Stop reading the rest of an oversized body, rather than draining it.
+  res.set('Connection', 'close')
+  fail(res, 413, 'too-large', `a request body may hold at most ${ROOMS_BODY_LIMIT} bytes`)
+}
+
+/**
+ * The commit this executable was built from: `deploy-rooms-host.ts` defines it
+ * at build time, so its health checks can tell the new binary from the old one
+ * or from another service on the port (0.4.0 review V4). `dev` otherwise.
+ */
+declare const ROOMS_HOST_COMMIT: string | undefined
+export const HEALTH = {
+  ok: true,
+  service: 'tosijs-rooms',
+  commit: typeof ROOMS_HOST_COMMIT === 'string' ? ROOMS_HOST_COMMIT : 'dev',
+} as const
+
 /** The host's guest secret, made (32 random bytes, owner-only) if absent. */
 function guestSecret(dataDir: string): Buffer {
   const file = join(dataDir, 'guest-secret')
@@ -77,8 +105,14 @@ export async function serveRooms(options: RoomsHostOptions): Promise<RoomsHost> 
   const app = express()
   app.disable('x-powered-by')
   app.set('trust proxy', 'loopback')
-  parseBodies(app)
-  app.all('/guest', (req, res) => {
+  app.use((req, res, next) => {
+    if (Number(req.headers['content-length'] ?? 0) > ROOMS_BODY_LIMIT) return tooLarge(res)
+    next()
+  })
+  // JSON on the two routes that read a body. A chunked body declares no
+  // length, so the parser's own limit stops it at the same size.
+  const json = express.json({ limit: ROOMS_BODY_LIMIT })
+  app.all('/guest', json, (req, res) => {
     noStore(res)
     if (optionsResponse(req as HttpRequest, res, ['POST'], options.guestRateLimit)) return
     const name = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>).name : undefined
@@ -86,12 +120,18 @@ export async function serveRooms(options: RoomsHostOptions): Promise<RoomsHost> 
     if (guest instanceof Error) return fail(res, 400, 'bad-request', guest.message)
     res.status(201).json(guest)
   })
-  app.all('/room', run('room', handleRoom))
+  app.all('/room', json, run('room', handleRoom))
   app.get('/health', (_req, res) => {
     noStore(res)
-    res.json({ ok: true })
+    res.json(HEALTH)
   })
   app.use((_req, res) => fail(res, 404, 'not-found', 'not found'))
+  app.use((err: { type?: string; status?: number }, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (res.headersSent) return next(err)
+    if (err.type === 'entity.too.large') return tooLarge(res)
+    if (err.type === 'entity.parse.failed') return fail(res, 400, 'bad-request', 'the body is not valid JSON')
+    next(err)
+  })
 
   const server = createServer(app)
   const rooms = mountRoomSockets(server)

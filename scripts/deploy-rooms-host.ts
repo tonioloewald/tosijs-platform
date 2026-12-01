@@ -17,7 +17,10 @@
  * Other projects share that Caddy, so the fragment is validated before the
  * reload and removed again (the previous one restored) if the config does not
  * parse: one bad fragment would fail every project's reload. A new binary
- * that does not answer /health is rolled back to .prev.
+ * that does not answer /health with this commit is rolled back to .prev.
+ * The commit is built into the executable, so a stale binary or another
+ * service on the port cannot pass for it; a dirty tree is refused, since its
+ * commit would not describe what was built.
  */
 import { $ } from 'bun'
 
@@ -30,6 +33,13 @@ if (!target) {
   console.error('PREVIEW_HOST is not set: . ~/local-secrets/tosijs-preview.env first')
   process.exit(2)
 }
+const commit = (await $`git rev-parse --short=12 HEAD`.text()).trim()
+if (go && (await $`git status --porcelain`.text()).trim()) {
+  console.error('the working tree has uncommitted changes: commit them first, so the deployed commit describes the binary')
+  process.exit(2)
+}
+/** What the new host's /health must answer (rooms-host.ts HEALTH). */
+const HEALTH_MARK = `"service":"tosijs-rooms","commit":"${commit}"`
 
 const UNIT = `[Unit]
 Description=tosijs-platform rooms host (D26)
@@ -61,6 +71,10 @@ WantedBy=multi-user.target
 // called by games and agents. The host itself requires a guest token.
 const FRAGMENT = `# Written by tosijs-platform scripts/deploy-rooms-host.ts. Do not hand-edit.
 ${HOSTNAME} {
+	# The host reads at most 4 KB of body (rooms-host.ts ROOMS_BODY_LIMIT).
+	request_body {
+		max_size 16KB
+	}
 	reverse_proxy 127.0.0.1:${PORT}
 	log {
 		output file /var/log/caddy/rooms.log {
@@ -85,11 +99,11 @@ systemctl enable --quiet tosijs-rooms
 systemctl restart tosijs-rooms
 ok=
 for i in 1 2 3 4 5 6 7 8 9 10; do
-  if curl -fsS http://127.0.0.1:${PORT}/health >/dev/null 2>&1; then ok=1; break; fi
+  if curl -fsS http://127.0.0.1:${PORT}/health 2>/dev/null | grep -qF '${HEALTH_MARK}'; then ok=1; break; fi
   sleep 1
 done
 if [ -z "$ok" ]; then
-  echo "the new host did not answer /health" >&2
+  echo "the new host did not answer /health as commit ${commit}" >&2
   journalctl -u tosijs-rooms -n 20 --no-pager >&2 || true
   if [ -f /opt/tosijs-rooms/tosijs-rooms-host.prev ]; then
     mv /opt/tosijs-rooms/tosijs-rooms-host.prev /opt/tosijs-rooms/tosijs-rooms-host
@@ -113,11 +127,11 @@ echo "deployed: $(systemctl is-active tosijs-rooms)"
 `
 
 console.log('building the executable…')
-await $`bun run build:rooms-host`.quiet()
+await $`bun run build:rooms-host --define ${`ROOMS_HOST_COMMIT=${JSON.stringify(commit)}`}`.quiet()
 const size = (Bun.file(BINARY).size / 1e6).toFixed(0)
 
 console.log(`\nplan (${go ? 'GO' : 'DRY RUN'}):
-  upload   ${BINARY} (${size} MB) → /opt/tosijs-rooms/tosijs-rooms-host (previous kept as .prev)
+  upload   ${BINARY} (${size} MB, commit ${commit}) → /opt/tosijs-rooms/tosijs-rooms-host (previous kept as .prev)
   service  tosijs-rooms.service as user tosijs-rooms, 127.0.0.1:${PORT}, data /var/lib/tosijs-rooms
   route    https://${HOSTNAME} → 127.0.0.1:${PORT} (/srv/preview/_sites/tosijs-rooms.caddy, validated before reload)`)
 if (!go) {
@@ -131,8 +145,15 @@ if (result.exitCode !== 0) process.exit(result.exitCode)
 
 let healthy = false
 for (let i = 0; i < 20 && !healthy; i++) {
-  healthy = await fetch(`https://${HOSTNAME}/health`).then((r) => r.ok, () => false)
+  healthy = await fetch(`https://${HOSTNAME}/health`).then(
+    async (r) => r.ok && (await r.text()).includes(HEALTH_MARK),
+    () => false
+  )
   if (!healthy) await Bun.sleep(1500)
 }
-console.log(healthy ? `live: https://${HOSTNAME}` : `the service runs, but https://${HOSTNAME}/health does not answer yet (certificate?)`)
+console.log(
+  healthy
+    ? `live: https://${HOSTNAME} (commit ${commit})`
+    : `the service runs, but https://${HOSTNAME}/health does not answer as commit ${commit} yet (certificate?)`
+)
 process.exit(healthy ? 0 : 1)
