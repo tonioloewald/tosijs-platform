@@ -6,7 +6,7 @@
  * package.json. This file runs only on the Bun host; Cloud Functions cannot
  * hold a socket open, and the Firebase backend is Realtime Database.
  */
-import type { Server } from 'http'
+import type { IncomingMessage, Server } from 'http'
 import { WebSocketServer } from 'ws'
 import { createRelay, HOST_LIMITS, type Relay, type RelayOptions } from '../../rooms/relay'
 import { roomMembership } from '../../rooms/membership'
@@ -19,16 +19,26 @@ export interface RoomSockets {
   close(): void
 }
 
-export function mountRoomSockets(server: Server, options: Partial<RelayOptions> = {}): RoomSockets {
-  const relay = createRelay({ authorizeJoin: roomMembership, ...options })
+export interface RoomSocketOptions extends Partial<RelayOptions> {
+  /** Refuse a handshake: why, or null to accept (serve.ts: loopback-guard.ts). */
+  refuseUpgrade?: (req: IncomingMessage) => string | null
+}
+
+export function mountRoomSockets(server: Server, options: RoomSocketOptions = {}): RoomSockets {
+  const { refuseUpgrade, ...relayOptions } = options
+  const relay = createRelay({ authorizeJoin: roomMembership, ...relayOptions })
   // Removing a member through /room closes their connection here.
   const previousRevoker = setRoomRevoker((room, uid) => relay.revoke(room, uid))
   // An oversized frame is refused while it arrives, not after it is buffered.
-  const wss = new WebSocketServer({ noServer: true, maxPayload: (options.hostLimits ?? HOST_LIMITS).messageBytes })
+  const wss = new WebSocketServer({ noServer: true, maxPayload: (relayOptions.hostLimits ?? HOST_LIMITS).messageBytes })
 
   server.on('upgrade', (req, socket, head) => {
     if (new URL(req.url ?? '/', 'http://host').pathname !== ROOMS_PATH) {
       socket.destroy()
+      return
+    }
+    if (refuseUpgrade?.(req)) {
+      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
       return
     }
     wss.handleUpgrade(req, socket, head, (ws) => {

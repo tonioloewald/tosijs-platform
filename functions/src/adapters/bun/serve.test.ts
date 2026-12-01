@@ -8,6 +8,8 @@ import { describe, test, expect, beforeAll, afterAll } from 'bun:test'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
+import { request as httpRequest } from 'http'
+import { WebSocket as WsClient } from 'ws'
 import { serveLocal, type LocalHost } from './serve'
 import { dataStore } from '../../datastore'
 import { devToken } from '../local/identity'
@@ -160,6 +162,75 @@ describe('serving the platform from a data directory', () => {
     expect(html).toContain('&#60;script&#62;')
   })
 
+  describe('only this machine’s pages reach the dev identities (0.4.0 review M3)', () => {
+    // Node's client, so the Host header can be what a rebound name sends.
+    const raw = (path: string, headers: Record<string, string>, method = 'GET', body?: string) =>
+      new Promise<{ status: number; headers: Record<string, unknown>; body: string }>((done, failed) => {
+        const u = new URL(host.url)
+        const req = httpRequest({ hostname: u.hostname, port: u.port, path, method, headers }, (res) => {
+          let text = ''
+          res.on('data', (c) => (text += c))
+          res.on('end', () => done({ status: res.statusCode ?? 0, headers: res.headers, body: text }))
+        })
+        req.on('error', failed)
+        if (body) req.write(body)
+        req.end()
+      })
+    const functionPath = (name: string) => `/demo-local/us-central1/${name}`
+    const port = () => new URL(host.url).port
+
+    test('another site’s preflight is refused, and never told CORS: *', async () => {
+      const res = await fetch(fn('doc'), {
+        method: 'OPTIONS',
+        headers: { Origin: 'https://evil.example', 'Access-Control-Request-Method': 'POST' },
+      })
+      expect(res.status).toBe(403)
+      expect(res.headers.get('access-control-allow-origin')).toBeNull()
+    })
+
+    test('a forged owner token sent from another site writes nothing', async () => {
+      const res = await fetch(`${fn('doc')}?p=role/evil`, {
+        method: 'POST',
+        headers: { Origin: 'https://evil.example', 'Content-Type': 'application/json', Authorization: `Bearer ${owner}` },
+        body: JSON.stringify({ name: 'evil', roles: ['owner'], userIds: ['attacker'], contacts: [] }),
+      })
+      expect(res.status).toBe(403)
+      expect((await dataStore.get('role/evil')).exists).toBe(false)
+    })
+
+    test('a rebound name is refused, the dev login page included', async () => {
+      const rebound = { Host: `rebind.attacker.example:${port()}` }
+      const login = await raw('/__dev/login', rebound)
+      expect(login.status).toBe(403)
+      expect(login.body).not.toContain('local-owner')
+      expect((await raw(functionPath('doc') + '?p=role/local-owner', { ...rebound, Authorization: `Bearer ${owner}` })).status).toBe(403)
+    })
+
+    test('the dev site on localhost is answered, by its own origin rather than *', async () => {
+      const res = await fetch(fn('hello'), { headers: { Origin: 'https://localhost:8020' } })
+      expect(res.status).toBe(200)
+      expect(res.headers.get('access-control-allow-origin')).toBe('https://localhost:8020')
+      expect(res.headers.get('vary')).toContain('Origin')
+      expect((await raw(functionPath('hello'), { Host: `localhost:${port()}` })).status).toBe(200)
+    })
+
+    test('a room socket opened by another site is refused; one from this machine opens', async () => {
+      const handshake = (origin: string) =>
+        new Promise<string>((done) => {
+          // `headers`, not `origin`: under Bun, `ws` is Bun's own client, which ignores `origin`.
+          const ws = new WsClient(`${host.url.replace('http', 'ws')}/rooms`, { headers: { Origin: origin } })
+          ws.on('open', () => {
+            ws.close()
+            done('open')
+          })
+          ws.on('unexpected-response', (_req, res) => done(`refused ${res.statusCode}`))
+          ws.on('error', () => done('error'))
+        })
+      expect(await handshake('https://evil.example')).toBe('refused 403')
+      expect(await handshake('https://localhost:8020')).toBe('open')
+    })
+  })
+
   test('/cachedQuery fetches no loopback address, directly or by redirect (0.4.0 review M2)', async () => {
     // A service only this machine should reach, answering something worth stealing.
     const inside = Bun.serve({
@@ -172,9 +243,8 @@ describe('serving the platform from a data directory', () => {
     })
     try {
       for (const url of [`http://127.0.0.1:${inside.port}/secret`, `http://localhost:${inside.port}/redir`]) {
-        const res = await fetch(`${fn('cachedQuery')}?url=${encodeURIComponent(url)}`, {
-          headers: { Origin: 'https://evil.example' },
-        })
+        // No Origin: from another site, the M3 guard would refuse it before cachedQuery ran.
+        const res = await fetch(`${fn('cachedQuery')}?url=${encodeURIComponent(url)}`)
         expect([url, res.status]).toEqual([url, 400])
         expect(await res.text()).not.toContain('from-inside')
       }

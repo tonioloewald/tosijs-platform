@@ -43,6 +43,8 @@ export interface LocalAppOptions {
   hosting?: { config: HostingConfig; root: string }
   /** Host-only routes, mounted ahead of everything else (and of Hosting's headers). */
   extraRoutes?: (app: express.Express) => void
+  /** Runs first, before bodies are read: may refuse any request (loopback-guard.ts). */
+  guard?: express.RequestHandler
 }
 
 const BODY_LIMIT = '32mb'
@@ -136,10 +138,11 @@ function hostingHeaders(res: ServerResponse, headers: Array<{ key: string; value
   }) as typeof res.writeHead
 }
 
-export function localApp({ endpoints, hosting, extraRoutes }: LocalAppOptions): express.Express {
+export function localApp({ endpoints, hosting, extraRoutes, guard }: LocalAppOptions): express.Express {
   const app = express()
   app.disable('x-powered-by')
   app.set('trust proxy', true)
+  if (guard) app.use(guard)
   parseBodies(app)
   extraRoutes?.(app)
 

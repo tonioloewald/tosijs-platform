@@ -12,8 +12,11 @@
  * WebSockets at /rooms (rooms-socket.ts, D26).
  *
  * Dev identities are unsigned, so they are only ever installed on a loopback
- * address; on any other the server refuses to start with them. Without them
- * no token verifies and every caller is anonymous (identity.ts fails closed).
+ * address; on any other the server refuses to start with them. Loopback alone
+ * does not keep web pages out, so with them every request and socket must
+ * also name loopback in `Host` and any `Origin` (local/loopback-guard.ts).
+ * Without them no token verifies and every caller is anonymous (identity.ts
+ * fails closed).
  *
  * Port 5001 and the functions route keep the client's TEST_MODE URLs working.
  */
@@ -29,6 +32,7 @@ import { directoryFiles } from '../local/files'
 import { devIdentities } from '../local/identity'
 import { localApp, readHosting } from '../local/http'
 import { mountDevLogin } from '../local/dev-login'
+import { loopbackOnly, loopbackProblem } from '../local/loopback-guard'
 import { mountRoomSockets, type RoomSockets } from './rooms-socket'
 
 export interface LocalHostOptions {
@@ -69,9 +73,10 @@ export async function serveLocal(options: LocalHostOptions): Promise<LocalHost> 
     hosting: options.firebaseJson ? readHosting(options.firebaseJson) : undefined,
     // The browser's way in to dev identities: only where they are installed.
     extraRoutes: useDevIdentities ? mountDevLogin : undefined,
+    guard: useDevIdentities ? loopbackOnly : undefined,
   })
   const server = createServer(app)
-  const rooms = mountRoomSockets(server)
+  const rooms = mountRoomSockets(server, useDevIdentities ? { refuseUpgrade: loopbackProblem } : {})
   const uninstall = () => {
     setDataStoreProvider(null)
     setFilesProvider(null)
