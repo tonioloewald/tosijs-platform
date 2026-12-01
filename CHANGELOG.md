@@ -38,6 +38,11 @@ affected and what to do.
   functions.
 - Hardening: `/token` refuses to revoke an id containing `/`.
 
+None of these is in the npm package: they are in the host code deployed from
+this repository. So no published version is deprecated, and `npm audit` has
+nothing to find. This entry and its upgrade steps are how host operators
+learn of them; no GitHub advisory has been filed.
+
 Two more were found and fixed before release, in code this release adds: the
 rooms host read up to 32 MB of body on any path for anyone (now 4 KB, on its
 two routes that take one), and `serve:local`'s unsigned dev identities could
