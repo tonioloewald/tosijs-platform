@@ -15,14 +15,15 @@
     "type": "git",
     "url": "https://github.com/tonioloewald/tosijs-platform.git"
   },
-  "license": "MIT",
+  "license": "Apache-2.0",
   "author": "Tonio Loewald",
   "type": "module",
   "files": [
     "dist-lib",
     "extensions/assets/manifest.json",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-CONTENT"
   ],
   "scripts": {
     "start": "bun --watch dev.ts",

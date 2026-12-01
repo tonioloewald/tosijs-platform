@@ -125,6 +125,10 @@ to run the whole thing on a commodity server.
 This repository also runs [loewald.com](https://loewald.com), which is where the code gets its
 bruises.
 
-## License
+## Licence
 
-MIT
+Code is [Apache-2.0](LICENSE). Documentation, images, icons and other content, including the code
+samples in the docs, are [CC0 1.0](LICENSE-CONTENT): public domain, no attribution needed.
+Third-party material keeps its own licence. What you make with it is yours.
+
+Releases up to and including 0.3.0 were published under MIT and stay under it.

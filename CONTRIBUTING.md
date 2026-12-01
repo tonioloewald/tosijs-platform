@@ -24,6 +24,7 @@ bun install
 cd functions && bun install
 ```
 
-## License
+## Licence
 
-By contributing, you agree that your contributions will be licensed under the MIT License.
+Contributions come in on the repository's own terms: code under the [Apache License 2.0](LICENSE)
+(its section 5 says so), and documentation and other content under [CC0 1.0](LICENSE-CONTENT).

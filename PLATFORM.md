@@ -534,9 +534,10 @@ firebase login
 
 Issues and PRs welcome at [github.com/tonioloewald/tosijs-platform](https://github.com/tonioloewald/tosijs-platform)
 
-## License
+## Licence
 
-MIT © Tonio Loewald
+Code is [Apache-2.0](LICENSE); content, including the code samples in the docs, is
+[CC0 1.0](LICENSE-CONTENT). See the README's "Licence" section.
 
 ## Learn More
 

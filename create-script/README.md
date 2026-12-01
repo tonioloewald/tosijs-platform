@@ -68,6 +68,6 @@ firebase functions:secrets:set chatgpt-api-key
 - [tosijs-platform template](https://github.com/tonioloewald/tosijs-platform)
 - [Report issues](https://github.com/tonioloewald/tosijs-platform/issues)
 
-## License
+## Licence
 
-MIT
+Apache-2.0. Versions up to and including 1.0.6 were published under MIT and stay under it.

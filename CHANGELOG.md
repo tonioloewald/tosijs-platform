@@ -54,6 +54,11 @@ when content is stored (D22, D23).
 
 ### Changed
 
+- **Relicensed: code is Apache-2.0, content is CC0 1.0.** Apache's patent
+  grant is the reason. Documentation, images and the code samples in the docs
+  are CC0 (`LICENSE-CONTENT`, now in the package). 0.3.0 and earlier stay
+  under MIT, the licence they shipped with. `create-tosijs-platform-app` moves
+  to Apache-2.0 from its next release.
 - **Posts and pages are the blog's, not the platform's (D28).** They are
   `blog:post` and `blog:page`, collections the blog manifest (1.1.0,
   `manifests/blog.json`) installs, with the rules `post` and `page` had. The
