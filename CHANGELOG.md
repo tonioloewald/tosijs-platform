@@ -34,8 +34,8 @@ affected and what to do.
   and so reached loopback, the private network and the metadata server**
   (0.3.0 and earlier, on Firebase). It now fetches only public addresses,
   checks each redirect hop, gives up after 15 s and reads at most 1 MB
-  (`functions/src/egress.ts`). It is still anonymous. **Action:** deploy
-  functions.
+  (`functions/src/egress.ts`), and it answers only callers holding a role
+  beyond `public` (403 otherwise). **Action:** deploy functions.
 - Hardening: `/token` refuses to revoke an id containing `/`.
 
 None of these is in the npm package: they are in the host code deployed from
@@ -132,8 +132,14 @@ served from the same machine).
   are CC0 (`LICENSE-CONTENT`, now in the package). The logos are not: they
   are CC BY 4.0, so credit is required (`LICENSE-LOGOS` lists them, and the
   marks that aren't ours). 0.3.0 and earlier stay
-  under MIT, the licence they shipped with. `create-tosijs-platform-app` moves
-  to Apache-2.0 from its next release.
+  under MIT, the licence they shipped with. `create-tosijs-platform-app` is
+  Apache-2.0 from 1.0.7, which also stops handing new projects our logos,
+  author and licence: they get a placeholder logo, their own README and a
+  private `package.json`, and the platform's licence stays with its code as
+  `LICENSE-tosijs-platform`.
+- **`/cachedQuery` needs a signed-in role** (see Security). An anonymous
+  caller gets 403, cached answers included; nothing in this repo called it
+  anonymously.
 - **Posts and pages are the blog's, not the platform's (D28).** They are
   `blog:post` and `blog:page`, collections the blog manifest (1.1.0,
   `manifests/blog.json`) installs, with the rules `post` and `page` had
@@ -226,6 +232,8 @@ changes all three).
   then the registry still holds `post` and `page`, and they still accept
   writes. The data stays either way.
 - **Deploy `storage.rules`** (see Security). `bun run deploy` does.
+- **Anything that calls `/cachedQuery` anonymously** now gets 403: send a
+  signed-in user's token.
 
 - **`firebase.json`, if you maintain your own:** add rewrites for
   `/authorize`, `/claim` and `/install` to their functions, **before** any

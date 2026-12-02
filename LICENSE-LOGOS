@@ -24,8 +24,13 @@ OURS, UNDER CC BY 4.0
 
 NOT OURS, SO NOT OURS TO LICENSE
 
-  public/bunlogo.svg              Bun's logo, which belongs to Oven.
   The React logo in react-tosijs.png belongs to Meta.
+
+
+NOT A LOGO
+
+  create-script/placeholder/ holds the neutral placeholder that the starter
+  template gives new projects in place of these logos. It is content, so CC0.
 
 
 NAMES AND MARKS

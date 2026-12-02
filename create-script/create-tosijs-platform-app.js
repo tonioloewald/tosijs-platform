@@ -6,6 +6,7 @@ import { execSync } from 'child_process'
 import path from 'path'
 import fs from 'fs'
 import readline from 'readline'
+import { makeItTheirs } from './template.js'
 
 // Helper to prompt user
 function question(query) {
@@ -575,6 +576,8 @@ async function main() {
 
   console.log('🧹 Cleaning up...')
   fs.rmSync(path.join(projectPath, '.git'), { recursive: true })
+  // Before create-script/ goes: the placeholder logo comes from it.
+  makeItTheirs(projectPath, { projectName })
   if (fs.existsSync(path.join(projectPath, 'create-script'))) {
     fs.rmSync(path.join(projectPath, 'create-script'), { recursive: true })
   }

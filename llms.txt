@@ -74,8 +74,8 @@ loewald.com. Verified against a real deployed host by seven acceptance scripts
 - `/room` and the `/rooms` WebSocket — game rooms (D26, D27), on Bun hosts only (Cloud
   Functions cannot hold a socket). The rooms host serves them alone, with guest tokens;
   the client is `tosijs-rooms`.
-- `/esm`, `/stored`, `/gen`, `/prefetch`, `/cachedQuery` (fetches public addresses
-  only), `/user`, `/sitemap` — the older surface. See `docs/`, but trust the code over
+- `/esm`, `/stored`, `/gen`, `/prefetch`, `/cachedQuery` (for a caller with a
+  role; fetches public addresses only), `/user`, `/sitemap` — the older surface. See `docs/`, but trust the code over
   the file paths in it: they predate the `collections/` reorganisation.
 
 ## Rules a manifest lives by

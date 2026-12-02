@@ -232,6 +232,22 @@ describe('serving the platform from a data directory', () => {
     })
   })
 
+  test('/cachedQuery answers nobody without a role, before it fetches or reads its cache (0.4.0 review S6)', async () => {
+    let asked = 0
+    const target = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => (asked++, Response.json({ ok: true })) })
+    try {
+      const url = `http://127.0.0.1:${target.port}/anything`
+      const res = await fetch(`${fn('cachedQuery')}?url=${encodeURIComponent(url)}`, {
+        headers: { 'X-Forwarded-For': '198.51.100.43' }, // its own address: rate limits are process-wide
+      })
+      expect(res.status).toBe(403)
+      expect((await res.json()).error).toBe('forbidden')
+      expect(asked).toBe(0)
+    } finally {
+      target.stop(true)
+    }
+  })
+
   test('/cachedQuery fetches no loopback address, directly or by redirect (0.4.0 review M2)', async () => {
     // A service only this machine should reach, answering something worth stealing.
     const inside = Bun.serve({
@@ -246,7 +262,7 @@ describe('serving the platform from a data directory', () => {
       for (const url of [`http://127.0.0.1:${inside.port}/secret`, `http://localhost:${inside.port}/redir`]) {
         // No Origin: from another site, the M3 guard would refuse it before cachedQuery ran.
         const res = await fetch(`${fn('cachedQuery')}?url=${encodeURIComponent(url)}`, {
-          headers: { 'X-Forwarded-For': '198.51.100.42' }, // its own address, as above
+          headers: { 'X-Forwarded-For': '198.51.100.42', Authorization: `Bearer ${owner}` }, // its own address, as above
         })
         expect([url, res.status]).toEqual([url, 400])
         expect(await res.text()).not.toContain('from-inside')

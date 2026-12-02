@@ -9,6 +9,9 @@ await fb.service.cachedQuery.get({url: 'https://itunes.apple.com/search?term=jac
 
 This returns JSON from the url provided. Queries are cached for 24h. This both solves issues with content-security-policies and CORS and allows easy access to rate-limited services.
 
+The caller must hold a role beyond `public` (403 otherwise, cached answers
+included): anonymous, it was a free proxy for anyone (0.4.0 review S6).
+
 Only public addresses are fetched: a URL whose host resolves to loopback, a
 private network, link-local (the cloud metadata server) or another
 special-purpose range is refused, and so is a redirect to one (`egress.ts`).
@@ -22,6 +25,7 @@ import { EgressRefused, fetchPublic, readCapped } from './egress'
 import { fail } from './errors'
 import {
   optionsResponse,
+  getUserRoles,
   getRecord,
   setRecord,
   timestamp,
@@ -51,6 +55,12 @@ const compressResponse = compression()
 
 export const handleCachedQuery: Handler = async (req, res) => {
   if (optionsResponse(req, res)) {
+    return
+  }
+
+  const { roles } = await getUserRoles(req)
+  if (!roles.some((role) => role !== 'public')) {
+    fail(res, 403, 'forbidden', 'cachedQuery needs a signed-in role')
     return
   }
 

@@ -1,6 +1,6 @@
 # create-tosijs-platform-app
 
-Create a full-stack web app with [tosijs](https://github.com/nicross/tosijs) (front-end) and Google Firebase (back-end).
+Create a full-stack web app with [tosijs](https://github.com/tonioloewald/tosijs) (front-end) and Google Firebase (back-end).
 
 ## Prerequisites
 
@@ -67,6 +67,13 @@ firebase functions:secrets:set chatgpt-api-key
 
 - [tosijs-platform template](https://github.com/tonioloewald/tosijs-platform)
 - [Report issues](https://github.com/tonioloewald/tosijs-platform/issues)
+
+## What your project gets
+
+The template's code, made yours: its own README, a private `package.json` with no author or
+licence of ours, and a neutral placeholder in place of our logos (`public/logo.svg`,
+`public/logo.png`, `public/favicon.ico`: replace them). The platform code keeps its Apache-2.0
+licence as `LICENSE-tosijs-platform`; what you add is yours, to license as you choose.
 
 ## Licence
 
