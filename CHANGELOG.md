@@ -23,25 +23,28 @@ affected and what to do.
   tokens went to the party being authorized, and every one was listed and
   revocable. Each step now runs in a transaction that re-reads the request.
   **Action:** list your tokens (`GET /token`) and revoke any you do not
-  recognise.
+  recognise. Advisory: GHSA-mvm9-r54r-fjj6.
 - **`storage.rules` let content roles write straight to `blog/`, and any
   signed-in user to `users/<uid>/`** (0.3.0 and earlier). A file written
   there skips `/blob`'s limits, metadata and provenance, and lands where the
   asset manager no longer looks. Both folders are now read-only; `public/`
   keeps its admin-only writes. **Action:** deploy `storage.rules`
-  (`bun run deploy` does) on every host, consumer hosts included.
+  (`bun run deploy` does) on every host, consumer hosts included. Advisory:
+  GHSA-3c39-mx76-47qp.
 - **`/cachedQuery` fetched any `http(s)` URL for anyone, followed redirects,
   and so reached loopback, the private network and the metadata server**
   (0.3.0 and earlier, on Firebase). It now fetches only public addresses,
   checks each redirect hop, gives up after 15 s and reads at most 1 MB
   (`functions/src/egress.ts`), and it answers only callers holding a role
-  beyond `public` (403 otherwise). **Action:** deploy functions.
+  beyond `public` (403 otherwise). **Action:** deploy functions. Advisory:
+  GHSA-qx2p-23mm-fc32.
 - Hardening: `/token` refuses to revoke an id containing `/`.
 
 None of these is in the npm package: they are in the host code deployed from
 this repository. So no published version is deprecated, and `npm audit` has
-nothing to find. This entry and its upgrade steps are how host operators
-learn of them; no GitHub advisory has been filed.
+nothing to find. Host operators learn of them from this entry, its upgrade
+steps and the three GitHub advisories, which name the repository
+(ecosystem "other"), not the npm package.
 
 Two more were found and fixed before release, in code this release adds: the
 rooms host read up to 32 MB of body on any path for anyone (now 4 KB, on its
