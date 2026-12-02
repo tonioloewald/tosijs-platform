@@ -23,7 +23,8 @@
     "extensions/assets/manifest.json",
     "README.md",
     "LICENSE",
-    "LICENSE-CONTENT"
+    "LICENSE-CONTENT",
+    "LICENSE-LOGOS"
   ],
   "scripts": {
     "start": "bun --watch dev.ts",

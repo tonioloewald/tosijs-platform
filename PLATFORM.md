@@ -537,7 +537,8 @@ Issues and PRs welcome at [github.com/tonioloewald/tosijs-platform](https://gith
 ## Licence
 
 Code is [Apache-2.0](LICENSE); content, including the code samples in the docs, is
-[CC0 1.0](LICENSE-CONTENT). See the README's "Licence" section.
+[CC0 1.0](LICENSE-CONTENT), except the logos, which are [CC BY 4.0](LICENSE-LOGOS) (credit
+required). See the README's "Licence" section.
 
 ## Learn More
 

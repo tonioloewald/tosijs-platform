@@ -1,0 +1,36 @@
+Logos
+
+The logos in this repository are licensed under the Creative Commons
+Attribution 4.0 International licence (CC BY 4.0), not dedicated to the public
+domain like the rest of its content (LICENSE-CONTENT). You may copy, adapt and
+use them, commercially or not, as long as you give credit.
+
+  Legal code: https://creativecommons.org/licenses/by/4.0/legalcode
+  Summary:    https://creativecommons.org/licenses/by/4.0/
+
+Credit a logo as: "<name> logo by Tonio Loewald, CC BY 4.0"
+
+
+OURS, UNDER CC BY 4.0
+
+  inconsequence     public/logo.svg, public/logo.png, public/logo.webp,
+                    public/favicon.ico, inconsequence-logo.sketch
+  service-compris   assets/service-compris.png
+  tosijs            initial_state/storage/blog/tosi-favicon.png,
+                    initial_state/storage/public/favicon.svg
+  react-tosijs      initial_state/storage/blog/react-tosijs.png
+                    (the React logo inside it is not ours: see below)
+
+
+NOT OURS, SO NOT OURS TO LICENSE
+
+  public/bunlogo.svg              Bun's logo, which belongs to Oven.
+  The React logo in react-tosijs.png belongs to Meta.
+
+
+NAMES AND MARKS
+
+These licences cover the files, not the names or the marks. CC BY 4.0
+(section 2(b)(2)), CC0 (section 4(a)) and Apache-2.0 (section 6) grant no
+trademark rights. Use the files, but not to suggest that something is ours,
+or that we made or endorse it, when that isn't so.

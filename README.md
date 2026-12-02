@@ -131,6 +131,9 @@ bruises.
 
 Code is [Apache-2.0](LICENSE). Documentation, images, icons and other content, including the code
 samples in the docs, are [CC0 1.0](LICENSE-CONTENT): public domain, no attribution needed.
-Third-party material keeps its own licence. What you make with it is yours.
+The exception is the logos (inconsequence, service-compris, tosijs): they are
+[CC BY 4.0](LICENSE-LOGOS), so use them freely, but credit them. No licence here covers the names
+or marks, so don't use them to pass something off as ours. Third-party material keeps its own
+licence. What you make with it is yours.
 
 Releases up to and including 0.3.0 were published under MIT and stay under it.
