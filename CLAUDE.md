@@ -89,7 +89,9 @@ npm run lint                                # Lint (eslint, google config)
 
 Tests come in two flavors. Unit tests (`*.test.ts`, e.g. `access.test.ts`) run standalone. Integration tests (`*.integration.test.ts`, e.g. `access.integration.test.ts`) hit live endpoints through `collections/integration-target.test.ts`: the Firebase emulators when their functions answer, otherwise the **Bun host started in-process** (`adapters/bun/serve.ts`, SQLite, dev identities). So they **do** exercise the code on every `bun test`, without Java. `INTEGRATION_TARGET=emulators|local` forces one. Against the emulators they run compiled code from `lib/`, so **rebuild and restart emulators** after changing functions.
 
-Run client tests as `bun test ./src ./scripts ./extensions` (what `bun run test` does). A bare `bun test src` from the root also matches `functions/src` and runs the functions suite under the client's happy-dom preload, where a dozen of its tests fail for reasons that are not bugs.
+Run client tests as `bun test ./src ./scripts ./extensions` (what `bun run test` does). A bare `bun test src` from the root also matches `functions/src` and runs the functions suite under the client's happy-dom preload, where it **hangs** (at `rooms-socket.test.ts`) instead of failing; so does a bare root `bun test`. `bun run preflight` runs every gate in order: the library build, typecheck, client tests, functions tests, lint and an import of the packed tarball.
+
+The Firestore emulator the tests use is `127.0.0.1:8080`. When something else holds that port, start the emulator on another and set `TEST_FIRESTORE_EMULATOR_HOST=127.0.0.1:<port>`; `functions/test-setup.ts` refuses anything that isn't loopback.
 
 **Emulator note:** the global `firebase-tools` was **10.1.0** until late September 2026, which crashed the functions emulator under firebase-functions v7 (it calls the removed `functions.config()`). It is now **15.x** (15.28.2 as of 2026-10-01), so that failure should be gone, but `bun start-emulated` has not been re-verified since the upgrade. The scripts here use `npx -y firebase-tools@latest`, which always works:
 
@@ -97,7 +99,7 @@ Run client tests as `bun test ./src ./scripts ./extensions` (what `bun run test`
 npx -y firebase-tools@latest emulators:start --only auth,functions,firestore
 ```
 
-Emulator ports (see `firebase.json`): UI 4000, functions 5001, hosting 5002, firestore 8080, auth 9099, storage 9199. `bun run kill-ports` frees all six; `start-emulated` runs it first.
+Emulator ports (see `firebase.json`): UI 4000, functions 5001, hosting 5002, firestore 8080, auth 9099, storage 9199. `bun run kill-ports` stops whatever of ours is listening on them (the emulators, `serve:local`, the rooms host); anything else there is named and left running, and the script exits 1. `start-emulated` runs it first.
 
 Note: `functions/` is npm-managed — `firebase.json`'s `predeploy` runs `npm run lint` + `npm run build` — even though the root project uses Bun. **No lockfile is tracked**: `.gitignore` excludes `package-lock.json`, so deploys resolve the semver ranges in `functions/package.json` afresh. `bun test` still works there for running tests.
 
@@ -137,9 +139,9 @@ All Firestore access goes through Cloud Functions, not the client SDK:
 - **`/blob`** - Files in **storage areas** (manifest collections with `blob` limits; D21). PUT/GET/DELETE `/blob/<area>/<path>`, POST move. Decisions in `collections/blob.ts`, request handling in `blob-handler.ts`, wiring in `blob-endpoint.ts`
 - **`/stored`** - LEGACY file reader: Admin SDK, so `storage.rules` never applies to it; serves only the allowlisted legacy folders (`legacy-storage.ts`, mirrored in `storage.rules`, agreement tested)
 - **`/install`**, **`/claim`**, **`/token`**, **`/authorize`** - Library install, host bootstrap (D16), scoped agent tokens, and the browser loop that issues them (see BETA.md)
-- **`/cachedQuery`** - Cached collection queries
+- **`/cachedQuery`** - Fetches a JSON URL for a caller holding a role, cached for 24 h. Only public addresses, checked again on every redirect (`egress.ts`), and at most 1 MB
 - **`/sitemap`** - Sitemap generation
-- **`/state`**, **`/user`** - App state and user/role management
+- **`/user`** - User and role management
 - **`/room`** + the **`/rooms`** WebSocket - Game rooms (D26, D27): make, join, leave and close rooms, and relay messages between members. **Host-only** (`HOST_ONLY_ENDPOINTS` in `kernel.ts`): Firebase does not deploy it, since Cloud Functions cannot hold a socket. Rules in `rooms/rooms.ts`, relay in `rooms/relay.ts`, socket in `adapters/bun/rooms-socket.ts`; the client is the `tosijs-rooms` package
 
 **The rooms host** (`adapters/bun/rooms-host.ts`, D27) serves `/guest`, `/room` and `/rooms` and nothing else, on SQLite, with host-signed guest tokens (`adapters/local/guest-identity.ts`) instead of accounts. It runs on the preview box at `rooms.dev.tosijs.net`, compiled to one executable (`bun run build:rooms-host`) and deployed with `bun scripts/deploy-rooms-host.ts --go` (dry run without `--go`; needs `PREVIEW_HOST` from `~/local-secrets/tosijs-preview.env`). That is a deploy to a box other projects share: the script validates Caddy before reloading and rolls back a binary that fails `/health`.
@@ -151,18 +153,21 @@ Endpoints are plain handlers (the HTTP port, `functions/src/http.ts`) listed in 
 Defined in `functions/src/collections/access.ts`. Each collection has a `CollectionConfig`:
 
 ```typescript
-COLLECTIONS.post = {
-  schema: PostSchema,           // tosijs-schema for validation
-  unique: ['path'],             // unique constraints
-  cacheLatencySeconds: 60,      // optional read caching
-  validate: async (data, userRoles, existing) => { ... },
+COLLECTIONS.module = {          // functions/src/collections/module.ts, abridged
+  schema: ModuleSchema,         // tosijs-schema for validation
+  unique: ['name'],             // unique constraints
+  validate: async (data, userRoles, existing) => { ... }, // returns the data, or an Error
   access: {
-    [ROLES.public]: { read: ALL, list: ALL },
-    [ROLES.author]: { write: ['title', 'body'] },
-    [ROLES.admin]: { write: ALL, delete: true },
-  }
+    [ROLES.public]: {           // a predicate per document: the document, or an Error
+      read: async (module) => (module.tags.includes('public') ? module : new Error('not public')),
+    },
+    [ROLES.developer]: { read: ALL, write: ALL, list: ALL },
+  },
 }
 ```
+
+A grant can also name fields (`write: ['title', 'body']`) or allow `delete: true`, and a config
+can set `cacheLatencySeconds` for read caching.
 
 Roles are **independent, not a hierarchy**: `getMethodAccess` collects the `public` grant plus a grant for each role the caller actually holds, and joins them. Roles are `public`, `author`, `editor`, `admin`, `developer`, `configurator` and `owner`. `owner` is authority over rules and roles (D4), and on its own it grants nothing on `blog:post`; someone who administers and writes holds both roles.
 
