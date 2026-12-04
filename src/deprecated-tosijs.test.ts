@@ -9,14 +9,20 @@
 // @ts-ignore - bun:test types intermittently available
 import { test, expect } from 'bun:test'
 import { readdirSync, readFileSync } from 'fs'
-import { join } from 'path'
+import { join, relative } from 'path'
 
-const SRC = import.meta.dir
-const sources = readdirSync(SRC)
-  .filter(
-    (n) => n.endsWith('.ts') && !n.endsWith('.test.ts') && !n.endsWith('.d.ts')
+// Every client source, at any depth, in src/ and extensions/ (0.4.0 review C6:
+// it read only src/*.ts, so the asset manager and anything in a subfolder
+// went unchecked).
+const ROOT = join(import.meta.dir, '..')
+const walk = (dir: string): string[] =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]
   )
-  .map((n) => ({ name: n, text: readFileSync(join(SRC, n), 'utf-8') }))
+const sources = ['src', 'extensions']
+  .flatMap((d) => walk(join(ROOT, d)))
+  .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && !f.endsWith('.d.ts'))
+  .map((f) => ({ name: relative(ROOT, f), text: readFileSync(f, 'utf-8') }))
 
 const DEPRECATED: Array<[RegExp, string]> = [
   // "Passing tag/styleSpec to elementCreator() is deprecated": static preferredTagName / lightStyleSpec.
@@ -34,7 +40,8 @@ const DEPRECATED: Array<[RegExp, string]> = [
 ]
 
 test('the scan reads the client sources', () => {
-  expect(sources.map((s) => s.name)).toContain('blog.ts')
+  expect(sources.map((s) => s.name)).toContain('src/blog.ts')
+  expect(sources.map((s) => s.name)).toContain('extensions/assets/asset-manager.ts')
 })
 
 for (const [pattern, use] of DEPRECATED) {

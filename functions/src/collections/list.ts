@@ -82,8 +82,13 @@ export function modifiedAfterQuery(
   value: string
 ): Error | { orderBy: string; greaterThan: { field: string; value: string } } {
   const time = Date.parse(value)
-  if (!/^\d{4}-\d{2}-\d{2}/.test(value) || !Number.isFinite(time)) {
-    return new Error('modifiedAfter must be an ISO time, e.g. 2026-11-11T08:00:00Z')
+  // A date alone is UTC (ECMAScript); a time must name its zone. Without one
+  // it was read in the server's own zone, so Firebase (UTC) and a Bun host in
+  // another zone answered the same request differently (0.4.0 review C3).
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(value)
+  const zoned = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/i.test(value)
+  if (!(dateOnly || zoned) || !Number.isFinite(time)) {
+    return new Error('modifiedAfter must be an ISO time with its zone, e.g. 2026-11-11T08:00:00Z')
   }
   if (order && !/^_modified(\((asc|desc)\))?$/.test(order)) {
     return new Error('modifiedAfter orders by _modified; it cannot be combined with another order')

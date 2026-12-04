@@ -80,7 +80,8 @@ async function build() {
   }
 }
 
-watch('./src').on('change', build)
+// The client imports from all three (0.4.0 review C5: only ./src was watched).
+watch(['./src', './extensions', './functions/shared']).on('change', build)
 
 build()
 

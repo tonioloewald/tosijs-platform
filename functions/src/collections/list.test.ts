@@ -148,6 +148,13 @@ describe('modifiedAfter (#4050)', () => {
   test('a bad time, another order, or a filtered path lists nothing (the endpoint answers 400)', async () => {
     expect(modifiedAfterQuery('', 'yesterday')).toBeInstanceOf(Error)
     expect(modifiedAfterQuery('', '1731312000')).toBeInstanceOf(Error)
+    // A time without a zone was read in the server's zone (0.4.0 review C3).
+    expect(modifiedAfterQuery('', '2026-11-10T10:00:00')).toBeInstanceOf(Error)
+    expect(modifiedAfterQuery('', '2026-11-10T10:00')).toBeInstanceOf(Error)
+    // A date alone is UTC; a zoned time in any spelling is fine.
+    expect(modifiedAfterQuery('', '2026-11-10')).toMatchObject({ greaterThan: { value: '2026-11-10T00:00:00.000Z' } })
+    expect(modifiedAfterQuery('', '2026-11-10T11:00:00+01:00')).toMatchObject({ greaterThan: { value: '2026-11-10T10:00:00.000Z' } })
+    expect(modifiedAfterQuery('', '2026-11-10T10:00:00.5z')).not.toBeInstanceOf(Error)
     expect(modifiedAfterQuery('date(desc)', '2026-11-10T10:00:00Z')).toBeInstanceOf(Error)
     expect(await list({ modifiedAfter: 'yesterday' })).toEqual([])
     expect(await listRecords(store, 'post/tags=x', { limit: 10, collections, modifiedAfter: '2026-01-01T00:00:00Z' })).toEqual([])

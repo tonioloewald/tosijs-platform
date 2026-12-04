@@ -88,6 +88,10 @@
   installed manifest keeps running; the next install or upgrade of one that
   breaks a rule is refused, naming it.
 
+- `/docs?modifiedAfter=` refuses a time without a zone (400): it was read in
+  the server's own zone, so hosts in different zones answered differently. A
+  date alone is UTC; a time needs `Z` or an offset. The blog already sends
+  `Z` times.
 - `functions/` pins `tosijs-kilpi`, `linkedom` and `marked` exactly. There is
   no lockfile there, and all three sit on the path that sanitizes a post's
   server-rendered HTML; a test now tries schemes hidden by tabs, newlines,

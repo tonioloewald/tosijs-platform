@@ -89,7 +89,10 @@ export async function serveLocal(options: LocalHostOptions): Promise<LocalHost> 
       server.listen(options.port ?? 5001, host, () => done())
     })
   } catch (e) {
-    uninstall() // a port in use leaves nothing installed or open
+    // A port in use leaves nothing installed or open, the room sockets
+    // included, as rooms-host.ts does (0.4.0 review C7).
+    rooms.close()
+    uninstall()
     throw e
   }
   const address = server.address()
