@@ -2,6 +2,22 @@
 
 Newest first. Facts, not analysis (tosijs-coding-practices releasing.md step 10).
 
+## 0.4.0 — 2026-12-04
+
+- Went well: staged by the OIDC workflow on the first real run after a green dry run, approved,
+  and verified (`latest` → 0.4.0, `beta` untouched). A registry install imports the main entry,
+  and the asset manager imports once its optional peers are installed. The backup, the
+  loewald.com deploy, the rooms host deploy and three GitHub advisories all went out before the
+  tag.
+- Didn't: the first dry run failed. A rooms test got 429 on Linux CI, because rate limits are
+  process-wide and CI's file order spent loopback's budget first. It passed on macOS in every run.
+- Surprised: CI's `npm install` printed that the pinned tjs-lang 0.14.0 was deprecated for a
+  security advisory (GHSA-q4jm-6mqc-w3g2); it was moved to 0.14.2 before the tag. The site size
+  recorded at the tag (1359 KB gz) counted stale chunks in `dist/`; the real figure is 857 KB,
+  corrected after the tag.
+- Friction: approval sat staged for about an hour; the workflow's wait outlasted it.
+- Cycle: dry run red (429) → each test gets its own address → green.
+
 ## 0.2.1 — 2026-09-26
 
 - Went well: both virta-reported fixes landed with live evidence. A 5-way same-id race gave
