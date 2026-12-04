@@ -95,6 +95,11 @@
 
 ### Fixed
 
+- **A rooms member's message rate is theirs, not each socket's.** Every
+  connection a uid holds in a room draws on one bucket; a uid may hold 4
+  connections in a room and 16 in all; and one address may keep at most 20
+  sockets waiting to join. One member on 200 sockets delivered 6000 messages
+  in one tick (0.4.0 review S1). **Action:** redeploy the rooms host.
 - `bun run deploy` refuses when it cannot read where a host's posts are. Its
   D28 check counted an unreadable answer (a network error, a 5xx) as no posts,
   so it passed exactly when it could not see.

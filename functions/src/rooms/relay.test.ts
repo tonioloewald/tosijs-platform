@@ -5,7 +5,7 @@
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore - bun:test types intermittently available
 import { describe, test, expect } from 'bun:test'
-import { createRelay, effectiveLimits, CLOSE, HOST_LIMITS, type AuthorizeJoin } from './relay'
+import { createRelay, effectiveLimits, CLOSE, HOST_LIMITS, CONNECTION_CAPS, type AuthorizeJoin } from './relay'
 
 // A token is the uid; "ROOM" admits ada, bob and cy.
 const members: AuthorizeJoin = async (room, token) =>
@@ -20,7 +20,7 @@ function setup(authorizeJoin: AuthorizeJoin = members) {
     setTimer: (fn) => timers.push(fn),
     clearTimer: () => undefined,
   })
-  const connect = () => {
+  const connect = (address?: string) => {
     const sent: Array<Record<string, unknown>> = []
     const closes: Array<[number, string]> = []
     const handle = relay.connect({
@@ -29,11 +29,12 @@ function setup(authorizeJoin: AuthorizeJoin = members) {
         closes.push([code, reason])
         handle.closed()
       },
+      ...(address !== undefined ? { address } : {}),
     })
     return { sent, closes, handle, say: (m: unknown) => handle.receive(JSON.stringify(m)) }
   }
-  const join = async (token: string, room = 'ROOM') => {
-    const c = connect()
+  const join = async (token: string, room = 'ROOM', address?: string) => {
+    const c = connect(address)
     c.say({ type: 'join', room, token })
     await Promise.resolve()
     await Promise.resolve()
@@ -158,5 +159,53 @@ describe('limits', () => {
     tick(400) // two messages' worth at 5 a second
     for (let i = 8; i < 11; i++) ada.say({ type: 'send', data: i })
     expect(bob.sent.filter((m) => m.type === 'message').map((m) => m.data)).toEqual([0, 1, 2, 3, 4, 8, 9])
+  })
+})
+
+describe('one member cannot multiply their allowance with sockets (0.4.0 review S1)', () => {
+  test('every connection a member holds in a room draws on one rate', async () => {
+    const { join } = setup(async (room, token) => ({ ok: true, uid: token, limits: { perSecond: 5 } }))
+    const bob = await join('bob')
+    const sockets = await Promise.all([1, 2, 3, 4].map(() => join('ada')))
+    // 4 sockets x 5 messages: one member's 5 get through, not 20.
+    for (const s of sockets) for (let i = 0; i < 5; i++) s.say({ type: 'send', data: i })
+    expect(bob.sent.filter((m) => m.type === 'message')).toHaveLength(5)
+  })
+
+  test('a member holds at most a few connections in a room, and a few more across rooms', async () => {
+    const { join } = setup(async (room, token) => ({ ok: true, uid: token }))
+    const held = await Promise.all(Array.from({ length: CONNECTION_CAPS.perMemberInRoom }, () => join('ada')))
+    expect(held.every((c) => c.closes.length === 0)).toBe(true)
+    const extra = await join('ada')
+    expect(extra.closes).toEqual([[CLOSE.refused, 'too many connections']])
+    // A connection that left frees its place.
+    held[0].handle.closed()
+    expect((await join('ada')).closes).toEqual([])
+    // Across rooms, the per-uid cap.
+    const rooms = Math.ceil(CONNECTION_CAPS.perUid / CONNECTION_CAPS.perMemberInRoom) + 1
+    const results: Array<[number, string][]> = []
+    for (let r = 1; r < rooms; r++) {
+      for (let i = 0; i < CONNECTION_CAPS.perMemberInRoom; i++) results.push((await join('cy', `R${r}`)).closes)
+    }
+    expect(results.filter((c) => c.length === 0)).toHaveLength(CONNECTION_CAPS.perUid)
+  })
+
+  test('sockets waiting to join are capped per address; a join frees its place', async () => {
+    const { connect, join } = setup()
+    const waiting = Array.from({ length: CONNECTION_CAPS.pendingPerAddress }, () => connect('198.51.100.70'))
+    expect(waiting.every((c) => c.closes.length === 0)).toBe(true)
+    const refused = connect('198.51.100.70')
+    await Promise.resolve()
+    expect(refused.closes).toEqual([[CLOSE.refused, 'too many connections waiting to join']])
+    // Another address is not affected.
+    expect(connect('198.51.100.71').closes).toEqual([])
+    // One that joins is no longer waiting, so there is room again.
+    waiting[0].say({ type: 'join', room: 'ROOM', token: 'ada' })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(connect('198.51.100.70').closes).toEqual([])
+    // One that leaves without joining frees its place too.
+    waiting[1].handle.closed()
+    expect(connect('198.51.100.70').closes).toEqual([])
   })
 })

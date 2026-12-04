@@ -11,6 +11,7 @@ import { WebSocketServer } from 'ws'
 import { createRelay, HOST_LIMITS, type Relay, type RelayOptions } from '../../rooms/relay'
 import { roomMembership } from '../../rooms/membership'
 import { setRoomRevoker } from '../../rooms/rooms'
+import { rateLimitKeys } from '../../utilities'
 
 export const ROOMS_PATH = '/rooms'
 
@@ -45,6 +46,9 @@ export function mountRoomSockets(server: Server, options: RoomSocketOptions = {}
       const handle = relay.connect({
         send: (text) => ws.send(text),
         close: (code, reason) => ws.close(code, reason),
+        // The cap on sockets waiting to join is per address: the one the proxy
+        // in front appended (Caddy, on the rooms host), else the socket's own.
+        address: rateLimitKeys(req.headers as Record<string, unknown>, req.socket.remoteAddress).connecting,
       })
       ws.on('message', (data, isBinary) => {
         // Text frames only: the protocol is JSON.
