@@ -6,13 +6,16 @@
     bun run sizes --record    the same, then write dist-sizes.json (do it at the tag)
 
   Two things ship: the npm package (the files `npm pack` lists) and the site's
-  JavaScript (dist/*.js, which loewald.com visitors download). The site's chunk
-  names are hashed, so it is measured as a total plus the entry, index.js.
+  JavaScript (what loewald.com visitors can download). The site's chunk names
+  are hashed, so it is measured as a total plus the entry, index.js. The total
+  counts only the chunks reachable from index.js: the build never cleans
+  dist/, so every older build's chunks are still there, and counting dist/*.js
+  put 0.4.0's site at 1359 KB gz when it was about half that.
 
   It always builds first, so it can never record a stale dist
   (practices releasing.md, "Track bundle size on every release").
 */
-import { readFileSync, readdirSync, writeFileSync, existsSync } from 'fs'
+import { readFileSync, writeFileSync, existsSync } from 'fs'
 import { join } from 'path'
 import { gzipSync } from 'zlib'
 import { spawnSync } from 'child_process'
@@ -48,14 +51,25 @@ export function measureAll(): Sizes {
   const packed = JSON.parse(sh(['npm', 'pack', '--dry-run', '--json']))[0]
   const pkg = packed.files.reduce((sum: Size, f: { path: string }) => add(sum, measure(join(root, f.path))), ZERO)
   const dist = join(root, 'dist')
-  const site = readdirSync(dist)
-    .filter((name) => name.endsWith('.js'))
-    .reduce((sum, name) => add(sum, measure(join(dist, name))), ZERO)
+  const site = [...reachable(dist, 'index.js')].reduce((sum, name) => add(sum, measure(join(dist, name))), ZERO)
   return {
     version,
     package: { ...pkg, files: packed.files.length },
     site: { ...site, entry: measure(join(dist, 'index.js')) },
   }
+}
+
+/** The entry and every chunk it can load, statically or by import(). */
+export function reachable(dist: string, entry: string): Set<string> {
+  const seen = new Set<string>()
+  const visit = (name: string) => {
+    if (seen.has(name) || !existsSync(join(dist, name))) return
+    seen.add(name)
+    // Bun's output names sibling chunks as "./name.js", in static imports and import() alike.
+    for (const [, next] of readFileSync(join(dist, name), 'utf8').matchAll(/["']\.\/([\w.-]+\.js)["']/g)) visit(next)
+  }
+  visit(entry)
+  return seen
 }
 
 const kb = (n: number) => `${(n / 1024).toFixed(1)} KB`

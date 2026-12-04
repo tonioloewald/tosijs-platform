@@ -178,9 +178,10 @@ served from the same machine).
   The client moves to tosijs-ui 1.20 and tosijs 1.10, which make the site's
   entry about 44 KB larger gzipped.
 - Size: the package is 204.6 KB in 45 files (0.3.0: 112.6 KB in 21), 59 KB of
-  it the asset manager. The site's JavaScript is 1359 KB gzipped, 412 KB of it
-  the entry. `bun run sizes` prints these against `dist-sizes.json`, recorded
-  at this release.
+  it the asset manager. The site's JavaScript is 857 KB gzipped, 412 KB of it
+  the entry (corrected after the tag: the 1359 KB first given here counted
+  older builds' chunks left in `dist/`). `bun run sizes` prints these against
+  `dist-sizes.json`.
 - The deploy check fails when a function is not serving its newest revision.
   A revision that cannot start leaves the old one serving, so the check used
   to pass (it happened when `marked` was a dev dependency).

@@ -77,6 +77,19 @@ bun seed-production    # Seed production Firestore (scripts/seed-production.js)
 bun initial-deploy     # First-time deploy bootstrap (scripts/initial-deploy.js)
 ```
 
+### Handing work over: a test checklist
+
+Hand a feature or fix the owner will judge over as a checklist, not as a summary in chat
+(practices `testing.md`): `bun start`, then `bunx tosijs-checklist post checks.json` and
+`bunx tosijs-checklist wait --timeout=3600` (exit 0: all 👍; 1: a 👎, which is a failing test;
+2: timed out, so unverified). Every page of `https://localhost:8020` shows the badge. The
+endpoint is `/__checklist`, mounted in `dev.ts`, and answers this machine only. `post` says "no
+dev server is running" even when one is (tosijs-ui #4734); the list still lands. Paste
+`tosijs-checklist status` into the card as the acceptance record, and release on an all-👍
+list. A change with nothing to see (a backend rule with its test) says so on the card instead.
+The functions' own pages (claim, consent) are served by the functions host, not `dev.ts`, so
+they can't show the badge yet.
+
 ### Functions development
 
 ```bash

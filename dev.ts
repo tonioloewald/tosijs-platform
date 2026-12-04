@@ -2,6 +2,8 @@ import * as path from 'path'
 import { statSync, readFileSync } from 'fs'
 import { watch } from 'chokidar'
 import { gzipSync } from 'zlib'
+import { checklistHandler, checklistDirFor } from 'tosijs-ui/site'
+import { CHECKLIST_ENDPOINT_SNIPPET } from 'tosijs-ui/checklist-client'
 
 const PROJECT_ROOT = import.meta.dir
 
@@ -38,6 +40,8 @@ async function build() {
       // tosijs-ui lazily imports tjs-lang (live-example) and codemirror; without
       // splitting Bun inlines those dynamic imports into the entry bundle.
       splitting: true,
+      // The test checklist panel, in this build only (src/index.ts).
+      define: { __TOSI_CHECKLIST__: 'true' },
     })
     if (!result.success) {
       if (!lastBuildFailed) {
@@ -80,6 +84,11 @@ watch('./src').on('change', build)
 
 build()
 
+// Every page this server sends says it can be asked for the checklist.
+function markForChecklist(html: string): string {
+  return html.replace('<head>', `<head>${CHECKLIST_ENDPOINT_SNIPPET}`)
+}
+
 function serveFromDir(config: {
   directory: string
   path: string
@@ -92,6 +101,11 @@ function serveFromDir(config: {
       const pathWithSuffix = path.join(basePath, suffix)
       const stat = statSync(pathWithSuffix)
       if (stat && stat.isFile()) {
+        if (pathWithSuffix.endsWith('.html')) {
+          return new Response(markForChecklist(readFileSync(pathWithSuffix, 'utf8')), {
+            headers: { 'Content-Type': 'text/html; charset=utf-8' },
+          })
+        }
         return new Response(Bun.file(pathWithSuffix))
       }
     } catch (err) {}
@@ -100,15 +114,30 @@ function serveFromDir(config: {
   return null
 }
 
+const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
+
+// The test checklist an agent posts (`tosijs-checklist post checks.json`) and
+// the owner answers on any page of this server (practices testing.md).
+// This machine only: the list and its answers are the owner's, and this
+// server listens on every interface.
+const checklist = checklistHandler({
+  dir: checklistDirFor(PROJECT_ROOT),
+  admit: (request) => LOOPBACK.has(server.requestIP(request)?.address ?? ''),
+})
+
 const server = Bun.serve({
   port: 8020,
   tls: {
     key: Bun.file('./tls/key.pem'),
     cert: Bun.file('./tls/certificate.pem'),
   },
-  fetch(request) {
+  async fetch(request) {
     let reqPath = new URL(request.url).pathname
     console.log(request.method, reqPath)
+
+    const answered = await checklist(request)
+    if (answered) return answered
+
     if (reqPath === '/') reqPath = '/index.html'
 
     // check public

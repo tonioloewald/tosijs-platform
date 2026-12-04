@@ -35,6 +35,19 @@ window.blog = blog
 window.fb = fb
 window.tosi = tosi
 
+// Test checklists (practices testing.md): the dev server builds with
+// __TOSI_CHECKLIST__ true and marks the pages it serves, and only then is the
+// panel loaded. The production build defines it false, so the panel and its
+// chunks are not in `dist/` at all.
+declare const __TOSI_CHECKLIST__: boolean | undefined
+if (
+  typeof __TOSI_CHECKLIST__ !== 'undefined' &&
+  __TOSI_CHECKLIST__ &&
+  (window as unknown as { __tosiChecklist?: boolean }).__tosiChecklist
+) {
+  import('tosijs-ui/checklist-panel').then(({ watchChecklist }) => watchChecklist())
+}
+
 bindings.loading = {
   toDOM(element, truthy) {
     const isLoading =
