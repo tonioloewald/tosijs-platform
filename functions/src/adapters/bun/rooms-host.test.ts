@@ -9,6 +9,7 @@ import { mkdtempSync, rmSync, statSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { serveRooms, type RoomsHost } from './rooms-host'
+import { ROOM_CREATIONS_PER_HOUR } from '../../room-endpoint'
 
 const CLIENT = '198.51.100.7'
 
@@ -96,6 +97,19 @@ describe('the rooms host', () => {
     // closing the second host left the first's providers out; put them back
     await host.close()
     host = await serveRooms({ dataDir: join(dir, 'data'), port: 0 })
+  })
+
+  test('one address makes at most so many rooms an hour, whatever guests it mints (0.4.0 review S2)', async () => {
+    const from = { 'X-Forwarded-For': '198.51.100.24' }
+    const statuses: number[] = []
+    for (let i = 0; i <= ROOM_CREATIONS_PER_HOUR; i++) {
+      // A fresh guest each time: the per-uid cap alone would never stop this.
+      const g = await call('/guest', 'POST', undefined, {}, { 'X-Forwarded-For': `198.51.100.${100 + (i % 50)}` })
+      const { token } = await g.json()
+      statuses.push((await call('/room', 'POST', token, {}, from)).status)
+    }
+    expect(statuses.slice(0, ROOM_CREATIONS_PER_HOUR).every((s) => s === 201)).toBe(true)
+    expect(statuses[ROOM_CREATIONS_PER_HOUR]).toBe(429)
   })
 
   test('CORS: a game on another origin may call it', async () => {

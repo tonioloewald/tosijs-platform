@@ -32,7 +32,7 @@ import type { HttpRequest } from '../../http'
 import { guestIdentities } from '../local/guest-identity'
 import { mountRoomSockets, type RoomSockets } from './rooms-socket'
 import { handleRoom } from '../../room-endpoint'
-import { sweepExpiredRooms } from '../../rooms/rooms'
+import { sweepAllExpiredRooms } from '../../rooms/rooms'
 import { optionsResponse, type RateLimitConfig } from '../../utilities'
 import { fail, noStore } from '../../errors'
 import { log } from '../../log'
@@ -136,7 +136,7 @@ export async function serveRooms(options: RoomsHostOptions): Promise<RoomsHost> 
   const server = createServer(app)
   const rooms = mountRoomSockets(server)
   const sweep = () =>
-    sweepExpiredRooms().then(
+    sweepAllExpiredRooms().then(
       (n) => n && log.info(`rooms: swept ${n} expired`),
       (e) => log.error('rooms: sweep failed', e)
     )

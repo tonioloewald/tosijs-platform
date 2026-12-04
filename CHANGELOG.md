@@ -100,6 +100,11 @@
   connections in a room and 16 in all; and one address may keep at most 20
   sockets waiting to join. One member on 200 sockets delivered 6000 messages
   in one tick (0.4.0 review S1). **Action:** redeploy the rooms host.
+- **One address makes at most 20 rooms an hour**, and the hourly sweep keeps
+  going until nothing expired is left (it removed at most 500). Guests are
+  free, so a per-uid cap alone let one address make rooms without end (0.4.0
+  review S2). The creator lookup is still a scan on SQLite; with creation
+  capped and the sweep complete, the table stays small enough for it.
 - A rooms join whose membership check was still running when its member was
   removed, or its room closed, completed anyway; it is now refused (0.4.0
   review C1).

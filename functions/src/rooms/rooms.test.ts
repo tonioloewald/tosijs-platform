@@ -14,6 +14,7 @@ import {
   closeRoom,
   setRoomRevoker,
   sweepExpiredRooms,
+  sweepAllExpiredRooms,
   MAX_OPEN_ROOMS,
   MAX_MEMBERS,
   ROOM_LIFETIME_MS,
@@ -152,6 +153,13 @@ describe('sweeping', () => {
     expect(revoked).toEqual([[old.id, undefined]])
     expect((await deps.store.get(`room/${old.id}`)).exists).toBe(false)
     expect((await deps.store.get(`room/${young.id}`)).exists).toBe(true)
+    expect(await sweepExpiredRooms(deps)).toBe(0)
+  })
+
+  test('the full sweep keeps going past one batch until nothing has expired (0.4.0 review S2)', async () => {
+    for (const uid of ['u1', 'u2', 'u3', 'u4', 'u5', 'u6', 'u7']) await made(uid)
+    clock += ROOM_LIFETIME_MS + 1
+    expect(await sweepAllExpiredRooms(deps, 3)).toBe(7)
     expect(await sweepExpiredRooms(deps)).toBe(0)
   })
 })

@@ -12,7 +12,7 @@
  * `/rooms` on hosts that hold sockets (adapters/bun/rooms-socket.ts).
  */
 import type { Handler } from './http'
-import { optionsResponse, getUser } from './utilities'
+import { optionsResponse, getUser, rateLimitKeys } from './utilities'
 import { fail, noStore } from './errors'
 import { createRoom, joinRoom, getRoom, removeMember, closeRoom, type RoomResult } from './rooms/rooms'
 
@@ -23,6 +23,30 @@ const send = <T>(res: Parameters<Handler>[1], result: RoomResult<T>, status = 20
 
 const body = (raw: unknown): Record<string, unknown> =>
   raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}
+
+/**
+ * Rooms made per address, per hour (0.4.0 review S2). Guests are free, and each
+ * may hold MAX_OPEN_ROOMS, so a cap per uid alone let one address make rooms
+ * without end under fresh guests. Counted in memory: no address is stored.
+ */
+export const ROOM_CREATIONS_PER_HOUR = 20
+
+export function creationCounter(max = ROOM_CREATIONS_PER_HOUR, windowMs = 3600_000, now: () => number = Date.now) {
+  const seen = new Map<string, { count: number; since: number }>()
+  return {
+    /** Counts one creation; the seconds until the window ends when over, else 0. */
+    take(address: string): number {
+      const t = now()
+      for (const [key, e] of seen) if (t - e.since >= windowMs) seen.delete(key)
+      const entry = seen.get(address) ?? { count: 0, since: t }
+      entry.count++
+      seen.set(address, entry)
+      return entry.count > max ? Math.max(1, Math.ceil((entry.since + windowMs - t) / 1000)) : 0
+    },
+  }
+}
+
+const creations = creationCounter()
 
 export const handleRoom: Handler = async (req, res) => {
   noStore(res)
@@ -35,9 +59,16 @@ export const handleRoom: Handler = async (req, res) => {
   const { uid } = user
   const { id, uid: who } = req.query
   switch (req.method) {
-    case 'POST':
+    case 'POST': {
+      const wait = creations.take(rateLimitKeys(req.headers as Record<string, unknown>, req.ip).claimed)
+      if (wait) {
+        res.set('Retry-After', String(wait))
+        fail(res, 429, 'rate-limited', `at most ${ROOM_CREATIONS_PER_HOUR} rooms an hour from one address`)
+        return
+      }
       send(res, await createRoom(uid, body(req.body)), 201)
       return
+    }
     case 'PUT':
       send(res, await joinRoom(uid, body(req.body)))
       return

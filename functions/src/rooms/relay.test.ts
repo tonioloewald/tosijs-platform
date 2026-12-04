@@ -191,7 +191,7 @@ describe('one member cannot multiply their allowance with sockets (0.4.0 review 
   })
 
   test('sockets waiting to join are capped per address; a join frees its place', async () => {
-    const { connect, join } = setup()
+    const { connect } = setup()
     const waiting = Array.from({ length: CONNECTION_CAPS.pendingPerAddress }, () => connect('198.51.100.70'))
     expect(waiting.every((c) => c.closes.length === 0)).toBe(true)
     const refused = connect('198.51.100.70')
