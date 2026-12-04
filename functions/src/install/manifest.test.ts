@@ -286,6 +286,78 @@ describe('visibility predicates', () => {
   })
 })
 
+describe('a principal operand compares a row to the caller (#4449)', () => {
+  const text = messages
+
+  test('uid with eq or includes is accepted, alone or nested', () => {
+    expect(validateVisibility({ field: 'owner', op: 'eq', principal: 'uid' }, 'v')).toEqual([])
+    expect(validateVisibility({ field: 'readers', op: 'includes', principal: 'uid' }, 'v')).toEqual([])
+    expect(
+      validateVisibility(
+        { any: [{ field: 'restricted', op: 'absent' }, { field: 'readers', op: 'includes', principal: 'uid' }] },
+        'v'
+      )
+    ).toEqual([])
+  })
+
+  test('an attribute is refused until attributes exist, rather than compiled to never-matches', () => {
+    expect(text(validateVisibility({ field: 'org', op: 'eq', principal: 'attr.org' }, 'v'))).toContain('unknown principal')
+    expect(text(validateVisibility({ field: 'org', op: 'eq', principal: '' }, 'v'))).toContain('unknown principal')
+  })
+
+  test('value and principal together are ambiguous, so refused', () => {
+    expect(text(validateVisibility({ field: 'owner', op: 'eq', value: 'x', principal: 'uid' }, 'v'))).toContain('not both')
+  })
+
+  test('only eq and includes take a principal: no ordering, emptiness or negation of "you"', () => {
+    for (const op of ['neq', 'lte', 'gte']) {
+      expect(text(validateVisibility({ field: 'owner', op, principal: 'uid' }, 'v'))).toContain('cannot take a principal')
+    }
+    for (const op of ['nonEmpty', 'absent']) {
+      expect(text(validateVisibility({ field: 'owner', op, principal: 'uid' }, 'v'))).toContain('takes no value or principal')
+    }
+  })
+
+  test('a whole manifest carrying one validates, on read, list and a restricted write', () => {
+    const own = { visible: { field: 'owner', op: 'eq', principal: 'uid' } }
+    const m = ok({
+      collections: {
+        'virta:library': {
+          schema: { type: 'object' },
+          access: [{ role: 'public', read: own, list: own, write: { ...own, accept: { type: 'object' } } }],
+        },
+      },
+    } as never)
+    expect(validateManifest(m, opts)).toEqual([])
+  })
+})
+
+describe('a visibility rule that would fail OPEN is refused (0.4.0+ review of #4449)', () => {
+  test('a misspelled key is refused, not ignored', () => {
+    // `principle` compiled to `owner === undefined`: every row without an owner, to anyone.
+    expect(messages(validateVisibility({ field: 'owner', op: 'eq', principle: 'uid' }, 'v'))).toContain('unknown key "principle"')
+    expect(messages(validateVisibility({ field: 'tags', op: 'includes', value: 'public', vlaue: 'x' }, 'v'))).toContain('unknown key')
+  })
+
+  test('a comparison with nothing to compare to is refused', () => {
+    for (const op of ['eq', 'neq', 'includes', 'lte', 'gte']) {
+      expect(messages(validateVisibility({ field: 'owner', op }, 'v'))).toContain('needs a "value" or a "principal"')
+    }
+  })
+
+  test('a value is a scalar', () => {
+    expect(messages(validateVisibility({ field: 'x', op: 'eq', value: null }, 'v'))).toContain('string, number or boolean')
+    expect(messages(validateVisibility({ field: 'x', op: 'eq', value: ['a'] }, 'v'))).toContain('string, number or boolean')
+    expect(validateVisibility({ field: 'x', op: 'eq', value: false }, 'v')).toEqual([])
+    expect(validateVisibility({ field: 'x', op: 'lte', value: 0 }, 'v')).toEqual([])
+  })
+
+  test('nonEmpty and absent test the field alone', () => {
+    expect(messages(validateVisibility({ field: 'date', op: 'nonEmpty', value: 'x' }, 'v'))).toContain('takes no value')
+    expect(validateVisibility({ field: 'date', op: 'absent' }, 'v')).toEqual([])
+  })
+})
+
 describe('the validator reports EVERY problem, not just the first', () => {
   test('a manifest with several mistakes yields several errors', () => {
     const errs = validateManifest(

@@ -2,12 +2,67 @@
 
 ## Unreleased
 
+### Security
+
+- **`GET /doc` confirmed that a document existed when its read rule refused
+  the caller** (every published version, through 0.4.0). The handler spread
+  the refusal into the response and answered 200 with just `{_path}` instead
+  of the opaque 404, so anyone could probe for non-public pages (`blog:page`
+  without the `public` tag) and modules. Nothing of the document's content
+  was returned. **Action:** deploy functions.
+- **A `since=` delta returned whole rows where the list grant projects
+  fields** (0.2.0-beta.2 to 0.4.0). It kept the stored row instead of what the
+  grant's filter returned, so fields a `project` (or a field map) hides went
+  out in every delta. No shipped or known manifest combines a projection with
+  `envelope.seq`. **Action:** deploy functions.
+
+### Added
+
+- **Row visibility relative to the caller** (#4449). A visibility rule can
+  compare a row to the caller instead of a constant:
+  `{"field": "owner", "op": "eq", "principal": "uid"}` keeps each account to
+  its own rows, and `{"field": "readers", "op": "includes", "principal":
+  "uid"}` limits a row to the people it names. Only `eq` and `includes` take a
+  principal, and a caller with no uid (anonymous) matches nothing. The uid is
+  the verified credential's (a token's owner), never the first uid on a role
+  document. It applies to `/doc`, lists and `since=` deltas alike. Principal
+  attributes (an `org` on a grant) are next; a manifest naming one is refused
+  until then.
+- **A signed-in caller without a role document keeps their uid.** They still
+  hold no roles, so only `public` grants apply, as before; but a `public` rule
+  can now say "your own rows", so an app whose accounts never get a role
+  document needs no per-user collection. On a collection with a `public`
+  write grant (none ships), their writes are now attributed: `_by` carries
+  their uid and display name, and `requireAttribution` accepts them.
+- **Per-account WRITES are not expressible yet.** A restricted write grant
+  still refuses every write. Don't approximate one with a `public`
+  `write: "ALL"` plus `derive: principal`: the derive fills only a missing
+  field, so anyone could write a row naming someone else as its owner, or
+  overwrite theirs.
+
 ### Changed
 
 - The site's tjs-lang, which tosijs-ui's live examples load, moves from 0.13.13
   to 0.14.3 (GHSA-q4jm-6mqc-w3g2 affects it through 0.14.1). Those chunks load
   only when a live example renders; they grow 76 KB gzipped, and the entry is
   unchanged.
+
+- **A visibility rule that would fail open is refused at install**: an
+  unknown key (a misspelled `principle` compiled to `owner === undefined`), a
+  comparison with neither `value` nor `principal`, a `value` that is not a
+  string, number or boolean, and a `value` on `nonEmpty` or `absent`. An
+  installed manifest keeps running; the next install or upgrade of one that
+  breaks a rule is refused, naming it.
+
+### Fixed
+
+- `getDoc`'s read cache (a collection with `cacheLatencySeconds`, read by SSR
+  and the blog) held the first caller's filtered view and handed it to anyone
+  holding any grant for the TTL. Latent, since every cached collection grants
+  only `ALL`; it now caches the stored document and filters each read.
+- Replacing the datastore empties the registry and document caches, which
+  are keyed without it. A test starting another host in the same process was
+  served the previous host's collections for up to 5 s.
 
 ## 0.4.0 — 2026-12-04
 

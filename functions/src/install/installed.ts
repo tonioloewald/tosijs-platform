@@ -40,7 +40,7 @@
 
 import { log } from '../log'
 import type { Store } from '../collections/store'
-import { dataStore } from '../datastore'
+import { dataStore, onDataStoreChange } from '../datastore'
 
 import {
   CollectionRegistry,
@@ -187,6 +187,8 @@ export const installedRegistry = new CollectionRegistry(
   new InstalledConfigSource({ store: dataStore, log }),
   { onError: (message) => log.warn(message) }
 )
+// Its configs were read from the store that was installed: a new one starts over.
+onDataStoreChange(() => installedRegistry.invalidate())
 
 /**
  * Platform collections spread LAST, so they always win — an installed config

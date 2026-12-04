@@ -56,11 +56,25 @@ const UNCONFIGURED: DataStoreProvider = {
 }
 
 let provider: DataStoreProvider = UNCONFIGURED
+const changeListeners = new Set<() => void>()
+
+/**
+ * Told whenever the datastore is replaced. Anything cached from the old store
+ * (the compiled registry, the document read cache) describes data that is no
+ * longer there: a cache keyed by path or epoch alone cannot tell two stores
+ * apart. A process serving one host never swaps, but tests start host after
+ * host in one process, and a registry still holding the previous host's
+ * manifests served them for up to 5 s (the epoch check interval).
+ */
+export function onDataStoreChange(listener: () => void): void {
+  changeListeners.add(listener)
+}
 
 /** Install the host's datastore; returns the one it replaced (tests restore it). */
 export function setDataStoreProvider(p: DataStoreProvider | null): DataStoreProvider {
   const previous = provider
   provider = p ?? UNCONFIGURED
+  if (provider !== previous) for (const listener of changeListeners) listener()
   return previous
 }
 

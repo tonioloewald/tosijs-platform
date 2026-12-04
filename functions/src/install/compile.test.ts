@@ -204,6 +204,102 @@ describe('visibility predicates', () => {
   })
 })
 
+describe('a principal operand compares a row to the CALLER (#4449)', () => {
+  const caller = (uid?: string, extra: Partial<UserRoles> = {}): UserRoles => ({
+    name: 'x',
+    contacts: [],
+    roles: [],
+    userIds: [],
+    ...(uid !== undefined ? { principal: { uid } } : {}),
+    ...extra,
+  })
+  const own = compileVisibility({ field: 'owner', op: 'eq', principal: 'uid' } as never)
+  const reader = compileVisibility({ field: 'readers', op: 'includes', principal: 'uid' } as never)
+
+  test('eq matches the caller and nobody else', () => {
+    expect(own({ owner: 'ada' }, caller('ada'))).toBe(true)
+    expect(own({ owner: 'ada' }, caller('bob'))).toBe(false)
+  })
+
+  test('includes matches membership of an array, never a substring', () => {
+    expect(reader({ readers: ['ada', 'bob'] }, caller('bob'))).toBe(true)
+    expect(reader({ readers: ['ada'] }, caller('bob'))).toBe(false)
+    expect(reader({ readers: 'bob' }, caller('bob'))).toBe(false)
+    expect(reader({ readers: ['bobby'] }, caller('bob'))).toBe(false)
+  })
+
+  test('no caller, no match: anonymous never satisfies a rule about "you"', () => {
+    expect(own({ owner: 'ada' }, caller())).toBe(false)
+    expect(own({ owner: 'ada' }, null)).toBe(false)
+    expect(own({ owner: 'ada' })).toBe(false)
+    // An absent owner is not "equal" to an absent caller.
+    expect(own({}, caller())).toBe(false)
+    expect(own({ owner: '' }, caller(''))).toBe(false)
+  })
+
+  test('the uid is the verified credential, never the first uid on a role document (#28)', () => {
+    // A contact match or a shared role document lists someone else first.
+    expect(own({ owner: 'ada' }, caller(undefined, { userIds: ['ada'] }))).toBe(false)
+    expect(own({ owner: 'ada' }, caller('bob', { userIds: ['ada', 'bob'] }))).toBe(false)
+  })
+
+  test('types never coerce: a numeric owner is not the string uid', () => {
+    expect(own({ owner: 7 }, caller('7'))).toBe(false)
+  })
+
+  test('it composes with constants under all/any', () => {
+    const visible = compileVisibility({
+      any: [
+        { field: 'restricted', op: 'absent' },
+        { field: 'readers', op: 'includes', principal: 'uid' },
+      ],
+    } as never)
+    expect(visible({ title: 'open' }, caller())).toBe(true)
+    expect(visible({ restricted: true, readers: ['ada'] }, caller('ada'))).toBe(true)
+    expect(visible({ restricted: true, readers: ['ada'] }, caller('bob'))).toBe(false)
+    expect(visible({ restricted: true, readers: ['ada'] }, caller())).toBe(false)
+  })
+
+  test('a compiled grant reads the caller from the CALL, so one compile serves everyone', async () => {
+    const grant = compileGrant({ visible: { field: 'owner', op: 'eq', principal: 'uid' } } as never) as (
+      row: unknown,
+      who?: UserRoles
+    ) => Promise<unknown>
+    const row = { owner: 'ada', shows: [] }
+    expect(await grant(row, caller('ada'))).toEqual(row)
+    expect(await grant(row, caller('bob'))).toBeInstanceOf(Error)
+  })
+
+  test('through the REAL access engine: a public grant keeps each caller to their own rows', async () => {
+    const [config] = Object.values(
+      compileManifest({
+        manifest: 1,
+        name: 'll',
+        version: '1.0.0',
+        collections: {
+          'll:library': {
+            schema: { type: 'object' },
+            access: [
+              {
+                role: ROLES.public,
+                read: { visible: { field: 'owner', op: 'eq', principal: 'uid' } },
+                list: { visible: { field: 'owner', op: 'eq', principal: 'uid' } },
+              },
+            ],
+          },
+        },
+      } as Manifest)
+    )
+    const collections: CollectionMap = { 'll:library': config }
+    const ada = caller('ada')
+    const read = getMethodAccess(collections, 'll:library', 'GET', ada)
+    expect(typeof read).toBe('function')
+    const filter = read as (row: unknown, who: UserRoles) => Promise<unknown>
+    expect(await filter({ owner: 'ada' }, ada)).toEqual({ owner: 'ada' })
+    expect(await filter({ owner: 'bob' }, ada)).toBeInstanceOf(Error)
+  })
+})
+
 describe('projections', () => {
   test('a projection strains to declared properties and keeps _path', async () => {
     const grant = compileGrant({

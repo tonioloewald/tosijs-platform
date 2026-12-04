@@ -74,8 +74,38 @@ export type Visibility =
       op: 'includes' | 'eq' | 'neq' | 'nonEmpty' | 'absent' | 'lte' | 'gte'
       value?: string | number | boolean
     }
+  | {
+      field: string
+      op: 'includes' | 'eq'
+      /** Compare to the CALLER instead of a constant (#4449). */
+      principal: PrincipalOperand
+    }
   | { all: Visibility[] }
   | { any: Visibility[] }
+
+/**
+ * What a visibility rule may compare a row to, about the caller (#4449).
+ *
+ * `uid` is the verified credential's own uid (a token's: its owner's), never
+ * the first uid on a role document, which can be someone else (#28). A caller
+ * with no uid (anonymous) matches nothing, whatever the op.
+ *
+ * Principal attributes (`attr.org`, set by whoever grants the role) are the
+ * next operand; until they exist a manifest naming one is refused rather than
+ * compiled to something that never matches.
+ *
+ * A capability's `use.visible` passes the same validator, so it may carry a
+ * principal too. Nothing enforces capabilities yet; whatever does must
+ * evaluate it with `compileVisibility` AND the caller, or it never matches.
+ */
+export type PrincipalOperand = 'uid'
+export const PRINCIPAL_OPERANDS: readonly string[] = ['uid']
+/** The ops that take a principal operand: membership and equality. */
+export const PRINCIPAL_OPS: readonly string[] = ['eq', 'includes']
+/** The ops that test the field alone, with no value or principal. */
+const NO_OPERAND_OPS: readonly string[] = ['nonEmpty', 'absent']
+/** Every key a visibility leaf may carry. */
+const LEAF_KEYS: readonly string[] = ['field', 'op', 'value', 'principal']
 
 /**
  * `lte`/`gte` exist for CAPABILITY ceilings — `{field: 'bytes', op: 'lte',
@@ -338,6 +368,52 @@ export function validateVisibility(v: unknown, where: string): Error[] {
         `${where}: unknown op "${String(node.op)}" — expected one of ${VISIBILITY_OPS.join(', ')}`
       ),
     ]
+  }
+  // A key nobody reads is a rule nobody enforces: `principle: 'uid'` (a typo)
+  // compiled to `owner === undefined` and showed every row without an owner.
+  const unknown = Object.keys(node).filter((k) => !LEAF_KEYS.includes(k))
+  if (unknown.length) {
+    return [
+      new Error(
+        `${where}: unknown key${unknown.length > 1 ? 's' : ''} ${unknown.map((k) => `"${k}"`).join(', ')} — ` +
+          `a visibility rule takes ${LEAF_KEYS.join(', ')}`
+      ),
+    ]
+  }
+  const takesOperand = !NO_OPERAND_OPS.includes(node.op as string)
+  if (!takesOperand) {
+    if ('value' in node || 'principal' in node) {
+      return [new Error(`${where}: op "${String(node.op)}" takes no value or principal`)]
+    }
+    return []
+  }
+  if (!('value' in node) && !('principal' in node)) {
+    // A missing value compared as `=== undefined`: a grant for every row
+    // without the field.
+    return [new Error(`${where}: op "${String(node.op)}" needs a "value" or a "principal"`)]
+  }
+  if ('value' in node && !['string', 'number', 'boolean'].includes(typeof node.value)) {
+    return [new Error(`${where}: "value" must be a string, number or boolean`)]
+  }
+  if ('principal' in node) {
+    if ('value' in node) {
+      return [new Error(`${where}: give "value" or "principal", not both`)]
+    }
+    if (!PRINCIPAL_OPERANDS.includes(node.principal as string)) {
+      return [
+        new Error(
+          `${where}: unknown principal "${String(node.principal)}" — expected one of ` +
+            `${PRINCIPAL_OPERANDS.join(', ')} (principal attributes are not supported yet, #4449)`
+        ),
+      ]
+    }
+    if (!PRINCIPAL_OPS.includes(node.op as string)) {
+      return [
+        new Error(
+          `${where}: op "${String(node.op)}" cannot take a principal — use ${PRINCIPAL_OPS.join(' or ')}`
+        ),
+      ]
+    }
   }
   return []
 }

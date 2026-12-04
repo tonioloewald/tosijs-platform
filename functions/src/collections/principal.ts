@@ -209,20 +209,23 @@ export async function resolvePrincipal(
   }
   const userRole = joinRoleDocs(docs, (m) => deps.log.warn(m))
 
-  // No role document: stay the shared anonymous identity (compared by
-  // reference elsewhere).
-  if (userRole === anonymousUser) return userRole
+  // Who AUTHENTICATED, from the verified credential — not the first uid on the
+  // matched role document, which for a contact match or a shared document is
+  // someone else (#28). Never the email (0.2.1 review, B2).
+  const name = credentialName(credential)
+  const principal = { uid: credential.uid, ...(name ? { name } : {}) }
+
+  // No role document: no roles, so only `public` grants apply, exactly as for
+  // anonymous. But still WHO they are, so a public rule can say "your own
+  // rows" (#4449: `{field: 'owner', op: 'eq', principal: 'uid'}`). Until then
+  // a signed-in caller without a role document was the shared anonymous
+  // identity, and an app whose accounts never get one (a podcast player's
+  // library) had no way to keep each account's rows to itself.
+  if (userRole === anonymousUser) return { ...anonymousUser, principal }
 
   if (userRole.roles?.length > 0) {
     await deps.onResolved?.(credential.uid, userRole.roles)
   }
 
-  // Who AUTHENTICATED, from the verified credential — not the first uid on the
-  // matched role document, which for a contact match or a shared document is
-  // someone else (#28). Never the email (0.2.1 review, B2).
-  const name = credentialName(credential)
-  return {
-    ...userRole,
-    principal: { uid: credential.uid, ...(name ? { name } : {}) },
-  }
+  return { ...userRole, principal }
 }

@@ -273,15 +273,20 @@ export const handleDocs: Handler = async (req, res) => {
     }
     const delta = await sequencedDelta(storeFor(collections), path, Number(since) || 0, limit, collections)
     // Row visibility still applies — a delta must not become a way around the
-    // filter a plain LIST would have run.
+    // filter a plain LIST would have run. Nor around its projection: what the
+    // filter RETURNS is the row the caller may see. Keeping the stored row
+    // instead handed a delta every field a `project` (or a field map) hides.
     const rows =
       access === ALL
         ? delta.rows
         : (
             await Promise.all(
-              delta.rows.map(async (row) =>
-                (await access(row, userRoles)) instanceof Error ? null : row
-              )
+              delta.rows.map(async (row) => {
+                const seen = await access(row, userRoles)
+                if (seen instanceof Error || seen == null) return null
+                // `_seq` is the delta's own bookkeeping, kept whatever is projected.
+                return { ...seen, _seq: row._seq }
+              })
             )
           ).filter(Boolean)
     compressResponse(req, res, () => {

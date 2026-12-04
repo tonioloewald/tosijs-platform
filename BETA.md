@@ -160,6 +160,20 @@ Rules worth knowing before you write one:
   reporting success is the worst available outcome. Stored ajs is install v2.
 - **Schemas are checked for keywords the validator silently ignores.** If your
   schema uses one, the install is refused rather than accepted-and-unenforced.
+- **Which rows a role sees is a `visible` rule** on its `read` or `list`:
+  `{"field": "tags", "op": "includes", "value": "public"}`, combined with
+  `all`/`any`. Put `"principal": "uid"` in place of `value` to compare a row to
+  the caller: `{"field": "owner", "op": "eq", "principal": "uid"}` keeps each
+  account to its own rows, and `{"field": "readers", "op": "includes",
+  "principal": "uid"}` limits a row to the people it names. A signed-in caller
+  without a role document holds no roles but still has a uid, so a `public`
+  grant with that rule is enough for per-account data; anonymous matches
+  nothing. A rule with a key the platform doesn't know, or a comparison with
+  nothing to compare to, is refused at install.
+- **Per-account writes are not expressible yet**: a restricted `write` refuses
+  every write. A `public` `write: "ALL"` with `derive: principal` is NOT a
+  substitute, because the derive fills only a missing field, so anyone could
+  write a row that names someone else as its owner.
 
 ---
 

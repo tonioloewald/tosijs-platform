@@ -36,7 +36,7 @@ import {
   runWritePipeline,
   type WriteMethod,
 } from './collections/write-pipeline'
-import { storeFor } from './datastore'
+import { storeFor, onDataStoreChange } from './datastore'
 export { storeFor }
 import {
   fail,
@@ -54,15 +54,25 @@ import { commitTransactionally, type CommitOutcome } from './commit'
 const compressResponse = compression()
 
 // TTL cache for documents with cacheLatencySeconds configured
-// Uses LRU eviction with a max size to prevent unbounded memory growth
+// Uses LRU eviction with a max size to prevent unbounded memory growth.
+//
+// It holds the STORED document, before any grant has filtered it, and every
+// read applies the caller's own grant to it. It used to hold the filtered
+// result, keyed by path alone, and hand it to the next caller with any grant:
+// whoever read first decided what everyone saw for the TTL (an editor's draft
+// to the public, one account's rows to another, #4449). Latent until then
+// because every cached collection granted only ALL.
 interface CacheEntry {
-  data: any
+  data: Record<string, unknown>
+  _path: string
   expiry: number
   lastAccess: number
 }
 
 const MAX_CACHE_ENTRIES = 100 // Max cached documents per function instance
 const docCache = new Map<string, CacheEntry>()
+// Keyed by path alone, so a replaced datastore must empty it.
+onDataStoreChange(() => docCache.clear())
 
 // Evict oldest entries when cache is full (LRU)
 function evictOldestCacheEntries(): void {
@@ -124,47 +134,53 @@ export const getDoc = async (
 
     // Check cache if cacheLatencySeconds is configured
     const cacheSeconds = opts.noCache ? undefined : config?.cacheLatencySeconds
+    let stored: { data: Record<string, unknown>; _path: string } | undefined
     if (cacheSeconds) {
       const cached = docCache.get(path)
       if (cached && cached.expiry > Date.now()) {
         // Update last access time for LRU
         cached.lastAccess = Date.now()
-        return { ok: true, data: cached.data }
+        stored = cached
       }
     }
 
-    const store = storeFor(collections)
-    const canonicalPath = await store.resolve(path)
-    if (canonicalPath instanceof Error) {
-      return opaqueError(userRoles, canonicalPath.message, 404)
+    if (!stored) {
+      const store = storeFor(collections)
+      const canonicalPath = await store.resolve(path)
+      if (canonicalPath instanceof Error) {
+        return opaqueError(userRoles, canonicalPath.message, 404)
+      }
+
+      const doc = await store.get(canonicalPath)
+      if (!doc.exists) {
+        return { ok: false, reason: 'not found', status: 404 }
+      }
+      stored = {
+        data: (doc.data ?? {}) as Record<string, unknown>,
+        _path: documentPath(path, canonicalPath.split('/').pop() as string),
+      }
+
+      // Store in cache if cacheLatencySeconds is configured: the STORED
+      // document, which each read then filters for its own caller.
+      if (cacheSeconds) {
+        evictOldestCacheEntries()
+        const now = Date.now()
+        docCache.set(path, { ...stored, expiry: now + cacheSeconds * 1000, lastAccess: now })
+      }
     }
 
-    const doc = await store.get(canonicalPath)
-    if (!doc.exists) {
-      return { ok: false, reason: 'not found', status: 404 }
-    }
-
-    let data = doc.data as Record<string, unknown> | undefined
-    const _path = documentPath(path, canonicalPath.split('/').pop() as string)
+    const { _path } = stored
+    let data: Record<string, unknown> = stored.data
     if (access === ALL) {
       data = { ...data, _path }
     } else if (typeof access === 'function') {
-      const filtered = await access(data, userRoles)
-      if (filtered instanceof Error) {
+      // A copy, so no filter can change what the cache hands the next caller.
+      const filtered = await access({ ...data }, userRoles)
+      // A filter refuses with an Error or with nothing (as joinAccess reads it).
+      if (filtered instanceof Error || filtered == null) {
         return opaqueError(userRoles, filtered.message, 403)
       }
       data = { ...filtered, _path }
-    }
-
-    // Store in cache if cacheLatencySeconds is configured
-    if (cacheSeconds) {
-      evictOldestCacheEntries()
-      const now = Date.now()
-      docCache.set(path, {
-        data,
-        expiry: now + cacheSeconds * 1000,
-        lastAccess: now,
-      })
     }
 
     return { ok: true, data }
@@ -260,6 +276,14 @@ export const handleDoc: Handler = async (req, res) => {
           data = { ...data, _path: canonicalPath }
         } else if (typeof access === 'function') {
           const filtered = await access(data, userRoles)
+          // A refusal is a refusal. Spreading it answered 200 with just
+          // `{_path}` (an Error has no enumerable fields), so a document the
+          // caller may not see was confirmed to exist (#4449).
+          if (filtered instanceof Error || filtered == null) {
+            if (hasPrivilegedRole(userRoles)) fail(res, 403, 'forbidden', 'forbidden')
+            else notFound(res)
+            return
+          }
           data = { ...filtered, _path: canonicalPath }
         }
         compressResponse(req, res, () => {

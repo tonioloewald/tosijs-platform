@@ -66,9 +66,18 @@ describe('who is calling', () => {
     expect(await resolvePrincipal('Bearer forged', deps)).toBe(anonymousUser)
   })
 
-  test('a verified user with no role document is the shared anonymous identity', async () => {
-    const { deps, synced } = setup({}, { t: { uid: 'nobody' } })
-    expect(await resolvePrincipal('Bearer t', deps)).toBe(anonymousUser)
+  test("a verified user with no role document has anonymous authority, but is still who they are (#4449)", async () => {
+    const { deps, synced } = setup({}, { t: { uid: 'nobody', name: 'Nobody' } })
+    const got = await resolvePrincipal('Bearer t', deps)
+    // No roles: only `public` grants apply, exactly as for anonymous…
+    expect(got).toEqual({ ...anonymousUser, principal: { uid: 'nobody', name: 'Nobody' } })
+    expect(got.roles).toEqual([])
+    expect(got.userIds).toEqual([])
+    // …but a public rule can now compare a row to their uid.
+    expect(got.principal?.uid).toBe('nobody')
+    // A fresh object: the shared anonymous identity is frozen and never carries a principal.
+    expect(got).not.toBe(anonymousUser)
+    expect(anonymousUser.principal).toBeUndefined()
     expect(synced).toEqual([])
   })
 
@@ -113,8 +122,9 @@ describe('who is calling', () => {
       falsy: { uid: 'u3', email: 'a@example.com', email_verified: 'yes' as unknown as boolean },
     })
     expect((await resolvePrincipal('Bearer ok', deps)).roles).toEqual(['author'])
-    expect(await resolvePrincipal('Bearer bad', deps)).toBe(anonymousUser)
-    expect(await resolvePrincipal('Bearer falsy', deps)).toBe(anonymousUser)
+    // No role: anonymous authority, under their own uid only.
+    expect(await resolvePrincipal('Bearer bad', deps)).toEqual({ ...anonymousUser, principal: { uid: 'u2' } })
+    expect(await resolvePrincipal('Bearer falsy', deps)).toEqual({ ...anonymousUser, principal: { uid: 'u3' } })
   })
 
   test('a contact stored with its original case still matches', async () => {
@@ -139,7 +149,7 @@ describe('who is calling', () => {
       { 'role/r': role('2026-01-01', { roles: ['admin'], userIds: ['u1'], _deleted: true }) },
       { t: { uid: 'u1' } }
     )
-    expect(await resolvePrincipal('Bearer t', deps)).toBe(anonymousUser)
+    expect(await resolvePrincipal('Bearer t', deps)).toEqual({ ...anonymousUser, principal: { uid: 'u1' } })
   })
 
   test('the principal is WHO AUTHENTICATED, named by their credential, never their email (#28, B2)', async () => {

@@ -39,7 +39,7 @@ import type {
  */
 export function compileVisibility(
   v: Visibility
-): (row: Record<string, unknown>) => boolean {
+): (row: Record<string, unknown>, who?: UserRoles | null) => boolean {
   if ('schema' in v) {
     // A schema arm is legitimate for shape-based visibility; the manifest
     // validator has already refused schemas whose keywords are unenforced, so a
@@ -48,11 +48,32 @@ export function compileVisibility(
   }
   if ('all' in v) {
     const parts = v.all.map(compileVisibility)
-    return (row) => parts.every((p) => p(row))
+    return (row, who) => parts.every((p) => p(row, who))
   }
   if ('any' in v) {
     const parts = v.any.map(compileVisibility)
-    return (row) => parts.some((p) => p(row))
+    return (row, who) => parts.some((p) => p(row, who))
+  }
+  if ('principal' in v) {
+    // Compared to the CALLER (#4449). The uid is the verified credential's own
+    // (`UserRoles.principal`), never `userIds[0]`, which for a contact match or
+    // a shared role document is someone else (#28). No uid, no match, whatever
+    // the op: an anonymous caller must never satisfy a rule about "you".
+    const { field, op } = v
+    return (row, who) => {
+      const uid = who?.principal?.uid
+      if (typeof uid !== 'string' || uid === '') return false
+      const held = row?.[field]
+      switch (op) {
+        case 'eq':
+          return held === uid
+        case 'includes':
+          return Array.isArray(held) && held.includes(uid)
+        default:
+          // Unreachable via the validator, and a DENY if it ever were.
+          return false
+      }
+    }
   }
   const { field, op, value } = v
   return (row) => {
@@ -109,8 +130,10 @@ export function compileGrant(grant: AccessGrant): typeof ALL | ((row: any) => Pr
       ? Object.keys(project.properties as Record<string, unknown>)
       : null
 
-  return async (row: Record<string, unknown>) => {
-    if (!visible(row)) return new Error('not visible')
+  // The caller arrives with every call (`AccessFilterFunc`'s second argument),
+  // never at compile time: a collection is compiled once and cached.
+  return async (row: Record<string, unknown>, who?: UserRoles | null) => {
+    if (!visible(row, who)) return new Error('not visible')
     if (!properties) return row
     const out: Record<string, unknown> = {}
     // `_path` is endpoint-owned and always travels — the existing field-map
