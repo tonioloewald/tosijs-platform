@@ -96,16 +96,49 @@ function cleanupRateLimitMap(windowMs: number): void {
   }
 }
 
-function getClientIP(req: Request): string {
-  // Firebase Cloud Functions run behind Google's load balancer which sets X-Forwarded-For.
-  // The leftmost IP is the original client IP added by Google's infrastructure.
-  // This is trustworthy because Google's load balancer overwrites/sanitizes the header.
-  // Note: If deployed behind additional proxies, this may need adjustment.
-  const forwarded = req.headers['x-forwarded-for']
-  if (typeof forwarded === 'string') {
-    return forwarded.split(',')[0].trim()
+/**
+ * The addresses a rate limit keys on (#3795), from what was measured on a
+ * Firebase host:
+ *
+ * - A DIRECT call (`cloudfunctions.net`): X-Forwarded-For is whatever the
+ *   caller sent, then the real client, appended by Google. Only the RIGHTMOST
+ *   entry is Google's; keying on the leftmost let anyone rotate a made-up
+ *   address past the limit.
+ * - Through a HOSTING rewrite: Firebase Hosting replaces the header with
+ *   exactly `<client>, <hosting edge>` (`Via: 1.1 Firebase Hosting`), and the
+ *   caller's own value is set aside. The rightmost is then an edge shared by
+ *   every visitor behind it, and the leftmost is the client.
+ *
+ * `claimed` follows those rules. A direct caller can imitate the hosted shape,
+ * so `connecting`, the rightmost entry nobody can forge, carries a second,
+ * much higher ceiling: imitating Hosting buys a liar that ceiling, not
+ * unlimited requests. Behind Caddy (the rooms host) the rightmost is Caddy's.
+ */
+export function rateLimitKeys(
+  headers: Record<string, unknown>,
+  ip: string | undefined
+): { claimed: string; connecting: string } {
+  const raw = headers['x-forwarded-for']
+  const hops = (typeof raw === 'string' ? raw : '').split(',').map((h) => h.trim()).filter(Boolean)
+  if (!hops.length) return { claimed: ip || 'unknown', connecting: ip || 'unknown' }
+  const connecting = hops[hops.length - 1]
+  const hosted = /\bFirebase Hosting\b/i.test(String(headers.via ?? '')) && hops.length === 2
+  return { claimed: hosted ? hops[0] : connecting, connecting }
+}
+
+/** The ceiling per connecting address, as a multiple of the per-client limit. */
+export const CONNECTING_LIMIT_FACTOR = 30
+
+/** Counts one request against `key`; true when it is over `max` in the window. */
+function overLimit(key: string, max: number, windowMs: number, now: number): { over: boolean; entry: { count: number; windowStart: number } } {
+  const entry = rateLimitMap.get(key)
+  if (!entry || now - entry.windowStart >= windowMs) {
+    const fresh = { count: 1, windowStart: now }
+    rateLimitMap.set(key, fresh)
+    return { over: false, entry: fresh }
   }
-  return req.ip || 'unknown'
+  entry.count++
+  return { over: entry.count > max, entry }
 }
 
 function checkRateLimit(
@@ -113,35 +146,24 @@ function checkRateLimit(
   res: Response,
   config: RateLimitConfig = DEFAULT_RATE_LIMIT
 ): boolean {
-  const ip = getClientIP(req)
+  const { claimed, connecting } = rateLimitKeys(req.headers as Record<string, unknown>, req.ip)
   const now = Date.now()
 
   // Cleanup old entries occasionally
   cleanupRateLimitMap(config.windowMs)
 
-  const entry = rateLimitMap.get(ip)
+  // The unforgeable address first, with its high ceiling (see rateLimitKeys).
+  const wide = overLimit(`connecting:${connecting}`, config.maxRequests * CONNECTING_LIMIT_FACTOR, config.windowMs, now)
+  const narrow = overLimit(`client:${claimed}`, config.maxRequests, config.windowMs, now)
+  const entry = narrow.entry
 
-  if (!entry || now - entry.windowStart >= config.windowMs) {
-    // New window - reset count
-    rateLimitMap.set(ip, { count: 1, windowStart: now })
-    return false // Not rate limited
-  }
-
-  // Within existing window
-  entry.count++
-
-  if (entry.count > config.maxRequests) {
-    // Rate limited - set headers and return 429
-    const retryAfter = Math.ceil(
-      (entry.windowStart + config.windowMs - now) / 1000
-    )
+  if (wide.over || narrow.over) {
+    const limited = wide.over ? wide.entry : narrow.entry
+    const retryAfter = Math.ceil((limited.windowStart + config.windowMs - now) / 1000)
     res.set('Retry-After', String(retryAfter))
     res.set('X-RateLimit-Limit', String(config.maxRequests))
     res.set('X-RateLimit-Remaining', '0')
-    res.set(
-      'X-RateLimit-Reset',
-      String(Math.ceil((entry.windowStart + config.windowMs) / 1000))
-    )
+    res.set('X-RateLimit-Reset', String(Math.ceil((limited.windowStart + config.windowMs) / 1000)))
     // The shared error shape (#20): `rate-limited` is in the stable code set,
     // and a client told to switch on `error` got a plain-text body here.
     fail(res, 429, 'rate-limited', 'too many requests — retry after the Retry-After interval')

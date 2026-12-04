@@ -24,6 +24,15 @@
   never asked. So a token minted without `POST` created documents wherever its
   roles may write. Each write is now checked inside the commit for the method
   it resolves to. **Action:** deploy functions.
+- **The rate limit counted an address the caller chose** (every version). It
+  keyed on the leftmost `X-Forwarded-For` entry, which on a direct
+  `cloudfunctions.net` call is whatever the caller sent, so a new made-up
+  address per request bypassed the 100-a-minute limit on every endpoint
+  (verified on the sandbox). It now counts the entry Google appends, and, for
+  a request through a Hosting rewrite (whose header Firebase Hosting rewrites
+  to client then edge), the client; a second, 30-times-higher ceiling per
+  connecting address bounds a caller who imitates Hosting. **Action:** deploy
+  functions.
 
 ### Added
 
