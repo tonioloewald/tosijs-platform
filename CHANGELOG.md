@@ -95,6 +95,9 @@
 
 ### Fixed
 
+- `bun run deploy` refuses when it cannot read where a host's posts are. Its
+  D28 check counted an unreadable answer (a network error, a 5xx) as no posts,
+  so it passed exactly when it could not see.
 - `getDoc`'s read cache (a collection with `cacheLatencySeconds`, read by SSR
   and the blog) held the first caller's filtered view and handed it to anyone
   holding any grant for the TTL. Latent, since every cached collection grants

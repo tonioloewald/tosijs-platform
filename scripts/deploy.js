@@ -69,12 +69,17 @@ if (!has('i-own-this-host') && projectId !== lib.productionProjectId()) {
 // until scripts/migrate-blog-collections.js has moved them. Public reads only.
 {
   const fnBase = `https://us-central1-${projectId}.cloudfunctions.net`
-  const count = async (collection) => {
-    const r = await fetch(`${fnBase}/docs?p=${collection}&f=path&c=1`).catch(() => null)
-    const rows = r?.ok ? await r.json().catch(() => null) : null
-    return Array.isArray(rows) ? rows.length : 0
+  const [moved, legacy] = await Promise.all([lib.publicCount(fnBase, 'blog:post'), lib.publicCount(fnBase, 'post')])
+  if ((moved === null || legacy === null) && !has('allow-unmigrated-blog')) {
+    // An unreadable answer is not "no posts": the guard would pass exactly
+    // when it cannot see (0.4.0 review C4).
+    console.error(
+      `\nRefusing to deploy to ${projectId}: cannot tell where its posts are ` +
+        `(blog:post ${moved === null ? 'unreadable' : moved}, post ${legacy === null ? 'unreadable' : legacy}).\n` +
+        '  Check the host answers /docs, or deploy anyway: --allow-unmigrated-blog\n'
+    )
+    process.exit(1)
   }
-  const [moved, legacy] = await Promise.all([count('blog:post'), count('post')])
   if (!moved && legacy && !has('allow-unmigrated-blog')) {
     console.error(
       `\nRefusing to deploy to ${projectId}: its posts are still in \`post\`, and this code reads \`blog:post\` (D28).\n` +

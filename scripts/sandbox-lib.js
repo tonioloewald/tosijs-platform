@@ -143,6 +143,26 @@ export const assertProbeAllowed = async (projectId, argv = process.argv) => {
  * address never is (found live 2026-10-05). Hosting rewrites /authorize, /claim
  * and /install to their functions, so the same paths work on both.
  */
+/**
+ * How many rows an anonymous `/docs` list of `collection` returns (up to `c`),
+ * or `null` when the host's answer cannot be read. A 404 is an answer: the
+ * collection does not exist (or is not public), so 0. A network error, a 5xx
+ * or a body that is not a list is NOT zero, and a guard that took it for zero
+ * passed exactly when it could not see (0.4.0 review C4).
+ */
+export async function publicCount(fnBase, collection, { c = 1, fetchImpl = fetch } = {}) {
+  let r
+  try {
+    r = await fetchImpl(`${fnBase}/docs?p=${collection}&f=path&c=${c}`)
+  } catch {
+    return null
+  }
+  if (r.status === 404) return 0
+  if (!r.ok) return null
+  const rows = await r.json().catch(() => null)
+  return Array.isArray(rows) ? rows.length : null
+}
+
 export const siteBase = (projectId) => `https://${projectId}.web.app`
 
 /** The production project id. Anything equal to this is off limits, always. */

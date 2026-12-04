@@ -19,7 +19,7 @@ import { describe, test, expect } from 'bun:test'
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore - plain JS module, no declarations
-import { resolveSandbox } from './sandbox-lib.js'
+import { resolveSandbox, publicCount } from './sandbox-lib.js'
 
 const PROD = 'liquid-force-425209-g2'
 
@@ -187,5 +187,24 @@ describe('namePublishesContact — the audit for email-named role docs and token
     expect(namePublishesContact('+1 555 123 4567', [{ type: 'phone', value: '+1 555 123 4567' }])).toContain('contacts')
     expect(namePublishesContact('Ada Lovelace', [{ type: 'email', value: 'ada@example.org' }])).toBeNull()
     expect(namePublishesContact('')).toBeNull()
+  })
+})
+
+describe('publicCount: an unreadable answer is not zero (0.4.0 review C4)', () => {
+  const answer = (status: number, body: unknown) => async () =>
+    new Response(typeof body === 'string' ? body : JSON.stringify(body), { status })
+  test('a list is counted; a 404 means none', async () => {
+    expect(await publicCount('https://h', 'post', { fetchImpl: answer(200, [{ path: 'a' }]) as never })).toBe(1)
+    expect(await publicCount('https://h', 'post', { fetchImpl: answer(200, []) as never })).toBe(0)
+    expect(await publicCount('https://h', 'post', { fetchImpl: answer(404, { error: 'not-found' }) as never })).toBe(0)
+  })
+  test('a network error, a 5xx or a body that is not a list cannot be read', async () => {
+    const boom = async () => {
+      throw new Error('offline')
+    }
+    expect(await publicCount('https://h', 'post', { fetchImpl: boom as never })).toBeNull()
+    expect(await publicCount('https://h', 'post', { fetchImpl: answer(503, 'down') as never })).toBeNull()
+    expect(await publicCount('https://h', 'post', { fetchImpl: answer(200, '<html>') as never })).toBeNull()
+    expect(await publicCount('https://h', 'post', { fetchImpl: answer(200, { rows: [] }) as never })).toBeNull()
   })
 })
