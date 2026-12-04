@@ -20,9 +20,12 @@ export type { CommitOutcome, Refusal, TransactionalWrite } from './collections/c
 export function commitTransactionally(
   writes: TransactionalWrite[],
   collections: CollectionMap,
-  userRoles: UserRoles
+  userRoles: UserRoles,
+  /** `accessDecided`: see CommitDeps. Only a caller that decided ALL itself. */
+  { accessDecided = false }: { accessDecided?: boolean } = {}
 ): Promise<CommitOutcome> {
   return commitWrites(dataStore, writes, collections, userRoles, {
     warn: (message, error) => log.warn(message, error),
+    accessDecided,
   })
 }

@@ -21,6 +21,12 @@ import type { Manifest } from '../../install/manifest'
 import { getDoc } from '../../doc'
 
 const own = { visible: { field: 'owner', op: 'eq', principal: 'uid' } }
+const SHELF = {
+  type: 'object',
+  properties: { owner: { type: 'string' }, shows: { type: 'array', items: { type: 'string' } } },
+  required: ['owner'],
+  additionalProperties: false,
+}
 const MANIFEST = {
   manifest: 1,
   name: 'll',
@@ -44,6 +50,22 @@ const MANIFEST = {
         { role: 'public', list: { ...own, project: { type: 'object', properties: { owner: {}, name: {} } } } },
         { role: 'developer', write: 'ALL', list: 'ALL' },
       ],
+    },
+    // Per-account WRITES (#4449, write side): a restricted write grant.
+    'll:shelf': {
+      schema: { type: 'object' },
+      access: [{ role: 'public', read: own, list: own, write: { ...own, accept: SHELF } }],
+    },
+    // The same, on the transactional path (a sequenced collection).
+    'll:diary': {
+      schema: { type: 'object' },
+      envelope: { seq: true },
+      access: [{ role: 'public', read: own, list: own, write: { ...own, accept: SHELF } }],
+    },
+    // ALL for authors: what a token's method caveats must still narrow.
+    'll:notes': {
+      schema: { type: 'object' },
+      access: [{ role: 'author', write: 'ALL', read: 'ALL' }],
     },
     'll:task': {
       schema: { type: 'object' },
@@ -101,6 +123,13 @@ describe('row visibility relative to the caller (#4449)', () => {
     await installAsOperator(dataStore, MANIFEST)
     // Only the developer has a role document. ada and bob are signed in and
     // nothing more, like a podcast player's accounts.
+    await dataStore.set('role/row-hum', {
+      name: 'row-hum',
+      roles: ['author'],
+      userIds: ['row-hum'],
+      contacts: [],
+      _created: new Date().toJSON(),
+    })
     await dataStore.set('role/row-dev', {
       name: 'row-dev',
       roles: ['developer'],
@@ -178,6 +207,111 @@ describe('row visibility relative to the caller (#4449)', () => {
     expect(await titles(ada)).toEqual(['open', 'secret'])
     expect(await titles(bob)).toEqual(['open'])
     expect(await titles(null)).toEqual(['open'])
+  })
+
+  describe('restricted writes: each account writes its own rows only', () => {
+    const put = (token: string | null, method: string, p: string, data: Record<string, unknown>) =>
+      call('doc', method, token, '', { p, data })
+    const stored = async (p: string) => {
+      const doc = await dataStore.get(p)
+      return doc.exists ? doc.data : undefined
+    }
+
+    test('an account creates and edits its own row', async () => {
+      expect((await put(ada, 'POST', 'll:shelf/ada', { owner: 'ada', shows: ['x'] })).status).toBe(200)
+      expect((await put(ada, 'PATCH', 'll:shelf/ada', { shows: ['x', 'y'] })).status).toBe(200)
+      expect((await stored('ll:shelf/ada'))?.shows).toEqual(['x', 'y'])
+      // Attributed to who wrote it.
+      expect((await stored('ll:shelf/ada'))?._by).toMatchObject({ uid: 'ada' })
+    })
+
+    test("a row naming someone else is refused, and nothing is stored", async () => {
+      expect((await put(ada, 'POST', 'll:shelf/planted', { owner: 'bob' })).status).toBe(404)
+      expect(await stored('ll:shelf/planted')).toBeUndefined()
+      expect((await put(null, 'POST', 'll:shelf/anon', { owner: 'x' })).status).toBe(404)
+      expect(await stored('ll:shelf/anon')).toBeUndefined()
+    })
+
+    test("someone else's row is refused without saying it exists", async () => {
+      // Each answer is the same opaque 404 a missing document gets: not
+      // "exists" to a POST, not a no-op for an identical body.
+      const theirs = await stored('ll:shelf/ada')
+      expect((await put(bob, 'PUT', 'll:shelf/ada', { owner: 'bob' })).status).toBe(404)
+      expect((await put(bob, 'POST', 'll:shelf/ada', { owner: 'bob' })).status).toBe(404)
+      expect((await put(bob, 'PUT', 'll:shelf/ada', { owner: 'ada', shows: ['x', 'y'] })).status).toBe(404)
+      expect((await put(bob, 'PATCH', 'll:shelf/ada', { shows: [] })).status).toBe(404)
+      expect(await stored('ll:shelf/ada')).toEqual(theirs)
+    })
+
+    test('an account cannot hand its row to someone else', async () => {
+      expect((await put(ada, 'PATCH', 'll:shelf/ada', { owner: 'bob' })).status).toBe(404)
+      expect((await stored('ll:shelf/ada'))?.owner).toBe('ada')
+    })
+
+    test('the grant accepts only what its schema says', async () => {
+      const res = await put(ada, 'PATCH', 'll:shelf/ada', { admin: true })
+      expect(res.status).toBe(400)
+      expect((await res.json()).error).toBe('schema')
+      expect((await stored('ll:shelf/ada'))?.admin).toBeUndefined()
+    })
+
+    test('a delete needs the row to be yours', async () => {
+      await put(bob, 'POST', 'll:shelf/bob', { owner: 'bob' })
+      expect((await call('doc', 'DELETE', ada, '?p=ll:shelf/bob')).status).toBe(404)
+      expect(await stored('ll:shelf/bob')).toBeDefined()
+      expect((await call('doc', 'DELETE', bob, '?p=ll:shelf/bob')).status).toBe(200)
+      expect(await stored('ll:shelf/bob')).toBeUndefined()
+    })
+
+    test('a batch with one write that is not yours commits nothing', async () => {
+      const res = await call('docs', 'POST', ada, '', {
+        writes: [
+          { p: 'll:shelf/ada-2', data: { owner: 'ada' } },
+          { p: 'll:shelf/not-ada', data: { owner: 'bob' } },
+        ],
+      })
+      expect(res.status).toBe(404)
+      expect(await stored('ll:shelf/ada-2')).toBeUndefined()
+      expect(await stored('ll:shelf/not-ada')).toBeUndefined()
+    })
+
+    test('racing creates of one id: exactly one lands, and it is the winner’s', async () => {
+      const [a, b] = await Promise.all([
+        put(ada, 'POST', 'll:shelf/race', { owner: 'ada' }),
+        put(bob, 'POST', 'll:shelf/race', { owner: 'bob' }),
+      ])
+      expect([a.status, b.status].sort()).toEqual([200, 404])
+      expect((await stored('ll:shelf/race'))?.owner).toBe(a.status === 200 ? 'ada' : 'bob')
+    })
+
+    test('a token cannot reach past its method caveats or the guard through a batch upsert', async () => {
+      // A batch write with no method is an upsert: a create is a POST, whatever
+      // the gate outside asked. A token minted for PUT alone, by a human who
+      // holds only the restricted grant here, planted someone else's row.
+      const hum = devToken({ sub: 'row-hum' })
+      const minted = await (await call('token', 'POST', hum, '', { label: 'agent', caveats: { roles: ['author'], methods: ['PUT'] } })).json()
+      expect(typeof minted.secret).toBe('string')
+      const planted = await call('docs', 'POST', minted.secret, '', { writes: [{ p: 'll:shelf/planted-by-token', data: { owner: 'victim', junk: 1 } }] })
+      expect(planted.status).toBe(404)
+      expect(await stored('ll:shelf/planted-by-token')).toBeUndefined()
+      // Nor, where its human may write ALL, may it create what its caveats leave out.
+      const created = await call('docs', 'POST', minted.secret, '', { writes: [{ p: 'll:notes/new', data: { n: 1 } }] })
+      expect(created.status).toBe(404)
+      expect(await stored('ll:notes/new')).toBeUndefined()
+      // Its human creates there freely.
+      expect((await call('docs', 'POST', hum, '', { writes: [{ p: 'll:notes/new', data: { n: 1 } }] })).status).toBe(200)
+      // And the token may update what exists, which PUT covers.
+      expect((await call('docs', 'POST', minted.secret, '', { writes: [{ p: 'll:notes/new', data: { n: 2 } }] })).status).toBe(200)
+      expect((await stored('ll:notes/new'))?.n).toBe(2)
+    })
+
+    test('the transactional path (a sequenced collection) enforces the same', async () => {
+      expect((await put(ada, 'POST', 'll:diary/ada', { owner: 'ada' })).status).toBe(200)
+      expect((await put(ada, 'POST', 'll:diary/planted', { owner: 'bob' })).status).toBe(404)
+      expect((await put(bob, 'PUT', 'll:diary/ada', { owner: 'bob' })).status).toBe(404)
+      expect(await stored('ll:diary/planted')).toBeUndefined()
+      expect((await stored('ll:diary/ada'))?.owner).toBe('ada')
+    })
   })
 
   test('nobody without a write grant can write, uid or not', async () => {

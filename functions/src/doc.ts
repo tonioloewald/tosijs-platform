@@ -25,6 +25,7 @@ import {
   collectionPath,
   documentPath,
   getMethodAccess,
+  getWriteAccess,
   REST_METHOD,
   ALL,
   hasPrivilegedRole,
@@ -92,6 +93,12 @@ function evictOldestCacheEntries(): void {
 export type DocResult =
   | { ok: true; data: any }
   | { ok: false; reason: string; status: number }
+
+/** Opaque: a 404 like a missing document, unless the caller holds a privileged role. */
+const denyOpaquely = (res: Response, userRoles: UserRoles): void => {
+  if (hasPrivilegedRole(userRoles)) fail(res, 403, 'forbidden', 'forbidden')
+  else notFound(res)
+}
 
 const opaqueError = (
   userRoles: UserRoles,
@@ -233,22 +240,26 @@ export const handleDoc: Handler = async (req, res) => {
     return
   }
 
-  const access = getMethodAccess(
-    collections,
-    _collectionPath,
-    req.method as REST_METHOD,
-    userRoles
-  )
+  // A write asks getWriteAccess, which also knows restricted write grants
+  // (#4449); everything else asks getMethodAccess. For a write, `access` is
+  // ALL or nothing, as before, and `guards` carries the restricted grants the
+  // write pipeline enforces.
+  const isWrite = req.method !== 'GET'
+  const writeAccess = isWrite
+    ? getWriteAccess(collections, _collectionPath, req.method as REST_METHOD, userRoles)
+    : undefined
+  const access = isWrite
+    ? writeAccess === ALL
+      ? ALL
+      : undefined
+    : getMethodAccess(collections, _collectionPath, req.method as REST_METHOD, userRoles)
+  const guards = Array.isArray(writeAccess) ? writeAccess : undefined
 
-  if (!access) {
+  if (!access && !guards) {
     // Opaque denial: non-privileged callers get 404 so a protected resource is
     // indistinguishable from a missing one (matches getDoc/opaqueError). Only
     // admin/developer/owner see the real 403.
-    if (hasPrivilegedRole(userRoles)) {
-      fail(res, 403, 'forbidden', 'forbidden')
-    } else {
-      notFound(res)
-    }
+    denyOpaquely(res, userRoles)
     return
   }
 
@@ -295,11 +306,15 @@ export const handleDoc: Handler = async (req, res) => {
       }
       return
 
-    case 'DELETE':
-      if (doc.exists && access === ALL && config.blob) {
+    case 'DELETE': {
+      // With a restricted grant, only a row the caller could see may go.
+      const mayDelete =
+        doc.exists &&
+        (access === ALL || (guards?.some((g) => g.visible((doc.data ?? {}) as Record<string, unknown>, userRoles)) ?? false))
+      if (mayDelete && config.blob) {
         // Deleting the metadata alone would orphan the file's bytes (#1136).
         fail(res, 403, 'refused', 'files in a storage area are deleted through /blob')
-      } else if (doc.exists && access === ALL && config.immutable) {
+      } else if (mayDelete && config.immutable) {
         // An immutable collection refuses deletes too (0.2.0-beta.3 review,
         // M3). Refusing only rewrites would leave delete-then-recreate, which
         // lands the same id with a FRESH `_seq` — exactly the re-sequencing
@@ -314,7 +329,7 @@ export const handleDoc: Handler = async (req, res) => {
           'immutable',
           'this collection is immutable: a stored document cannot be deleted'
         )
-      } else if (doc.exists && access === ALL) {
+      } else if (mayDelete) {
         try {
           const deleted = doc.data as Record<string, unknown>
           await store.delete(canonicalPath)
@@ -343,6 +358,7 @@ export const handleDoc: Handler = async (req, res) => {
         }
       }
       break
+    }
     case 'POST':
     case 'PUT':
     case 'PATCH': {
@@ -377,7 +393,11 @@ export const handleDoc: Handler = async (req, res) => {
       // they are read outside the commit, so two concurrent creates of one new
       // id both saw "missing" and both committed — the second re-sequencing the
       // first, which for a log is corruption.
-      if (config.immutable || config.seq) {
+      // A RESTRICTED write too (#4449): its guard judges the stored row, and
+      // read outside the commit that row can change before the write lands
+      // (two creates of one id, or a PATCH merging back a row someone just
+      // took the caller out of).
+      if (config.immutable || config.seq || guards) {
         let outcome: CommitOutcome
         try {
           outcome = await commitTransactionally(
@@ -394,6 +414,10 @@ export const handleDoc: Handler = async (req, res) => {
         } catch (e) {
           log.error(`Error saving ${path}:`, e)
           fail(res, 500, 'internal', 'save failed')
+          break
+        }
+        if (outcome.status === 'refused' && outcome.refusal.reason === 'forbidden') {
+          denyOpaquely(res, userRoles)
           break
         }
         if (outcome.status === 'refused') {
@@ -431,6 +455,7 @@ export const handleDoc: Handler = async (req, res) => {
           exists: doc.exists,
           config,
           userRoles,
+          guards,
         },
         {
           now: () => now,
@@ -439,6 +464,10 @@ export const handleDoc: Handler = async (req, res) => {
         }
       )
 
+      if (outcome.status === 'rejected' && outcome.reason === 'forbidden') {
+        denyOpaquely(res, userRoles)
+        return
+      }
       if (outcome.status === 'rejected') {
         // One status map for /doc and /docs (errors.ts rejectionStatus). These
         // refusals come AFTER the access gate, so none is the opaque 404: the

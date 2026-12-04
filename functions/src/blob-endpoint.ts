@@ -33,7 +33,9 @@ const deps: BlobDeps = {
     commitTransactionally(
       [{ p: docPath, data: meta as unknown as Record<string, unknown>, ...(method ? { method } : {}) }],
       collections,
-      userRoles
+      userRoles,
+      // handleBlob reached here only through decidePut/decideMove: write === ALL.
+      { accessDecided: true }
     ),
   deleteMeta: (docPath) => dataStore.delete(docPath),
   objects,

@@ -23,7 +23,7 @@ import {
 import type { Manifest } from './manifest'
 import { validateManifest } from './manifest'
 import { unenforcedKeywords } from 'tosijs-schema'
-import { ALL, getMethodAccess, type CollectionMap } from '../collections/access'
+import { ALL, getMethodAccess, getWriteAccess, type CollectionMap } from '../collections/access'
 import { ROLES, type UserRoles, type RoleName } from '../collections/roles'
 import { MemoryStore } from '../collections/store'
 import { runWritePipeline } from '../collections/write-pipeline'
@@ -297,6 +297,77 @@ describe('a principal operand compares a row to the CALLER (#4449)', () => {
     const filter = read as (row: unknown, who: UserRoles) => Promise<unknown>
     expect(await filter({ owner: 'ada' }, ada)).toEqual({ owner: 'ada' })
     expect(await filter({ owner: 'bob' }, ada)).toBeInstanceOf(Error)
+  })
+})
+
+describe('restricted writes compile to guards only the write pipeline reads (#4449)', () => {
+  const own = { visible: { field: 'owner', op: 'eq', principal: 'uid' } }
+  const accept = { type: 'object', properties: { owner: { type: 'string' } } }
+  const configFor = (access: unknown[]) =>
+    Object.values(
+      compileManifest({
+        manifest: 1,
+        name: 'll',
+        version: '1.0.0',
+        collections: { 'll:shelf': { schema: { type: 'object' }, access } },
+      } as Manifest)
+    )[0]
+  const caller = (uid: string, roles: string[] = [], extra: Partial<UserRoles> = {}): UserRoles => ({
+    name: 'x',
+    contacts: [],
+    roles: roles as RoleName[],
+    userIds: [],
+    principal: { uid },
+    ...extra,
+  })
+
+  test('getMethodAccess still REFUSES a guarded write, so callers that cannot enforce one stay closed', () => {
+    const collections: CollectionMap = {
+      'll:shelf': configFor([{ role: ROLES.public, write: { ...own, accept } }]),
+    }
+    expect(getMethodAccess(collections, 'll:shelf', 'PUT', caller('ada'))).toBeUndefined()
+  })
+
+  test('getWriteAccess hands the guard over, and it judges rows against the caller', () => {
+    const collections: CollectionMap = {
+      'll:shelf': configFor([{ role: ROLES.public, write: { ...own, accept } }]),
+    }
+    const ada = caller('ada')
+    const guards = getWriteAccess(collections, 'll:shelf', 'PUT', ada)
+    expect(Array.isArray(guards)).toBe(true)
+    const [guard] = guards as Array<{ visible: (r: unknown, w: UserRoles) => boolean; accept: unknown }>
+    expect(guard.visible({ owner: 'ada' }, ada)).toBe(true)
+    expect(guard.visible({ owner: 'bob' }, ada)).toBe(false)
+    expect(guard.accept).toEqual(accept)
+  })
+
+  test('ALL from any held role absorbs the guards', () => {
+    const collections: CollectionMap = {
+      'll:shelf': configFor([
+        { role: ROLES.public, write: { ...own, accept } },
+        { role: ROLES.editor, write: 'ALL' },
+      ]),
+    }
+    expect(getWriteAccess(collections, 'll:shelf', 'PUT', caller('ed', [ROLES.editor]))).toBe(ALL)
+    expect(Array.isArray(getWriteAccess(collections, 'll:shelf', 'PUT', caller('ada')))).toBe(true)
+  })
+
+  test('no write grant, no write access; and a read method is not a write', () => {
+    const collections: CollectionMap = { 'll:shelf': configFor([{ role: ROLES.public, read: own }]) }
+    expect(getWriteAccess(collections, 'll:shelf', 'PUT', caller('ada'))).toBeUndefined()
+    const guarded: CollectionMap = { 'll:shelf': configFor([{ role: ROLES.public, write: { ...own, accept } }]) }
+    expect(getWriteAccess(guarded, 'll:shelf', 'GET', caller('ada'))).toBeUndefined()
+    expect(getWriteAccess(guarded, 'll:nope', 'PUT', caller('ada'))).toBeUndefined()
+  })
+
+  test("a token's caveats apply first, as for every grant", () => {
+    const collections: CollectionMap = {
+      'll:shelf': configFor([{ role: ROLES.public, write: { ...own, accept } }]),
+    }
+    const scoped = caller('ada', [], {
+      token: { id: 't', label: 'agent', methods: ['GET', 'LIST'] } as never,
+    })
+    expect(getWriteAccess(collections, 'll:shelf', 'PUT', scoped)).toBeUndefined()
   })
 })
 

@@ -170,10 +170,17 @@ Rules worth knowing before you write one:
   grant with that rule is enough for per-account data; anonymous matches
   nothing. A rule with a key the platform doesn't know, or a comparison with
   nothing to compare to, is refused at install.
-- **Per-account writes are not expressible yet**: a restricted `write` refuses
-  every write. A `public` `write: "ALL"` with `derive: principal` is NOT a
-  substitute, because the derive fills only a missing field, so anyone could
-  write a row that names someone else as its owner.
+- **Who may write which rows is a restricted `write` grant**: `{"visible":
+  <rule>, "accept": <schema>}`. A write passes when the rule holds on the
+  stored row (if any) and on the row being stored, and the schema accepts the
+  content, so `{"visible": {"field": "owner", "op": "eq", "principal": "uid"},
+  "accept": …}` on `public` lets each account write its own rows and nobody
+  else's. Someone else's row answers 404, like a missing one. Don't use a
+  `public` `write: "ALL"` with `derive: principal` for this: the derive fills
+  only a missing field, so anyone could name someone else as the owner. Ids
+  are first come, first served, so give rows fresh, unguessable ids (not the
+  uid) and find an account's rows by listing; and `unique` checks every row,
+  including ones the caller cannot see.
 
 ---
 

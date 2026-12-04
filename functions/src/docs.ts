@@ -32,6 +32,7 @@ import {
 import {
   collectionPath,
   getMethodAccess,
+  getWriteAccess,
   ALL,
   hasPrivilegedRole,
   type CollectionMap,
@@ -164,12 +165,9 @@ async function commitWriteSet(
     // does not depend on which — but it must be A method: an unnamed upsert
     // passed through as `undefined` resolves to no access type at all, and
     // every commit is denied.
-    const access = getMethodAccess(
-      collections,
-      cp,
-      (w.method ?? 'PUT') as never,
-      userRoles
-    )
+    // getWriteAccess: ALL, the restricted grants the commit enforces against
+    // each stored row (#4449), or nothing.
+    const access = getWriteAccess(collections, cp, (w.method ?? 'PUT') as never, userRoles)
     if (access !== undefined && collections[cp]?.blob) {
       fail(res, 403, 'refused', 'files in a storage area are written through /blob', { p: w.p })
       return
@@ -188,6 +186,12 @@ async function commitWriteSet(
 
   try {
     const outcome = await commitTransactionally(writes, collections, userRoles)
+    if (outcome.status === 'refused' && outcome.refusal.reason === 'forbidden') {
+      // A restricted grant refused one write: opaque, and the whole batch fails.
+      if (hasPrivilegedRole(userRoles)) fail(res, 403, 'forbidden', 'forbidden')
+      else notFound(res)
+      return
+    }
     if (outcome.status === 'refused') {
       const { refusal } = outcome
       fail(

@@ -8,13 +8,20 @@
   the caller** (every published version, through 0.4.0). The handler spread
   the refusal into the response and answered 200 with just `{_path}` instead
   of the opaque 404, so anyone could probe for non-public pages (`blog:page`
-  without the `public` tag) and modules. Nothing of the document's content
-  was returned. **Action:** deploy functions.
+  without the `public` tag) and modules, and since 0.4.0 a lookup by field
+  (`blog:page/path=<slug>`) also named the hidden document's id. Nothing of its
+  content was returned. **Action:** deploy functions.
 - **A `since=` delta returned whole rows where the list grant projects
   fields** (0.2.0-beta.2 to 0.4.0). It kept the stored row instead of what the
   grant's filter returned, so fields a `project` (or a field map) hides went
   out in every delta. No shipped or known manifest combines a projection with
   `envelope.seq`. **Action:** deploy functions.
+- **A capability token could create documents its method caveats leave out**
+  (0.2.0-beta.2 to 0.4.0). A `/docs` write with no method is an upsert; the
+  gate asked whether the token may `PUT`, and a create is a `POST`, which was
+  never asked. So a token minted without `POST` created documents wherever its
+  roles may write. Each write is now checked inside the commit for the method
+  it resolves to. **Action:** deploy functions.
 
 ### Added
 
@@ -34,11 +41,27 @@
   document needs no per-user collection. On a collection with a `public`
   write grant (none ships), their writes are now attributed: `_by` carries
   their uid and display name, and `requireAttribution` accepts them.
-- **Per-account WRITES are not expressible yet.** A restricted write grant
-  still refuses every write. Don't approximate one with a `public`
-  `write: "ALL"` plus `derive: principal`: the derive fills only a missing
-  field, so anyone could write a row naming someone else as its owner, or
-  overwrite theirs.
+- **Restricted write grants are enforced** (#4449), so each account can write
+  its own rows: `write: {"visible": {"field": "owner", "op": "eq",
+  "principal": "uid"}, "accept": <schema>}`. A write is admitted when one of
+  the caller's grants sees the stored row (if there is one) AND the row they
+  would store, and its `accept` takes the content; a delete needs the stored
+  row to be visible. Someone else's row is refused with the same opaque 404
+  as a missing one: not "exists" to a POST, not a no-op for an identical
+  body. `/doc`, a `/docs` batch (all or nothing) and the transactional path
+  of sequenced and immutable collections all enforce it; on `/doc` a
+  restricted write commits transactionally, so the row it judged is the row
+  it replaces. Until now a restricted write refused every write. Don't
+  approximate one with `public` `write: "ALL"` plus `derive: principal`: the
+  derive fills only a missing field. What a guard does not stop, by design:
+  - **Ids are first come, first served.** Anyone may create a row at an id
+    nobody holds, so an id derived from a uid (`library/<uid>`) can be taken
+    by someone else first, and a create answers 404 where the id is taken.
+    Give rows fresh, unguessable ids and find an account's rows by listing.
+  - **`unique` sees every row.** A write refused as `unique` tells the caller
+    that some row, perhaps one they cannot see, holds that value.
+  - **An `includes` write rule lets any listed member list others**, which puts
+    the row in their view. Use `eq` on an owner field for writes.
 
 ### Changed
 

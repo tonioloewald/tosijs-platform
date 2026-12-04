@@ -18,7 +18,13 @@
  * `compileManifest` re-checks nothing and therefore cannot disagree.
  */
 
-import { ALL, type AccessConfig, type CollectionConfig } from '../collections/access'
+import {
+  ALL,
+  WRITE_GUARD,
+  type AccessConfig,
+  type CollectionConfig,
+  type WriteGuard,
+} from '../collections/access'
 import { principalIdentity, type UserRoles } from '../collections/roles'
 import { BLOB_META_SCHEMA } from '../collections/blob'
 import type {
@@ -144,6 +150,17 @@ export function compileGrant(grant: AccessGrant): typeof ALL | ((row: any) => Pr
     }
     return out
   }
+}
+
+/**
+ * A restricted write grant, as `getWriteAccess` reads it: a function that
+ * refuses (for anything that only knows `getMethodAccess`), carrying the guard.
+ */
+export function compileWriteGuard(grant: { visible?: Visibility; accept: Record<string, unknown> }) {
+  const visible = grant.visible ? compileVisibility(grant.visible) : () => true
+  const guard: WriteGuard = { visible: (row, who) => visible(row, who), accept: grant.accept }
+  const refuse = async () => new Error('a restricted write is enforced by the write pipeline')
+  return Object.assign(refuse, { [WRITE_GUARD]: guard })
 }
 
 /** URL slug, matching the client's `slugify` so both ends agree. */
@@ -314,12 +331,12 @@ export function compileCollection(
     if (rule.read !== undefined) entry.read = compileGrant(rule.read) as never
     if (rule.list !== undefined) entry.list = compileGrant(rule.list) as never
     if (rule.write !== undefined) {
-      // A restricted write cannot be honoured: the write path does not apply a
-      // strainer, and `getMethodAccess` fails CLOSED on a non-ALL write (F1).
-      // Compiling it to `ALL` would silently widen; compiling it to a function
-      // makes the engine deny, which is the correct and already-tested outcome.
-      entry.write =
-        rule.write === 'ALL' ? ALL : (compileGrant(rule.write as never) as never)
+      // A restricted write is a GUARD the write pipeline enforces (#4449):
+      // `visible` on the stored row and on the new one, `accept` on the
+      // content. It is carried on a function that refuses, so `getMethodAccess`
+      // (and every caller that only knows it) still fails CLOSED (F1); only
+      // `getWriteAccess` reads the guard. Compiling it to `ALL` would widen.
+      entry.write = rule.write === 'ALL' ? ALL : (compileWriteGuard(rule.write) as never)
     }
     access[rule.role] = entry
   }

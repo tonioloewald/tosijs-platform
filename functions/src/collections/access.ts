@@ -434,6 +434,60 @@ export const joinAccess = (
   }
 }
 
+/**
+ * A RESTRICTED write grant (#4449): the caller may write a document only when
+ * `visible` holds, for them, on the stored row (if there is one) AND on the
+ * row they would store, and the content they would store satisfies `accept`.
+ *
+ * Compiled from a manifest's `write: {visible, accept}` and carried on the
+ * grant function under `WRITE_GUARD`. `getMethodAccess` still sees a plain
+ * function there and refuses the write (F1), so every caller that has not
+ * learned to enforce a guard stays closed; only the write pipeline, through
+ * `getWriteAccess`, honours it.
+ */
+export const WRITE_GUARD = Symbol('writeGuard')
+
+export interface WriteGuard {
+  visible: (row: Record<string, unknown>, who: UserRoles) => boolean
+  accept: Record<string, unknown>
+}
+
+/**
+ * Who may write here: `ALL`, the restricted grants the caller holds (any ONE
+ * of which must admit the write, per D5's OR across roles), or nothing.
+ *
+ * A field map or hand-written predicate on `write` grants nothing here, as in
+ * `getMethodAccess`: the write path cannot enforce it.
+ */
+export const getWriteAccess = (
+  collections: CollectionMap,
+  collectionPath: string,
+  method: REST_METHOD,
+  userRoles: UserRoles
+): typeof ALL | WriteGuard[] | undefined => {
+  const config = collections[collectionPath]
+  if (!config || !config.access) return undefined
+  if (accessMap[method] !== 'write') return undefined
+  // Token caveats first, exactly as getMethodAccess (B2, #6).
+  if (userRoles.token && !caveatsAllow(userRoles.token, method, collectionPath)) {
+    return undefined
+  }
+  const grants: Array<typeof ALL | FieldAccessMap | AccessFilterFunc> = []
+  const publicGrant = config.access[ROLES.public]?.write
+  if (publicGrant !== undefined) grants.push(publicGrant)
+  for (const role of Object.keys(config.access)) {
+    if (role === ROLES.public) continue
+    if (!userRoles.roles.includes(role as keyof typeof ROLES)) continue
+    const grant = config.access[role]?.write
+    if (grant !== undefined) grants.push(grant)
+  }
+  if (grants.some((g) => g === ALL)) return ALL
+  const guards = grants
+    .map((g) => (typeof g === 'function' ? (g as { [WRITE_GUARD]?: WriteGuard })[WRITE_GUARD] : undefined))
+    .filter((g): g is WriteGuard => g !== undefined)
+  return guards.length ? guards : undefined
+}
+
 export const getMethodAccess = (
   collections: CollectionMap,
   collectionPath: string,
@@ -496,10 +550,12 @@ export const getMethodAccess = (
   // restriction we cannot honour must refuse the write, loudly, not approximate it.
   if (accessType === 'write' && access !== undefined && access !== ALL) {
     accessLogger.error(
-      `access config for "${collectionPath}" restricts write access with a ` +
-        'field map or predicate, which the write path does not enforce. ' +
-        'Denying the write. Use `write: ALL` plus a `validate` transform, or ' +
-        'implement enforcement in doc.ts before configuring this.'
+      `access config for "${collectionPath}" restricts write access, and this ` +
+        'caller asked getMethodAccess, which cannot enforce it. Denying the ' +
+        'write. A manifest restricted write grant is enforced only through ' +
+        'getWriteAccess and the write pipeline (#4449); a field map or ' +
+        'hand-written predicate is enforced nowhere: use `write: ALL` plus a ' +
+        '`validate` transform.'
     )
     return undefined
   }

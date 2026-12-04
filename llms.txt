@@ -110,9 +110,12 @@ loewald.com. Verified against a real deployed host by seven acceptance scripts
   `{"field": "owner", "op": "eq", "principal": "uid"}` is "your own rows". A
   signed-in caller with no role document has a uid and no roles, so a `public`
   rule like that one is all an app with per-account data needs. Anonymous
-  matches no principal rule. That is READS: a restricted `write` still refuses
-  every write, and `public` `write: "ALL"` plus `derive: principal` lets anyone
-  write a row naming someone else (the derive fills only a missing field).
+  matches no principal rule. Writes take the same rule: `write: {"visible":
+  <rule>, "accept": <schema>}` admits a write when the rule holds on the stored
+  row (if any) and on the new row, and the schema takes the content; someone
+  else's row is a 404. Not `public` `write: "ALL"` plus `derive: principal`:
+  the derive fills only a missing field, so anyone could name another owner.
+  Ids are first come, first served: use fresh unguessable ids, not the uid.
 - **A role pre-assigned by contact email resolves only for a VERIFIED email.**
   Password sign-up is enabled on provisioned hosts, so an unverified address is
   a claim anyone can make.

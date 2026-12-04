@@ -20,7 +20,7 @@
  * Returns an outcome rather than writing a response: the endpoints differ in
  * how they answer, never in what they decide.
  */
-import { collectionPath, type CollectionMap } from './access'
+import { ALL, collectionPath, getWriteAccess, type CollectionMap } from './access'
 import type { UserRoles } from './roles'
 import { runWritePipeline, type WriteMethod } from './write-pipeline'
 import { BatchUniqueClaims } from './write-set'
@@ -54,6 +54,13 @@ export interface CommitDeps {
   now?: () => string
   /** Where a failed `afterWrite` is reported; it never fails the commit. */
   warn?: (message: string, error: unknown) => void
+  /**
+   * The caller already decided this principal may write ALL here, for the
+   * method it means (only `/blob`, whose own decision is `=== ALL`). Without
+   * it every write is re-checked inside the transaction, with the method the
+   * upsert actually resolves to.
+   */
+  accessDecided?: boolean
 }
 
 const refuse = (refusal: Refusal) =>
@@ -94,6 +101,18 @@ export async function commitWrites(
         // method keeps the strict guard — POST asserts "not yet", PUT asserts
         // "already".
         const method = (w.method ?? (snapshot.exists ? 'PUT' : 'POST')) as WriteMethod
+        // Write access for the method this write RESOLVES to, read inside the
+        // transaction. A gate outside can only guess an upsert's method (it
+        // asked about PUT), and a create is a POST: a token without POST, or a
+        // caller with no grant at all, must be refused here, never read as
+        // "unrestricted" (0.4.0+ review of #4449: a token skipped both its
+        // method caveat and the write guard through a batch upsert).
+        const writeAccess = deps.accessDecided
+          ? ALL
+          : getWriteAccess(collections, collectionPath(w.p), method, userRoles)
+        if (writeAccess === undefined) {
+          throw refuse({ p: w.p, reason: 'forbidden', message: 'not found' })
+        }
         const outcome = await runWritePipeline(
           {
             method,
@@ -102,6 +121,7 @@ export async function commitWrites(
             exists: snapshot.exists,
             config,
             userRoles,
+            ...(Array.isArray(writeAccess) ? { guards: writeAccess } : {}),
           },
           {
             now: () => now,

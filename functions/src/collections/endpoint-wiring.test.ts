@@ -419,7 +419,8 @@ describe('rejectionStatus — the one refusal-to-status map (0.2.0 review)', () 
     // Existence read outside the commit let two concurrent creates of one id
     // both commit, the second re-sequencing the first.
     const write = docTs.slice(docTs.indexOf("case 'POST':"))
-    expect(write).toMatch(/if \(config\.immutable \|\| config\.seq\) \{[\s\S]*?commitTransactionally\(/)
+    // A restricted write too (#4449): its guard judges the row it replaces.
+    expect(write).toMatch(/if \(config\.immutable \|\| config\.seq \|\| guards\) \{[\s\S]*?commitTransactionally\(/)
     // …and that branch comes BEFORE the non-transactional pipeline.
     expect(write.indexOf('commitTransactionally(')).toBeLessThan(write.indexOf('runWritePipeline('))
     // No second way to assign a sequence remains.

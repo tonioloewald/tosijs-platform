@@ -123,9 +123,14 @@ export type RejectionReason =
   | 'missing'
   | 'unattributed'
   | 'immutable'
+  | 'forbidden'
 
 export function rejectionStatus(reason: RejectionReason): number {
   switch (reason) {
+    // A restricted write grant refused (#4449): opaque, like the access gate
+    // (callers with a privileged role get 403 from `denyOpaquely`).
+    case 'forbidden':
+      return 404
     case 'schema':
     case 'validate':
     case 'unique':

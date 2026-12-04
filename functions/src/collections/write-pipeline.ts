@@ -29,7 +29,7 @@
  * `tjs-lang.baseline.test.ts` §2 and §7.
  */
 import { validate as schemaValidate } from 'tosijs-schema'
-import type { CollectionConfig } from './access.js'
+import type { CollectionConfig, WriteGuard } from './access.js'
 import { principalIdentity, type UserRoles } from './roles.js'
 
 /** Envelope fields the endpoint owns; a body may never set them (§5). */
@@ -81,6 +81,13 @@ export interface WritePipelineInput {
   exists?: boolean
   config: CollectionConfig
   userRoles: UserRoles
+  /**
+   * The caller's RESTRICTED write grants (#4449), from `getWriteAccess`; absent
+   * when they may write anything (`ALL`). One grant must admit the write: its
+   * `visible` holds on the stored row and on the new one, and its `accept`
+   * takes the content.
+   */
+  guards?: WriteGuard[]
 }
 
 /**
@@ -102,6 +109,7 @@ export type WriteOutcome =
         | 'missing'
         | 'unattributed'
         | 'immutable'
+        | 'forbidden'
       message: string
       details?: Array<{ path: string; message: string }>
     }
@@ -212,9 +220,18 @@ export async function runWritePipeline(
   input: WritePipelineInput,
   deps: WritePipelineDeps
 ): Promise<WriteOutcome> {
-  const { method, body, config, userRoles } = input
+  const { method, body, config, userRoles, guards } = input
   const existing = input.existing ?? {}
   const exists = input.exists ?? Object.keys(existing).length > 0
+
+  // A restricted write first asks whether the caller may see the STORED row,
+  // before any answer could tell them it is there: "exists" to a POST, or a
+  // no-op, would confirm someone else's document. Refused the same way as a
+  // document the caller cannot reach at all.
+  const admitted = guards ? (exists ? guards.filter((g) => g.visible(existing, userRoles)) : guards) : null
+  if (admitted && admitted.length === 0) {
+    return { status: 'rejected', reason: 'forbidden', message: 'not found' }
+  }
 
   // Existence guards — POST creates, PUT/PATCH update.
   if (exists && method === 'POST') {
@@ -313,6 +330,38 @@ export async function runWritePipeline(
       }
     }
     data = stripEnvelope(result as Record<string, unknown>)
+  }
+
+  // The row the caller would store must be theirs too, under the SAME grant
+  // that admitted the stored one, and its content must be what that grant
+  // accepts. After the transform, so a derived field counts; before the no-op
+  // test, so an unchanged body cannot slip past.
+  if (admitted) {
+    const visibleNow = admitted.filter((g) => g.visible(data, userRoles))
+    if (visibleNow.length === 0) {
+      return { status: 'rejected', reason: 'forbidden', message: 'not found' }
+    }
+    const content = withoutStamps(data)
+    let firstErrors: Array<{ path: string; message: string }> | null = null
+    const accepted = visibleNow.some((g) => {
+      const errors: Array<{ path: string; message: string }> = []
+      const ok = schemaValidate(content, g.accept as never, {
+        onError: (path: string, message: string) => {
+          errors.push({ path, message })
+        },
+        strict: true,
+      })
+      if (!ok && !firstErrors) firstErrors = errors
+      return ok
+    })
+    if (!accepted) {
+      return {
+        status: 'rejected',
+        reason: 'schema',
+        message: 'this write is not one your grant accepts',
+        details: firstErrors ?? [],
+      }
+    }
   }
 
   // §3 no-op check — AFTER the transform, so it compares what would actually
