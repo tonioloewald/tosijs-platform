@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.0 — unreleased
+## 0.4.0 — 2026-12-04
 
 The platform runs without Firebase, posts and pages become the blog's, and
 setup needs no cloud console (D22). The kernel reaches its datastore, files,
@@ -175,6 +175,10 @@ served from the same machine).
   `marked` (now 16) moves to `dependencies`; tjs-lang is pinned at 0.14.0. The
   client moves to tosijs-ui 1.20 and tosijs 1.10, which make the site's entry
   about 44 KB larger gzipped.
+- Size: the package is 204.6 KB in 45 files (0.3.0: 112.6 KB in 21), 59 KB of
+  it the asset manager. The site's JavaScript is 1359 KB gzipped, 412 KB of it
+  the entry. `bun run sizes` prints these against `dist-sizes.json`, recorded
+  at this release.
 - The deploy check fails when a function is not serving its newest revision.
   A revision that cannot start leaves the old one serving, so the check used
   to pass (it happened when `marked` was a dev dependency).
