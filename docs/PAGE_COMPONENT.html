@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="doc-system.css?v=29ff81f2af7a" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>Page Component — service-compris</title>
+  <meta name="description" content="The page component (src/page.ts) is a generic content renderer that displays HTML or embeds other components." />
+  <link rel="canonical" href="https://service-compris.tosijs.net/PAGE_COMPONENT/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="Page Component — service-compris (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="service-compris" />
+  <meta property="og:title" content="Page Component — service-compris" />
+  <meta property="og:description" content="The page component (src/page.ts) is a generic content renderer that displays HTML or embeds other components." />
+  <meta property="og:url" content="https://service-compris.tosijs.net/PAGE_COMPONENT/" />
+  <meta name="twitter:card" content="summary" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Page Component","description":"The page component (src/page.ts) is a generic content renderer that displays HTML or embeds other components.","url":"https://service-compris.tosijs.net/PAGE_COMPONENT/","inLanguage":"en","dateModified":"2026-12-04T22:15:16.643Z","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
+  <link rel="icon" href="service-compris.png" />
+<script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="no-code"</script>
+</head>
+<body>
+  <tosi-doc-system docs="docs.json?v=572709edc41c" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
+  <article class="doc-content" data-doc="PAGE_COMPONENT.md">
+<h1 id="page-component">Page Component</h1>
+<p>The page component (<code>src/page.ts</code>) is a generic content renderer that displays HTML or embeds other components.</p>
+<h2 id="overview">Overview</h2>
+<p><code>xin-page</code> is a custom web component that:</p>
+<ul>
+<li>Renders arbitrary HTML content</li>
+<li>Embeds custom components (like <code>&lt;xin-blog&gt;</code>)</li>
+<li>Supports dynamic content loading</li>
+<li>Handles navigation and scrolling</li>
+</ul>
+<h2 id="basic-usage">Basic Usage</h2>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> xinPage <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'./page'</span>
+
+<span class="token comment">// Render HTML</span>
+<span class="token function">xinPage</span><span class="token punctuation">(</span><span class="token punctuation">{</span> 
+  page<span class="token operator">:</span> <span class="token punctuation">{</span> 
+    source<span class="token operator">:</span> <span class="token string">'&lt;h1>Hello World&lt;/h1>&lt;p>This is a page.&lt;/p>'</span> 
+  <span class="token punctuation">}</span> 
+<span class="token punctuation">}</span><span class="token punctuation">)</span>
+
+<span class="token comment">// Embed a component</span>
+<span class="token function">xinPage</span><span class="token punctuation">(</span><span class="token punctuation">{</span> 
+  page<span class="token operator">:</span> <span class="token punctuation">{</span> 
+    source<span class="token operator">:</span> <span class="token string">'&lt;xin-blog>&lt;/xin-blog>'</span> 
+  <span class="token punctuation">}</span> 
+<span class="token punctuation">}</span><span class="token punctuation">)</span>
+
+<span class="token comment">// Multiple components</span>
+<span class="token function">xinPage</span><span class="token punctuation">(</span><span class="token punctuation">{</span> 
+  page<span class="token operator">:</span> <span class="token punctuation">{</span> 
+    source<span class="token operator">:</span> <span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">
+      &lt;div class="welcome">
+        &lt;h1>Welcome&lt;/h1>
+        &lt;xin-blog>&lt;/xin-blog>
+      &lt;/div>
+    </span><span class="token template-punctuation string">`</span></span> 
+  <span class="token punctuation">}</span> 
+<span class="token punctuation">}</span><span class="token punctuation">)</span>
+</code></pre>
+<h2 id="page-object-structure">Page Object Structure</h2>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">interface</span> <span class="token class-name">Page</span> <span class="token punctuation">{</span>
+  source<span class="token operator">:</span> <span class="token builtin">string</span>      <span class="token comment">// HTML content or component tags</span>
+  title<span class="token operator">?</span><span class="token operator">:</span> <span class="token builtin">string</span>      <span class="token comment">// Page title (updates document.title)</span>
+  id<span class="token operator">?</span><span class="token operator">:</span> <span class="token builtin">string</span>         <span class="token comment">// Optional page identifier</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<h2 id="component-definition">Component Definition</h2>
+<p>The component is defined using tosijs:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> Component<span class="token punctuation">,</span> elements <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tosijs'</span>
+
+<span class="token keyword">export</span> <span class="token keyword">class</span> <span class="token class-name">XinPage</span> <span class="token keyword">extends</span> <span class="token class-name">Component</span> <span class="token punctuation">{</span>
+  <span class="token function-variable function">content</span> <span class="token operator">=</span> <span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token punctuation">{</span>
+    <span class="token keyword">const</span> <span class="token punctuation">{</span> div <span class="token punctuation">}</span> <span class="token operator">=</span> elements
+    <span class="token keyword">const</span> page <span class="token operator">=</span> <span class="token keyword">this</span><span class="token punctuation">.</span>initValue<span class="token punctuation">.</span>page <span class="token operator">||</span> <span class="token punctuation">{</span> source<span class="token operator">:</span> <span class="token string">''</span> <span class="token punctuation">}</span>
+    
+    <span class="token keyword">return</span> <span class="token function">div</span><span class="token punctuation">(</span>
+      <span class="token punctuation">{</span>
+        <span class="token keyword">class</span><span class="token operator">:</span> <span class="token string">'xin-page'</span><span class="token punctuation">,</span>
+        bindUnsafeHTML<span class="token operator">:</span> <span class="token punctuation">{</span> page<span class="token operator">:</span> <span class="token string">'source'</span> <span class="token punctuation">}</span>
+      <span class="token punctuation">}</span>
+    <span class="token punctuation">)</span>
+  <span class="token punctuation">}</span>
+<span class="token punctuation">}</span>
+
+Component<span class="token punctuation">.</span><span class="token function">elementCreator</span><span class="token punctuation">(</span><span class="token punctuation">{</span> XinPage <span class="token punctuation">}</span><span class="token punctuation">)</span>
+</code></pre>
+<h2 id="key-features">Key Features</h2>
+<h3 id="1-unsafe-html-binding">1. Unsafe HTML Binding</h3>
+<p>The component uses <code>bindUnsafeHTML</code> to render arbitrary HTML:</p>
+<pre><code class="language-typescript" data-highlighted>bindUnsafeHTML<span class="token operator">:</span> <span class="token punctuation">{</span> page<span class="token operator">:</span> <span class="token string">'source'</span> <span class="token punctuation">}</span>
+</code></pre>
+<p><strong>Warning:</strong> Only render trusted content. User-generated content should be sanitized.</p>
+<h3 id="2-dynamic-component-embedding">2. Dynamic Component Embedding</h3>
+<p>When HTML includes custom element tags, they&#39;re automatically instantiated:</p>
+<pre><code class="language-html">&lt;!-- This will create a functioning blog component --&gt;
+&lt;xin-blog&gt;&lt;/xin-blog&gt;
+
+&lt;!-- Multiple components work too --&gt;
+&lt;xin-blog&gt;&lt;/xin-blog&gt;
+&lt;xin-youtube video-id=&quot;dQw4w9WgXcQ&quot;&gt;&lt;/xin-youtube&gt;
+</code></pre>
+<h3 id="3-reactive-updates">3. Reactive Updates</h3>
+<p>The page content updates reactively when the source changes:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">const</span> pageState <span class="token operator">=</span> <span class="token function">tosi</span><span class="token punctuation">(</span><span class="token punctuation">{</span> 
+  page<span class="token operator">:</span> <span class="token punctuation">{</span> 
+    source<span class="token operator">:</span> <span class="token string">'&lt;h1>Initial&lt;/h1>'</span> 
+  <span class="token punctuation">}</span> 
+<span class="token punctuation">}</span><span class="token punctuation">)</span>
+
+<span class="token comment">// Later...</span>
+pageState<span class="token punctuation">.</span>page<span class="token punctuation">.</span>source <span class="token operator">=</span> <span class="token string">'&lt;h1>Updated&lt;/h1>'</span> <span class="token comment">// UI updates automatically</span>
+</code></pre>
+<h2 id="use-cases">Use Cases</h2>
+<h3 id="static-pages">Static Pages</h3>
+<p>Create an &quot;About&quot; page:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token comment">// functions/src/page.ts</span>
+<span class="token constant">COLLECTIONS</span><span class="token punctuation">.</span>page <span class="token operator">=</span> <span class="token punctuation">{</span>
+  unique<span class="token operator">:</span> <span class="token punctuation">[</span><span class="token string">'path'</span><span class="token punctuation">]</span><span class="token punctuation">,</span>
+  access<span class="token operator">:</span> <span class="token punctuation">{</span>
+    <span class="token punctuation">[</span><span class="token constant">ROLES</span><span class="token punctuation">.</span>public<span class="token punctuation">]</span><span class="token operator">:</span> <span class="token punctuation">{</span> read<span class="token operator">:</span> <span class="token constant">ALL</span><span class="token punctuation">,</span> list<span class="token operator">:</span> <span class="token constant">ALL</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+    <span class="token punctuation">[</span><span class="token constant">ROLES</span><span class="token punctuation">.</span>admin<span class="token punctuation">]</span><span class="token operator">:</span> <span class="token punctuation">{</span> write<span class="token operator">:</span> <span class="token constant">ALL</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+  <span class="token punctuation">}</span>
+<span class="token punctuation">}</span>
+
+<span class="token comment">// In Firestore, create a document:</span>
+<span class="token punctuation">{</span>
+  path<span class="token operator">:</span> <span class="token string">'about'</span><span class="token punctuation">,</span>
+  title<span class="token operator">:</span> <span class="token string">'About Us'</span><span class="token punctuation">,</span>
+  content<span class="token operator">:</span> <span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">
+    &lt;div class="about-page">
+      &lt;h1>About Our Company&lt;/h1>
+      &lt;p>We've been building great software since 2020...&lt;/p>
+    &lt;/div>
+  </span><span class="token template-punctuation string">`</span></span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>Load and display:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">const</span> aboutPage <span class="token operator">=</span> <span class="token keyword">await</span> fb<span class="token punctuation">.</span>service<span class="token punctuation">.</span>page<span class="token punctuation">[</span><span class="token string">'page/path=about'</span><span class="token punctuation">]</span><span class="token punctuation">.</span><span class="token function">get</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token function">xinPage</span><span class="token punctuation">(</span><span class="token punctuation">{</span> page<span class="token operator">:</span> <span class="token punctuation">{</span> source<span class="token operator">:</span> aboutPage<span class="token punctuation">.</span>content<span class="token punctuation">,</span> title<span class="token operator">:</span> aboutPage<span class="token punctuation">.</span>title <span class="token punctuation">}</span> <span class="token punctuation">}</span><span class="token punctuation">)</span>
+</code></pre>
+<h3 id="landing-pages">Landing Pages</h3>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">const</span> landingPage <span class="token operator">=</span> <span class="token punctuation">{</span>
+  source<span class="token operator">:</span> <span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">
+    &lt;div class="landing">
+      &lt;header class="hero">
+        &lt;h1>Welcome to Our Platform&lt;/h1>
+        &lt;button onclick="window.scrollTo(0, 1000)">Get Started&lt;/button>
+      &lt;/header>
+      
+      &lt;section class="features">
+        &lt;div class="feature">
+          &lt;h2>Fast&lt;/h2>
+          &lt;p>Lightning-fast performance&lt;/p>
+        &lt;/div>
+        &lt;div class="feature">
+          &lt;h2>Secure&lt;/h2>
+          &lt;p>Bank-level security&lt;/p>
+        &lt;/div>
+      &lt;/section>
+      
+      &lt;xin-blog>&lt;/xin-blog>
+    &lt;/div>
+  </span><span class="token template-punctuation string">`</span></span>
+<span class="token punctuation">}</span>
+
+<span class="token function">xinPage</span><span class="token punctuation">(</span><span class="token punctuation">{</span> page<span class="token operator">:</span> landingPage <span class="token punctuation">}</span><span class="token punctuation">)</span>
+</code></pre>
+<h3 id="component-composition">Component Composition</h3>
+<p>Combine multiple components:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token function">xinPage</span><span class="token punctuation">(</span><span class="token punctuation">{</span> 
+  page<span class="token operator">:</span> <span class="token punctuation">{</span> 
+    source<span class="token operator">:</span> <span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">
+      &lt;nav class="sidebar">
+        &lt;xin-page-tree>&lt;/xin-page-tree>
+      &lt;/nav>
+      &lt;main>
+        &lt;xin-blog>&lt;/xin-blog>
+      &lt;/main>
+    </span><span class="token template-punctuation string">`</span></span> 
+  <span class="token punctuation">}</span> 
+<span class="token punctuation">}</span><span class="token punctuation">)</span>
+</code></pre>
+<h2 id="styling">Styling</h2>
+<p>Pages inherit global styles from <code>src/style.ts</code>.</p>
+<p>Add page-specific styles:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token comment">// In style.ts</span>
+<span class="token keyword">const</span> pageStyles <span class="token operator">=</span> css<span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">
+  .xin-page {
+    padding: var(--pad);
+    max-width: 1200px;
+    margin: 0 auto;
+  }
+  
+  .xin-page h1 {
+    font-size: 2rem;
+    margin-bottom: var(--spacing);
+  }
+  
+  .xin-page img {
+    max-width: 100%;
+    height: auto;
+  }
+</span><span class="token template-punctuation string">`</span></span>
+</code></pre>
+<p>Or use inline styles in the content:</p>
+<pre><code class="language-html">&lt;style&gt;
+  .custom-section {
+    background: var(--accent-color);
+    padding: 2rem;
+  }
+&lt;/style&gt;
+&lt;div class=&quot;custom-section&quot;&gt;
+  &lt;h2&gt;Special Section&lt;/h2&gt;
+&lt;/div&gt;
+</code></pre>
+<h2 id="navigation">Navigation</h2>
+<h3 id="client-side-routing">Client-Side Routing</h3>
+<p>Implement SPA navigation:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">function</span> <span class="token function">navigateToPage</span><span class="token punctuation">(</span>pagePath<span class="token operator">:</span> <span class="token builtin">string</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+  <span class="token comment">// Fetch page data</span>
+  <span class="token keyword">const</span> page <span class="token operator">=</span> <span class="token keyword">await</span> fb<span class="token punctuation">.</span>service<span class="token punctuation">.</span>page<span class="token punctuation">[</span><span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">page/path=</span><span class="token interpolation"><span class="token interpolation-punctuation punctuation">${</span>pagePath<span class="token interpolation-punctuation punctuation">}</span></span><span class="token template-punctuation string">`</span></span><span class="token punctuation">]</span><span class="token punctuation">.</span><span class="token function">get</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+  
+  <span class="token comment">// Update page content</span>
+  <span class="token function">xinPage</span><span class="token punctuation">(</span><span class="token punctuation">{</span> page<span class="token operator">:</span> <span class="token punctuation">{</span> source<span class="token operator">:</span> page<span class="token punctuation">.</span>content<span class="token punctuation">,</span> title<span class="token operator">:</span> page<span class="token punctuation">.</span>title <span class="token punctuation">}</span> <span class="token punctuation">}</span><span class="token punctuation">)</span>
+  
+  <span class="token comment">// Update URL</span>
+  window<span class="token punctuation">.</span>history<span class="token punctuation">.</span><span class="token function">pushState</span><span class="token punctuation">(</span><span class="token punctuation">{</span><span class="token punctuation">}</span><span class="token punctuation">,</span> page<span class="token punctuation">.</span>title<span class="token punctuation">,</span> <span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">/</span><span class="token interpolation"><span class="token interpolation-punctuation punctuation">${</span>pagePath<span class="token interpolation-punctuation punctuation">}</span></span><span class="token template-punctuation string">`</span></span><span class="token punctuation">)</span>
+  
+  <span class="token comment">// Update document title</span>
+  document<span class="token punctuation">.</span>title <span class="token operator">=</span> page<span class="token punctuation">.</span>title
+<span class="token punctuation">}</span>
+
+<span class="token comment">// Handle back/forward</span>
+window<span class="token punctuation">.</span><span class="token function">addEventListener</span><span class="token punctuation">(</span><span class="token string">'popstate'</span><span class="token punctuation">,</span> <span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token punctuation">{</span>
+  <span class="token keyword">const</span> path <span class="token operator">=</span> location<span class="token punctuation">.</span>pathname<span class="token punctuation">.</span><span class="token function">slice</span><span class="token punctuation">(</span><span class="token number">1</span><span class="token punctuation">)</span>
+  <span class="token function">navigateToPage</span><span class="token punctuation">(</span>path<span class="token punctuation">)</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span>
+</code></pre>
+<h3 id="link-handling">Link Handling</h3>
+<p>Intercept link clicks for SPA behavior:</p>
+<pre><code class="language-typescript" data-highlighted>document<span class="token punctuation">.</span><span class="token function">addEventListener</span><span class="token punctuation">(</span><span class="token string">'click'</span><span class="token punctuation">,</span> <span class="token punctuation">(</span>e<span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token punctuation">{</span>
+  <span class="token keyword">const</span> link <span class="token operator">=</span> e<span class="token punctuation">.</span>target<span class="token punctuation">.</span><span class="token function">closest</span><span class="token punctuation">(</span><span class="token string">'a'</span><span class="token punctuation">)</span>
+  <span class="token keyword">if</span> <span class="token punctuation">(</span><span class="token operator">!</span>link <span class="token operator">||</span> link<span class="token punctuation">.</span>target <span class="token operator">===</span> <span class="token string">'_blank'</span><span class="token punctuation">)</span> <span class="token keyword">return</span>
+  
+  <span class="token keyword">const</span> href <span class="token operator">=</span> link<span class="token punctuation">.</span><span class="token function">getAttribute</span><span class="token punctuation">(</span><span class="token string">'href'</span><span class="token punctuation">)</span>
+  <span class="token keyword">if</span> <span class="token punctuation">(</span>href<span class="token punctuation">.</span><span class="token function">startsWith</span><span class="token punctuation">(</span><span class="token string">'/'</span><span class="token punctuation">)</span> <span class="token operator">&amp;&amp;</span> <span class="token operator">!</span>href<span class="token punctuation">.</span><span class="token function">startsWith</span><span class="token punctuation">(</span><span class="token string">'//'</span><span class="token punctuation">)</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+    e<span class="token punctuation">.</span><span class="token function">preventDefault</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+    <span class="token function">navigateToPage</span><span class="token punctuation">(</span>href<span class="token punctuation">.</span><span class="token function">slice</span><span class="token punctuation">(</span><span class="token number">1</span><span class="token punctuation">)</span><span class="token punctuation">)</span>
+  <span class="token punctuation">}</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span>
+</code></pre>
+<h2 id="page-collection">Page Collection</h2>
+<p>Create a collection for manageable pages:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token comment">// functions/src/page.ts</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> <span class="token constant">COLLECTIONS</span> <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'./collections'</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> <span class="token constant">ROLES</span> <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'./roles'</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> <span class="token constant">ALL</span> <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'./access'</span>
+
+<span class="token constant">COLLECTIONS</span><span class="token punctuation">.</span>page <span class="token operator">=</span> <span class="token punctuation">{</span>
+  unique<span class="token operator">:</span> <span class="token punctuation">[</span><span class="token string">'path'</span><span class="token punctuation">]</span><span class="token punctuation">,</span>
+  <span class="token function-variable function">validate</span><span class="token operator">:</span> <span class="token keyword">async</span> <span class="token punctuation">(</span>page<span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token punctuation">{</span>
+    <span class="token keyword">if</span> <span class="token punctuation">(</span><span class="token operator">!</span>page<span class="token punctuation">.</span>title<span class="token operator">?.</span><span class="token function">trim</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+      <span class="token keyword">return</span> <span class="token keyword">new</span> <span class="token class-name">Error</span><span class="token punctuation">(</span><span class="token string">'Title is required'</span><span class="token punctuation">)</span>
+    <span class="token punctuation">}</span>
+    <span class="token keyword">if</span> <span class="token punctuation">(</span><span class="token operator">!</span>page<span class="token punctuation">.</span>content<span class="token operator">?.</span><span class="token function">trim</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+      <span class="token keyword">return</span> <span class="token keyword">new</span> <span class="token class-name">Error</span><span class="token punctuation">(</span><span class="token string">'Content is required'</span><span class="token punctuation">)</span>
+    <span class="token punctuation">}</span>
+    <span class="token keyword">return</span> page
+  <span class="token punctuation">}</span><span class="token punctuation">,</span>
+  access<span class="token operator">:</span> <span class="token punctuation">{</span>
+    <span class="token punctuation">[</span><span class="token constant">ROLES</span><span class="token punctuation">.</span>public<span class="token punctuation">]</span><span class="token operator">:</span> <span class="token punctuation">{</span>
+      read<span class="token operator">:</span> <span class="token constant">ALL</span><span class="token punctuation">,</span>
+      list<span class="token operator">:</span> <span class="token constant">ALL</span><span class="token punctuation">,</span>
+    <span class="token punctuation">}</span><span class="token punctuation">,</span>
+    <span class="token punctuation">[</span><span class="token constant">ROLES</span><span class="token punctuation">.</span>editor<span class="token punctuation">]</span><span class="token operator">:</span> <span class="token punctuation">{</span>
+      write<span class="token operator">:</span> <span class="token constant">ALL</span><span class="token punctuation">,</span>
+    <span class="token punctuation">}</span><span class="token punctuation">,</span>
+  <span class="token punctuation">}</span><span class="token punctuation">,</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>Document structure:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">interface</span> <span class="token class-name">PageDocument</span> <span class="token punctuation">{</span>
+  id<span class="token operator">:</span> <span class="token builtin">string</span>
+  path<span class="token operator">:</span> <span class="token builtin">string</span>         <span class="token comment">// URL path (e.g., "about", "contact")</span>
+  title<span class="token operator">:</span> <span class="token builtin">string</span>        <span class="token comment">// Page title</span>
+  content<span class="token operator">:</span> <span class="token builtin">string</span>      <span class="token comment">// HTML content</span>
+  parent<span class="token operator">?</span><span class="token operator">:</span> <span class="token builtin">string</span>      <span class="token comment">// Parent page ID (for hierarchical pages)</span>
+  order<span class="token operator">?</span><span class="token operator">:</span> <span class="token builtin">number</span>       <span class="token comment">// Sort order</span>
+  published<span class="token operator">?</span><span class="token operator">:</span> <span class="token builtin">boolean</span>  <span class="token comment">// Visibility flag</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<h2 id="page-editor">Page Editor</h2>
+<p>Create a simple page editor:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> elements<span class="token punctuation">,</span> Component <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tosijs'</span>
+
+<span class="token keyword">export</span> <span class="token keyword">class</span> <span class="token class-name">PageEditor</span> <span class="token keyword">extends</span> <span class="token class-name">Component</span> <span class="token punctuation">{</span>
+  <span class="token function-variable function">content</span> <span class="token operator">=</span> <span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token punctuation">{</span>
+    <span class="token keyword">const</span> <span class="token punctuation">{</span> div<span class="token punctuation">,</span> label<span class="token punctuation">,</span> input<span class="token punctuation">,</span> textarea<span class="token punctuation">,</span> button <span class="token punctuation">}</span> <span class="token operator">=</span> elements
+    
+    <span class="token keyword">return</span> <span class="token function">div</span><span class="token punctuation">(</span>
+      <span class="token punctuation">{</span> <span class="token keyword">class</span><span class="token operator">:</span> <span class="token string">'page-editor'</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+      <span class="token function">label</span><span class="token punctuation">(</span><span class="token string">'Title'</span><span class="token punctuation">)</span><span class="token punctuation">,</span>
+      <span class="token function">input</span><span class="token punctuation">(</span><span class="token punctuation">{</span> 
+        type<span class="token operator">:</span> <span class="token string">'text'</span><span class="token punctuation">,</span>
+        bindValue<span class="token operator">:</span> <span class="token string">'editor.page.title'</span>
+      <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">,</span>
+      
+      <span class="token function">label</span><span class="token punctuation">(</span><span class="token string">'Path'</span><span class="token punctuation">)</span><span class="token punctuation">,</span>
+      <span class="token function">input</span><span class="token punctuation">(</span><span class="token punctuation">{</span> 
+        type<span class="token operator">:</span> <span class="token string">'text'</span><span class="token punctuation">,</span>
+        bindValue<span class="token operator">:</span> <span class="token string">'editor.page.path'</span>
+      <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">,</span>
+      
+      <span class="token function">label</span><span class="token punctuation">(</span><span class="token string">'Content (HTML)'</span><span class="token punctuation">)</span><span class="token punctuation">,</span>
+      <span class="token function">textarea</span><span class="token punctuation">(</span><span class="token punctuation">{</span> 
+        bindValue<span class="token operator">:</span> <span class="token string">'editor.page.content'</span><span class="token punctuation">,</span>
+        rows<span class="token operator">:</span> <span class="token number">20</span>
+      <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">,</span>
+      
+      <span class="token function">button</span><span class="token punctuation">(</span><span class="token punctuation">{</span> 
+        <span class="token function-variable function">onClick</span><span class="token operator">:</span> <span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token keyword">this</span><span class="token punctuation">.</span><span class="token function">savePage</span><span class="token punctuation">(</span><span class="token punctuation">)</span> 
+      <span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token string">'Save'</span><span class="token punctuation">)</span><span class="token punctuation">,</span>
+      
+      <span class="token function">button</span><span class="token punctuation">(</span><span class="token punctuation">{</span> 
+        <span class="token function-variable function">onClick</span><span class="token operator">:</span> <span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token keyword">this</span><span class="token punctuation">.</span><span class="token function">previewPage</span><span class="token punctuation">(</span><span class="token punctuation">)</span> 
+      <span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token string">'Preview'</span><span class="token punctuation">)</span>
+    <span class="token punctuation">)</span>
+  <span class="token punctuation">}</span>
+  
+  <span class="token keyword">async</span> <span class="token function">savePage</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+    <span class="token keyword">const</span> page <span class="token operator">=</span> <span class="token keyword">this</span><span class="token punctuation">.</span>parts<span class="token punctuation">.</span>editor<span class="token punctuation">.</span>page
+    <span class="token keyword">if</span> <span class="token punctuation">(</span>page<span class="token punctuation">.</span>id<span class="token punctuation">)</span> <span class="token punctuation">{</span>
+      <span class="token keyword">await</span> fb<span class="token punctuation">.</span>service<span class="token punctuation">.</span>page<span class="token punctuation">[</span>page<span class="token punctuation">.</span>id<span class="token punctuation">]</span><span class="token punctuation">.</span><span class="token function">put</span><span class="token punctuation">(</span>page<span class="token punctuation">)</span>
+    <span class="token punctuation">}</span> <span class="token keyword">else</span> <span class="token punctuation">{</span>
+      <span class="token keyword">await</span> fb<span class="token punctuation">.</span>service<span class="token punctuation">.</span>page<span class="token punctuation">.</span><span class="token function">post</span><span class="token punctuation">(</span>page<span class="token punctuation">)</span>
+    <span class="token punctuation">}</span>
+  <span class="token punctuation">}</span>
+  
+  <span class="token function">previewPage</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+    <span class="token keyword">const</span> page <span class="token operator">=</span> <span class="token keyword">this</span><span class="token punctuation">.</span>parts<span class="token punctuation">.</span>editor<span class="token punctuation">.</span>page
+    <span class="token function">xinPage</span><span class="token punctuation">(</span><span class="token punctuation">{</span> page<span class="token operator">:</span> <span class="token punctuation">{</span> source<span class="token operator">:</span> page<span class="token punctuation">.</span>content <span class="token punctuation">}</span> <span class="token punctuation">}</span><span class="token punctuation">)</span>
+  <span class="token punctuation">}</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<h2 id="prefetch-integration">Prefetch Integration</h2>
+<p>Prefetch pages for SEO:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token comment">// functions/src/page.ts</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> onPrefetch <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'./prefetch'</span>
+
+<span class="token function">onPrefetch</span><span class="token punctuation">(</span><span class="token keyword">async</span> <span class="token punctuation">(</span>req<span class="token punctuation">,</span> res<span class="token punctuation">,</span> url<span class="token punctuation">,</span> options<span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token punctuation">{</span>
+  <span class="token comment">// Extract page path from URL</span>
+  <span class="token keyword">const</span> path <span class="token operator">=</span> url<span class="token punctuation">.</span>pathname<span class="token punctuation">.</span><span class="token function">slice</span><span class="token punctuation">(</span><span class="token number">1</span><span class="token punctuation">)</span> <span class="token operator">||</span> <span class="token string">'home'</span>
+  
+  <span class="token comment">// Fetch page data</span>
+  <span class="token keyword">const</span> page <span class="token operator">=</span> <span class="token keyword">await</span> <span class="token function">getDoc</span><span class="token punctuation">(</span>req<span class="token punctuation">,</span> res<span class="token punctuation">,</span> <span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">page/path=</span><span class="token interpolation"><span class="token interpolation-punctuation punctuation">${</span>path<span class="token interpolation-punctuation punctuation">}</span></span><span class="token template-punctuation string">`</span></span><span class="token punctuation">)</span>
+  
+  <span class="token keyword">if</span> <span class="token punctuation">(</span>page<span class="token punctuation">)</span> <span class="token punctuation">{</span>
+    options<span class="token punctuation">.</span>title <span class="token operator">=</span> page<span class="token punctuation">.</span>title
+    options<span class="token punctuation">.</span>description <span class="token operator">=</span> <span class="token function">extractDescription</span><span class="token punctuation">(</span>page<span class="token punctuation">.</span>content<span class="token punctuation">)</span>
+  <span class="token punctuation">}</span>
+  
+  <span class="token keyword">return</span> <span class="token punctuation">{</span> page <span class="token punctuation">}</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span>
+</code></pre>
+<p>Client receives prefetched page:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> prefetched <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'./prefetched'</span>
+
+<span class="token keyword">if</span> <span class="token punctuation">(</span>prefetched<span class="token punctuation">.</span>page<span class="token punctuation">)</span> <span class="token punctuation">{</span>
+  <span class="token function">xinPage</span><span class="token punctuation">(</span><span class="token punctuation">{</span> page<span class="token operator">:</span> <span class="token punctuation">{</span> source<span class="token operator">:</span> prefetched<span class="token punctuation">.</span>page<span class="token punctuation">.</span>content <span class="token punctuation">}</span> <span class="token punctuation">}</span><span class="token punctuation">)</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<h2 id="security-considerations">Security Considerations</h2>
+<h3 id="xss-prevention">XSS Prevention</h3>
+<p>The component uses <code>bindUnsafeHTML</code>, which is vulnerable to XSS attacks.</p>
+<p><strong>Safe:</strong> Admin-created content stored in Firestore</p>
+<pre><code class="language-typescript" data-highlighted><span class="token comment">// Admin creates page in editor</span>
+<span class="token keyword">const</span> page <span class="token operator">=</span> <span class="token keyword">await</span> fb<span class="token punctuation">.</span>service<span class="token punctuation">.</span>page<span class="token punctuation">[</span><span class="token string">'about'</span><span class="token punctuation">]</span><span class="token punctuation">.</span><span class="token function">get</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token function">xinPage</span><span class="token punctuation">(</span><span class="token punctuation">{</span> page<span class="token operator">:</span> <span class="token punctuation">{</span> source<span class="token operator">:</span> page<span class="token punctuation">.</span>content <span class="token punctuation">}</span> <span class="token punctuation">}</span><span class="token punctuation">)</span> <span class="token comment">// Safe - admin content</span>
+</code></pre>
+<p><strong>Unsafe:</strong> User-generated content</p>
+<pre><code class="language-typescript" data-highlighted><span class="token comment">// DON'T DO THIS</span>
+<span class="token keyword">const</span> userComment <span class="token operator">=</span> <span class="token function">getUserInput</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token function">xinPage</span><span class="token punctuation">(</span><span class="token punctuation">{</span> page<span class="token operator">:</span> <span class="token punctuation">{</span> source<span class="token operator">:</span> userComment <span class="token punctuation">}</span> <span class="token punctuation">}</span><span class="token punctuation">)</span> <span class="token comment">// DANGEROUS!</span>
+</code></pre>
+<p><strong>Solution:</strong> Sanitize user content or use text binding:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> sanitizeHtml <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'some-sanitizer'</span>
+
+<span class="token keyword">const</span> safeContent <span class="token operator">=</span> <span class="token function">sanitizeHtml</span><span class="token punctuation">(</span>userComment<span class="token punctuation">)</span>
+<span class="token function">xinPage</span><span class="token punctuation">(</span><span class="token punctuation">{</span> page<span class="token operator">:</span> <span class="token punctuation">{</span> source<span class="token operator">:</span> safeContent <span class="token punctuation">}</span> <span class="token punctuation">}</span><span class="token punctuation">)</span>
+</code></pre>
+<h3 id="content-validation">Content Validation</h3>
+<p>Validate pages server-side:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token function-variable function">validate</span><span class="token operator">:</span> <span class="token keyword">async</span> <span class="token punctuation">(</span>page<span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token punctuation">{</span>
+  <span class="token comment">// Strip dangerous tags</span>
+  page<span class="token punctuation">.</span>content <span class="token operator">=</span> page<span class="token punctuation">.</span>content<span class="token punctuation">.</span><span class="token function">replace</span><span class="token punctuation">(</span><span class="token regex"><span class="token regex-delimiter">/</span><span class="token regex-source language-regex">&lt;script</span><span class="token regex-delimiter">/</span><span class="token regex-flags">gi</span></span><span class="token punctuation">,</span> <span class="token string">'&amp;lt;script'</span><span class="token punctuation">)</span>
+  
+  <span class="token comment">// Limit size</span>
+  <span class="token keyword">if</span> <span class="token punctuation">(</span>page<span class="token punctuation">.</span>content<span class="token punctuation">.</span>length <span class="token operator">></span> <span class="token number">100000</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+    <span class="token keyword">return</span> <span class="token keyword">new</span> <span class="token class-name">Error</span><span class="token punctuation">(</span><span class="token string">'Content too large'</span><span class="token punctuation">)</span>
+  <span class="token punctuation">}</span>
+  
+  <span class="token keyword">return</span> page
+<span class="token punctuation">}</span>
+</code></pre>
+<h2 id="advanced-usage">Advanced Usage</h2>
+<h3 id="template-system">Template System</h3>
+<p>Create reusable templates:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">const</span> <span class="token function-variable function">template</span> <span class="token operator">=</span> <span class="token punctuation">(</span>content<span class="token operator">:</span> <span class="token builtin">string</span><span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">
+  &lt;div class="page-template">
+    &lt;aside class="sidebar">
+      &lt;xin-page-nav>&lt;/xin-page-nav>
+    &lt;/aside>
+    &lt;main>
+      </span><span class="token interpolation"><span class="token interpolation-punctuation punctuation">${</span>content<span class="token interpolation-punctuation punctuation">}</span></span><span class="token string">
+    &lt;/main>
+  &lt;/div>
+</span><span class="token template-punctuation string">`</span></span>
+
+<span class="token function">xinPage</span><span class="token punctuation">(</span><span class="token punctuation">{</span> 
+  page<span class="token operator">:</span> <span class="token punctuation">{</span> 
+    source<span class="token operator">:</span> <span class="token function">template</span><span class="token punctuation">(</span><span class="token string">'&lt;h1>Page Content&lt;/h1>'</span><span class="token punctuation">)</span> 
+  <span class="token punctuation">}</span> 
+<span class="token punctuation">}</span><span class="token punctuation">)</span>
+</code></pre>
+<h3 id="lazy-loading">Lazy Loading</h3>
+<p>Load pages on-demand:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">async</span> <span class="token keyword">function</span> <span class="token function">loadPage</span><span class="token punctuation">(</span>path<span class="token operator">:</span> <span class="token builtin">string</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+  <span class="token keyword">const</span> loading <span class="token operator">=</span> <span class="token function">xinPage</span><span class="token punctuation">(</span><span class="token punctuation">{</span> 
+    page<span class="token operator">:</span> <span class="token punctuation">{</span> source<span class="token operator">:</span> <span class="token string">'&lt;div class="spinner">Loading...&lt;/div>'</span> <span class="token punctuation">}</span> 
+  <span class="token punctuation">}</span><span class="token punctuation">)</span>
+  
+  <span class="token keyword">const</span> page <span class="token operator">=</span> <span class="token keyword">await</span> fb<span class="token punctuation">.</span>service<span class="token punctuation">.</span>page<span class="token punctuation">[</span><span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">page/path=</span><span class="token interpolation"><span class="token interpolation-punctuation punctuation">${</span>path<span class="token interpolation-punctuation punctuation">}</span></span><span class="token template-punctuation string">`</span></span><span class="token punctuation">]</span><span class="token punctuation">.</span><span class="token function">get</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+  
+  <span class="token function">xinPage</span><span class="token punctuation">(</span><span class="token punctuation">{</span> page<span class="token operator">:</span> <span class="token punctuation">{</span> source<span class="token operator">:</span> page<span class="token punctuation">.</span>content<span class="token punctuation">,</span> title<span class="token operator">:</span> page<span class="token punctuation">.</span>title <span class="token punctuation">}</span> <span class="token punctuation">}</span><span class="token punctuation">)</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<h3 id="page-hierarchy">Page Hierarchy</h3>
+<p>Implement nested pages:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token comment">// Parent page</span>
+<span class="token punctuation">{</span>
+  path<span class="token operator">:</span> <span class="token string">'docs'</span><span class="token punctuation">,</span>
+  title<span class="token operator">:</span> <span class="token string">'Documentation'</span><span class="token punctuation">,</span>
+  content<span class="token operator">:</span> <span class="token string">'&lt;h1>Docs&lt;/h1>'</span>
+<span class="token punctuation">}</span>
+
+<span class="token comment">// Child pages</span>
+<span class="token punctuation">{</span>
+  path<span class="token operator">:</span> <span class="token string">'docs/getting-started'</span><span class="token punctuation">,</span>
+  parent<span class="token operator">:</span> <span class="token string">'docs'</span><span class="token punctuation">,</span>
+  title<span class="token operator">:</span> <span class="token string">'Getting Started'</span><span class="token punctuation">,</span>
+  content<span class="token operator">:</span> <span class="token string">'&lt;h1>Getting Started&lt;/h1>'</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>Build navigation:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">const</span> pages <span class="token operator">=</span> <span class="token keyword">await</span> fb<span class="token punctuation">.</span>service<span class="token punctuation">.</span>page<span class="token punctuation">.</span><span class="token function">get</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token keyword">const</span> tree <span class="token operator">=</span> <span class="token function">buildTree</span><span class="token punctuation">(</span>pages<span class="token punctuation">)</span>
+
+<span class="token keyword">function</span> <span class="token function">buildTree</span><span class="token punctuation">(</span>pages<span class="token punctuation">)</span> <span class="token punctuation">{</span>
+  <span class="token keyword">const</span> roots <span class="token operator">=</span> pages<span class="token punctuation">.</span><span class="token function">filter</span><span class="token punctuation">(</span>p <span class="token operator">=></span> <span class="token operator">!</span>p<span class="token punctuation">.</span>parent<span class="token punctuation">)</span>
+  <span class="token keyword">return</span> roots<span class="token punctuation">.</span><span class="token function">map</span><span class="token punctuation">(</span>root <span class="token operator">=></span> <span class="token punctuation">(</span><span class="token punctuation">{</span>
+    <span class="token operator">...</span>root<span class="token punctuation">,</span>
+    children<span class="token operator">:</span> pages<span class="token punctuation">.</span><span class="token function">filter</span><span class="token punctuation">(</span>p <span class="token operator">=></span> p<span class="token punctuation">.</span>parent <span class="token operator">===</span> root<span class="token punctuation">.</span>id<span class="token punctuation">)</span>
+  <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">)</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<h2 id="further-reading">Further Reading</h2>
+<ul>
+<li><a href="src/page.ts">src/page.ts</a> - Page component implementation</li>
+<li><a href="PAGE_COMPONENT/BLOG_COMPONENT.md">BLOG_COMPONENT.md</a> - Blog component (similar pattern)</li>
+<li><a href="PAGE_COMPONENT/PREFETCH.md">PREFETCH.md</a> - SEO and prefetch</li>
+</ul>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="./">service-compris</a></li>
+    <li><a class="doc-link" href="BETA/">Getting started</a></li>
+    <li><a class="doc-link" href="BLOG_COMPONENT/">Blog Component</a></li>
+    <li><a class="doc-link" href="CLOUD_FUNCTIONS/">Cloud Functions</a></li>
+    <li><a class="doc-link" href="ESM_MODULES/">ES Modules Endpoint</a></li>
+    <li><a class="doc-link" href="FIRESTORE_API/">Firestore REST API &amp; Security</a></li>
+    <li><a class="doc-link" href="GEN_ENDPOINT/">LLM Generation Endpoint</a></li>
+    <li><a class="doc-link current" href="PAGE_COMPONENT/" aria-current="page">Page Component</a></li>
+    <li><a class="doc-link" href="PREFETCH/">Prefetch &amp; SEO</a></li>
+    <li><a class="doc-link" href="SCHEMA_VALIDATION/">Schema Validation</a></li>
+    <li><a class="doc-link" href="STORED_ENDPOINT/">Storage File Endpoint</a></li>
+    <li><a class="doc-link" href="CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="DECISIONS/">Decisions</a></li>
+  </ul>
+  </nav>
+  <ul class="doc-navbar">
+    <li><a href="https://tosijs.net" data-icon="tosi">tosijs</a></li>
+    <li><a href="https://ui.tosijs.net" data-icon="tosi">tosijs-ui</a></li>
+    <li><a href="https://github.com/tonioloewald/tosijs-platform" data-icon="github">github</a></li>
+    <li><a href="https://www.npmjs.com/package/service-compris" data-icon="npm">npmjs</a></li>
+  </ul>
+  </tosi-doc-system>
+  <script src="iife.js?v=29ff81f2af7a"></script>
+</body>
+</html>

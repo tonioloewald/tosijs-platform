@@ -1,0 +1,1031 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="doc-system.css?v=29ff81f2af7a" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>Changelog — service-compris</title>
+  <meta name="description" content="- GET /doc confirmed that a document existed when its read rule refused the caller (every published version, through 0.4.0)." />
+  <link rel="canonical" href="https://service-compris.tosijs.net/CHANGELOG/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="Changelog — service-compris (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="service-compris" />
+  <meta property="og:title" content="Changelog — service-compris" />
+  <meta property="og:description" content="- GET /doc confirmed that a document existed when its read rule refused the caller (every published version, through 0.4.0)." />
+  <meta property="og:url" content="https://service-compris.tosijs.net/CHANGELOG/" />
+  <meta name="twitter:card" content="summary" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Changelog","description":"- GET /doc confirmed that a document existed when its read rule refused the caller (every published version, through 0.4.0).","url":"https://service-compris.tosijs.net/CHANGELOG/","inLanguage":"en","dateModified":"2026-12-04T22:18:20.295Z","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
+  <link rel="icon" href="service-compris.png" />
+<script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="no-code"</script>
+</head>
+<body>
+  <tosi-doc-system docs="docs.json?v=572709edc41c" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
+  <article class="doc-content" data-doc="CHANGELOG.md">
+<!--{"pin": "bottom", "order": 1}-->
+
+<h1 id="changelog">Changelog</h1>
+<h2 id="unreleased">Unreleased</h2>
+<h3 id="security">Security</h3>
+<ul>
+<li><strong><code>GET /doc</code> confirmed that a document existed when its read rule refused
+the caller</strong> (every published version, through 0.4.0). The handler spread
+the refusal into the response and answered 200 with just <code>{_path}</code> instead
+of the opaque 404, so anyone could probe for non-public pages (<code>blog:page</code>
+without the <code>public</code> tag) and modules, and since 0.4.0 a lookup by field
+(<code>blog:page/path=&lt;slug&gt;</code>) also named the hidden document&#39;s id. Nothing of its
+content was returned. <strong>Action:</strong> deploy functions.</li>
+<li><strong>A <code>since=</code> delta returned whole rows where the list grant projects
+fields</strong> (0.2.0-beta.2 to 0.4.0). It kept the stored row instead of what the
+grant&#39;s filter returned, so fields a <code>project</code> (or a field map) hides went
+out in every delta. No shipped or known manifest combines a projection with
+<code>envelope.seq</code>. <strong>Action:</strong> deploy functions.</li>
+<li><strong>A capability token could create documents its method caveats leave out</strong>
+(0.2.0-beta.2 to 0.4.0). A <code>/docs</code> write with no method is an upsert; the
+gate asked whether the token may <code>PUT</code>, and a create is a <code>POST</code>, which was
+never asked. So a token minted without <code>POST</code> created documents wherever its
+roles may write. Each write is now checked inside the commit for the method
+it resolves to. <strong>Action:</strong> deploy functions.</li>
+</ul>
+<h3 id="added">Added</h3>
+<ul>
+<li><strong>Row visibility relative to the caller</strong> (#4449). A visibility rule can
+compare a row to the caller instead of a constant:
+<code>{&quot;field&quot;: &quot;owner&quot;, &quot;op&quot;: &quot;eq&quot;, &quot;principal&quot;: &quot;uid&quot;}</code> keeps each account to
+its own rows, and <code>{&quot;field&quot;: &quot;readers&quot;, &quot;op&quot;: &quot;includes&quot;, &quot;principal&quot;: &quot;uid&quot;}</code> limits a row to the people it names. Only <code>eq</code> and <code>includes</code> take a
+principal, and a caller with no uid (anonymous) matches nothing. The uid is
+the verified credential&#39;s (a token&#39;s owner), never the first uid on a role
+document. It applies to <code>/doc</code>, lists and <code>since=</code> deltas alike. Principal
+attributes (an <code>org</code> on a grant) are next; a manifest naming one is refused
+until then.</li>
+<li><strong>A signed-in caller without a role document keeps their uid.</strong> They still
+hold no roles, so only <code>public</code> grants apply, as before; but a <code>public</code> rule
+can now say &quot;your own rows&quot;, so an app whose accounts never get a role
+document needs no per-user collection. On a collection with a <code>public</code>
+write grant (none ships), their writes are now attributed: <code>_by</code> carries
+their uid and display name, and <code>requireAttribution</code> accepts them.</li>
+<li><strong>Restricted write grants are enforced</strong> (#4449), so each account can write
+its own rows: <code>write: {&quot;visible&quot;: {&quot;field&quot;: &quot;owner&quot;, &quot;op&quot;: &quot;eq&quot;, &quot;principal&quot;: &quot;uid&quot;}, &quot;accept&quot;: &lt;schema&gt;}</code>. A write is admitted when one of
+the caller&#39;s grants sees the stored row (if there is one) AND the row they
+would store, and its <code>accept</code> takes the content; a delete needs the stored
+row to be visible. Someone else&#39;s row is refused with the same opaque 404
+as a missing one: not &quot;exists&quot; to a POST, not a no-op for an identical
+body. <code>/doc</code>, a <code>/docs</code> batch (all or nothing) and the transactional path
+of sequenced and immutable collections all enforce it; on <code>/doc</code> a
+restricted write commits transactionally, so the row it judged is the row
+it replaces. Until now a restricted write refused every write. Don&#39;t
+approximate one with <code>public</code> <code>write: &quot;ALL&quot;</code> plus <code>derive: principal</code>: the
+derive fills only a missing field. What a guard does not stop, by design:<ul>
+<li><strong>Ids are first come, first served.</strong> Anyone may create a row at an id
+nobody holds, so an id derived from a uid (<code>library/&lt;uid&gt;</code>) can be taken
+by someone else first, and a create answers 404 where the id is taken.
+Give rows fresh, unguessable ids and find an account&#39;s rows by listing.</li>
+<li><strong><code>unique</code> sees every row.</strong> A write refused as <code>unique</code> tells the caller
+that some row, perhaps one they cannot see, holds that value.</li>
+<li><strong>An <code>includes</code> write rule lets any listed member list others</strong>, which puts
+the row in their view. Use <code>eq</code> on an owner field for writes.</li>
+</ul>
+</li>
+</ul>
+<h3 id="changed">Changed</h3>
+<ul>
+<li><p>The site&#39;s tjs-lang, which tosijs-ui&#39;s live examples load, moves from 0.13.13
+to 0.14.3 (GHSA-q4jm-6mqc-w3g2 affects it through 0.14.1). Those chunks load
+only when a live example renders; they grow 76 KB gzipped, and the entry is
+unchanged.</p>
+</li>
+<li><p><strong>A visibility rule that would fail open is refused at install</strong>: an
+unknown key (a misspelled <code>principle</code> compiled to <code>owner === undefined</code>), a
+comparison with neither <code>value</code> nor <code>principal</code>, a <code>value</code> that is not a
+string, number or boolean, and a <code>value</code> on <code>nonEmpty</code> or <code>absent</code>. An
+installed manifest keeps running; the next install or upgrade of one that
+breaks a rule is refused, naming it.</p>
+</li>
+</ul>
+<h3 id="fixed">Fixed</h3>
+<ul>
+<li><code>getDoc</code>&#39;s read cache (a collection with <code>cacheLatencySeconds</code>, read by SSR
+and the blog) held the first caller&#39;s filtered view and handed it to anyone
+holding any grant for the TTL. Latent, since every cached collection grants
+only <code>ALL</code>; it now caches the stored document and filters each read.</li>
+<li>Replacing the datastore empties the registry and document caches, which
+are keyed without it. A test starting another host in the same process was
+served the previous host&#39;s collections for up to 5 s.</li>
+</ul>
+<h2 id="040--2026-12-04">0.4.0 — 2026-12-04</h2>
+<p>The platform runs without Firebase, posts and pages become the blog&#39;s, and
+setup needs no cloud console (D22). The kernel reaches its datastore, files,
+identity, logging and HTTP only through ports, so the same endpoints run on
+Cloud Functions or in one Bun process on SQLite (<code>serve:local</code>). Posts and
+pages move into the installable blog manifest (D28), and the asset manager
+ships as <code>service-compris/assets</code>. The ceremonies (claim, install approval,
+authorization) are pages, pages are rendered when content is stored (D23),
+and game rooms run on a small host of their own (D26, D27).</p>
+<h3 id="security-1">Security</h3>
+<p>Holes this release closes in versions already published, with the versions
+affected and what to do.</p>
+<ul>
+<li><strong>One <code>/authorize</code> approval could mint several tokens</strong> (0.2.0-beta.1 to
+0.3.0). The exchange read, decided and wrote with no transaction, so
+concurrent exchanges each saw &quot;approved, unused&quot;: on the sandbox, 8 at once
+minted 7. Only the holder of the verifier could exchange, so the extra
+tokens went to the party being authorized, and every one was listed and
+revocable. Each step now runs in a transaction that re-reads the request.
+<strong>Action:</strong> list your tokens (<code>GET /token</code>) and revoke any you do not
+recognise. Advisory: GHSA-mvm9-r54r-fjj6.</li>
+<li><strong><code>storage.rules</code> let content roles write straight to <code>blog/</code>, and any
+signed-in user to <code>users/&lt;uid&gt;/</code></strong> (0.3.0 and earlier). A file written
+there skips <code>/blob</code>&#39;s limits, metadata and provenance, and lands where the
+asset manager no longer looks. Both folders are now read-only; <code>public/</code>
+keeps its admin-only writes. <strong>Action:</strong> deploy <code>storage.rules</code>
+(<code>bun run deploy</code> does) on every host, consumer hosts included. Advisory:
+GHSA-3c39-mx76-47qp.</li>
+<li><strong><code>/cachedQuery</code> fetched any <code>http(s)</code> URL for anyone, followed redirects,
+and so reached loopback, the private network and the metadata server</strong>
+(0.3.0 and earlier, on Firebase). It now fetches only public addresses,
+checks each redirect hop, gives up after 15 s and reads at most 1 MB
+(<code>functions/src/egress.ts</code>), and it answers only callers holding a role
+beyond <code>public</code> (403 otherwise). <strong>Action:</strong> deploy functions. Advisory:
+GHSA-qx2p-23mm-fc32.</li>
+<li>Hardening: <code>/token</code> refuses to revoke an id containing <code>/</code>.</li>
+</ul>
+<p>None of these is in the npm package: they are in the host code deployed from
+this repository. So no published version is deprecated, and <code>npm audit</code> has
+nothing to find. Host operators learn of them from this entry, its upgrade
+steps and the three GitHub advisories, which name the repository
+(ecosystem &quot;other&quot;), not the npm package.</p>
+<p>Two more were found and fixed before release, in code this release adds: the
+rooms host read up to 32 MB of body on any path for anyone (now 4 KB, on its
+two routes that take one), and <code>serve:local</code>&#39;s unsigned dev identities could
+be used by any web page (it now answers only loopback names, and only pages
+served from the same machine).</p>
+<h3 id="added-1">Added</h3>
+<ul>
+<li><strong><code>bun run serve:local</code>: the whole platform in one Bun process</strong>, with no
+Firebase and no emulators: every endpoint and the site, documents and the
+render cache in SQLite, files in a directory, and dev identities that a
+browser picks at <code>/__dev/login</code>. Dev identities are unsigned, so they are
+served only on loopback. <code>bun run import:local -- &lt;backup dir&gt;</code> loads a
+<code>bun run backup</code> snapshot, so a copy of a real site can run locally.</li>
+<li><strong>Game rooms</strong> (D26, D27): <code>/room</code> makes rooms and manages their members,
+and the <code>/rooms</code> WebSocket relays messages between members. They are served
+by Bun hosts only, since Cloud Functions cannot hold a socket. The rooms
+host (<code>functions/src/adapters/bun/rooms-host.ts</code>) serves rooms and nothing
+else, with host-signed guest tokens instead of accounts; <code>bun run build:rooms-host</code> compiles it and <code>scripts/deploy-rooms-host.ts</code> deploys it.
+The client is the <code>tosijs-rooms</code> package.</li>
+<li><strong><code>/docs?modifiedAfter=&lt;ISO time&gt;</code></strong> lists the documents edited after a
+time, newest first (#4050). It is a convenience for polling collections
+without sequences; replication uses <code>since=&lt;seq&gt;</code>.</li>
+<li><strong>A post is readable without JavaScript</strong> (#4063). With render on store,
+the page carries the post as plain HTML (<code>&lt;article data-ssr&gt;</code>), written
+fresh from an allowlist of tags and attributes (D25), for fetchers and
+readers that run no script. The client removes it when it mounts.</li>
+<li><strong>A bad URL is a 404</strong>, showing a short note over the home page, on both
+render paths (#3891, #3913). It used to be a 200.</li>
+<li>Blog editor: drafts list most recently edited first and refresh on
+switching (#4003); Generate Summary reports failures, and its prompt is
+editable; URLs and Markdown marks are readable in the editor.</li>
+<li>An endpoint may set its own time limit; <code>/gen</code> takes five minutes, so a
+long proofread no longer times out.</li>
+<li><code>scripts/set-post-keywords.js</code> sets posts&#39; keywords from a reviewed plan;
+<code>migrate-blog-files.js --only &lt;name&gt;</code> copies one file.</li>
+<li><strong><code>service-compris/assets</code>: the asset manager as an installable extension</strong>
+(D28). The <code>&lt;asset-manager&gt;</code> component, <code>blobFiles()</code> (an <code>AssetFiles</code> over
+a host&#39;s storage areas: <code>/blob</code> for the bytes, <code>/docs</code> for the listing, a
+refused write retried once with a fresh token), and
+<code>service-compris/assets/manifest.json</code>, which installs two storage areas,
+<code>assets:public</code> and <code>assets:private</code>. The component is told its <code>files</code>,
+<code>folders</code> and <code>insertInto</code>, and assumes nothing about the host. tosijs and
+tosijs-ui are optional peer dependencies: the root import still needs
+neither, and has no DOM.</li>
+<li><strong><code>bun run deploy</code></strong>: the whole host in order (indexes, then functions,
+rules and hosting), then checked from outside. <code>bun run deploy:sandbox</code> does
+the same for a sandbox and refuses a host that is not marked as one.</li>
+<li><strong>Every endpoint declares <code>invoker: &#39;public&#39;</code> in code</strong>
+(<code>functions/src/endpoint-options.ts</code>), so every deploy re-applies it. There is
+no IAM step to remember; a lost one is fixed by redeploying.</li>
+<li><strong>Signing set up by code</strong>: <code>bun scripts/enable-signing.js --alias &lt;host&gt;</code>
+grants the functions&#39; service account Token Creator on itself and sets the
+bucket CORS a page needs to read a signed redirect. New hosts get both from
+the provisioner.</li>
+<li><strong>One-click claim</strong> (board #2489): <code>bun scripts/claim.js --alias &lt;host&gt; [--for &lt;email&gt;]</code> arms the claim for one verified email and opens
+<code>/claim?page</code>, where that person signs in and clicks Claim.</li>
+<li><strong>Install approval in the browser</strong> (board #2490): <code>install-manifest.js</code>
+proposes a manifest with no credentials and prints a link and a confirmation
+code; a configurator opens the link, sees a dry run of what would happen, and
+approves. The host installs the manifest it stored, as that person.
+Endpoints: <code>POST /install?action=propose|preview|approve</code>,
+<code>GET /install?request=&lt;id&gt;</code> (the page), <code>GET /install?action=status</code>.</li>
+<li><strong><code>POST /blob {op: &quot;import&quot;}</code></strong>: copy a file from a legacy folder (<code>blog/</code>,
+<code>public/</code>, <code>users/</code>) into a storage area on the server.
+<code>scripts/migrate-blog-files.js</code> uses it to copy a whole folder, with clean
+names; the originals stay. See BETA.md &quot;Store files&quot;.</li>
+<li><strong>Render on store</strong> (D23, board #2698), behind <code>RENDER_ON_STORE</code>
+(<code>false</code> | <code>compare</code> | <code>true</code>; default off). Pages, the nav, the blog index
+and the sitemap are computed on first read, stored with the documents they
+depend on, and invalidated when one of those is written. Rendering is always
+done as the public. <code>scripts/render-store.js</code> lists, shows and purges stored
+values; <code>scripts/compare-render.js</code> compares the two engines URL by URL.
+Set <code>SITE_HOST</code> when turning it on: stored pages and the sitemap name it.</li>
+<li><strong>The asset manager uses storage areas</strong>: uploads, list, rename and delete
+go through <code>/blob</code> for a folder that is an area (<code>blog:public</code>); file names
+are cleaned on upload.</li>
+<li><strong>Kernel (npm):</strong> <code>afterWrite(data, userRoles, change?)</code> gains a third
+argument, <code>WriteChange {path, before?, after?}</code>.</li>
+</ul>
+<h3 id="changed-1">Changed</h3>
+<ul>
+<li><strong>Relicensed: code is Apache-2.0, content is CC0 1.0.</strong> Apache&#39;s patent
+grant is the reason. Documentation, images and the code samples in the docs
+are CC0 (<code>LICENSE-CONTENT</code>, now in the package). The logos are not: they
+are CC BY 4.0, so credit is required (<code>LICENSE-LOGOS</code> lists them, and the
+marks that aren&#39;t ours). 0.3.0 and earlier stay
+under MIT, the licence they shipped with. <code>create-tosijs-platform-app</code> is
+Apache-2.0 from 1.0.7, which also stops handing new projects our logos,
+author and licence: they get a placeholder logo, their own README and a
+private <code>package.json</code>, and the platform&#39;s licence stays with its code as
+<code>LICENSE-tosijs-platform</code>.</li>
+<li><strong><code>/cachedQuery</code> needs a signed-in role</strong> (see Security). An anonymous
+caller gets 403, cached answers included; nothing in this repo called it
+anonymously.</li>
+<li><strong>Posts and pages are the blog&#39;s, not the platform&#39;s (D28).</strong> They are
+<code>blog:post</code> and <code>blog:page</code>, collections the blog manifest (1.1.0,
+<code>manifests/blog.json</code>) installs, with the rules <code>post</code> and <code>page</code> had
+(including D24&#39;s author rule, below). The
+platform no longer defines <code>post</code> or <code>page</code>: a host without the blog
+manifest has no blog. Side effects attached by name (the blog cache, render
+on store) now reach namespaced collections too. Render artifacts are <code>r5</code>.</li>
+<li><strong><code>bun run deploy</code> now means the whole host</strong>, and it passes <code>--force</code>:
+indexes and functions that exist on the host but not in the checkout are
+deleted without a prompt. <code>deploy-functions</code> and <code>deploy-hosting</code> remain for
+partial deploys. <code>enable-gen-invoker.sh</code> is gone (the invoker is in code).</li>
+<li>The backup takes <strong>every collection the database has</strong>, minus a short list
+of caches. It used to name five, which left out storage-area metadata,
+installed manifests, the registry and grants. The off-site archive keeps
+<code>token</code> and <code>system:claim</code> local along with <code>role</code>.</li>
+<li><strong>A post always names its author</strong> (D24). An empty <code>author</code> is filled from
+the writer&#39;s published name, the one <code>_by</code> records, and a write with no
+name to use is refused. A post went out with no byline when the editor had
+not yet loaded the signed-in name.</li>
+<li><strong><code>/doc</code> GET reports the document&#39;s own path in <code>_path</code></strong> (<code>blog:post/&lt;id&gt;</code>),
+not the lookup it was fetched by (<code>blog:post/path=&lt;slug&gt;</code>). The editor saves
+to <code>_path</code>, so after a slug change the next save could not find the post.</li>
+<li><code>/docs?p=&lt;collection&gt;/&lt;id&gt;</code> (a document, not a collection) lists nothing; it
+answered 500.</li>
+<li><strong>The kernel names no vendor.</strong> Endpoints are plain handlers, and the
+datastore, files, identity, logger and HTTP are ports a host installs:
+Firebase is one set of adapters, SQLite and Bun another. Nothing changes for
+a Firebase host.</li>
+<li>Dependencies: functions adds <code>express</code>, <code>linkedom</code> and <code>tosijs-kilpi</code>, and
+<code>marked</code> (now 16) moves to <code>dependencies</code>; tjs-lang is pinned at 0.14.2.
+GHSA-q4jm-6mqc-w3g2 affects tjs-lang through 0.14.1, but not the platform:
+nothing deployed loads tjs-lang, and a manifest&#39;s <code>$predicate</code> is refused.
+The client moves to tosijs-ui 1.20 and tosijs 1.10, which make the site&#39;s
+entry about 44 KB larger gzipped.</li>
+<li>Size: the package is 204.6 KB in 45 files (0.3.0: 112.6 KB in 21), 59 KB of
+it the asset manager. The site&#39;s JavaScript is 857 KB gzipped, 412 KB of it
+the entry (corrected after the tag: the 1359 KB first given here counted
+older builds&#39; chunks left in <code>dist/</code>). <code>bun run sizes</code> prints these against
+<code>dist-sizes.json</code>.</li>
+<li>The deploy check fails when a function is not serving its newest revision.
+A revision that cannot start leaves the old one serving, so the check used
+to pass (it happened when <code>marked</code> was a dev dependency).</li>
+<li><code>/stored</code> ignores a query string.</li>
+<li>An install proposal holds at most 64 KB (<code>413 too-large</code> past that), and an
+authorization request&#39;s label and caveats together at most 4 KB.</li>
+<li>Approving a proposed upgrade whose new capabilities are still not approved
+answers <code>409 conflict</code>; it was reported as installed.</li>
+</ul>
+<h3 id="fixed-1">Fixed</h3>
+<ul>
+<li><strong>Google sign-in never worked on the <code>/authorize</code>, <code>/claim</code> and <code>/install</code>
+pages.</strong> Their CSP blocked the loader popup sign-in needs
+(<code>auth/internal-error</code>), and the scripts linked to the functions&#39; address,
+which is not an authorized sign-in domain. The pages are now served from the
+site&#39;s own domain, with a CSP that allows the loader.</li>
+<li><strong>Those pages could be framed by another site.</strong> They grant authority on a
+click; they now send <code>frame-ancestors &#39;none&#39;</code> and <code>X-Frame-Options: DENY</code>.</li>
+<li><strong>Server-rendered data could end its own <code>&lt;script&gt;</code>.</strong> A post containing
+<code>&lt;/script&gt;</code> broke out of the embedded JSON. Both render paths use one safe
+embedder.</li>
+<li>Anonymous authorization requests and install proposals were never deleted.
+Each new one now deletes a batch of long-expired ones. There is no cap on
+how many may be pending: a cap would let a few anonymous requests lock out
+real ones.</li>
+<li><strong>Approving an upgrade that adds capabilities in the browser approved
+nothing</strong>, and the parked upgrade was reported as installed.</li>
+<li>Stored-data validators no longer fail a document for the fields the endpoint
+stamps (<code>_by</code> and friends).</li>
+<li>The blog editor&#39;s Path field fills in after a new post is saved (#3747).</li>
+<li>The dev server (<code>bun start</code>) no longer writes <code>dist/</code>, which the deploy
+uploads. A running dev server could race a deploy, and a deploy could upload
+a client built for the wrong project.</li>
+<li><strong>A read-only token could not list</strong> (#35). A token asked for with
+<code>methods: [&#39;GET&#39;]</code> read single documents, but every <code>GET /docs</code> (the
+<code>since=</code> delta included) is checked as <code>LIST</code>, so lists came back as an
+opaque 404, like an empty collection. Asking for <code>GET</code> now records <code>LIST</code>
+beside it, at <code>/token</code> and when an <code>/authorize</code> request starts, so the
+consent page shows both. Tokens minted before this keep exactly what they
+were approved with: mint a new one to list.</li>
+</ul>
+<h3 id="upgrading-a-host">Upgrading a host</h3>
+<p>Run <code>bun run deploy</code> (or deploy functions, rules <strong>and hosting</strong>: this release
+changes all three).</p>
+<ul>
+<li><p><strong>A host with a blog moves its posts and pages first</strong>, in this order:
+<code>bun run backup</code>; install the blog manifest 1.1.0
+(<code>bun scripts/install-manifest.js manifests/blog.json</code>); copy the documents
+(<code>bun scripts/migrate-blog-collections.js --alias &lt;host&gt; --apply</code>); deploy;
+check (<code>… --check</code>). The copy keeps every id and field, renames the blog
+page&#39;s prefetch pattern, clears <code>config/blog-cache</code>, and deletes nothing;
+<code>post</code> and <code>page</code> stay as the rollback. <code>bun run deploy</code> refuses a host whose
+posts are still only in <code>post</code>. Anything that reads or writes <code>/doc?p=post…</code>
+directly (scripts, agents, a token scoped to <code>post</code>) must name <code>blog:post</code>.
+<strong>Then retire the old rules:</strong> once the deployed site checks out, run
+<code>bun scripts/migrate-blog-collections.js --alias &lt;host&gt; --retire</code>. Until
+then the registry still holds <code>post</code> and <code>page</code>, and they still accept
+writes. The data stays either way.</p>
+</li>
+<li><p><strong>Deploy <code>storage.rules</code></strong> (see Security). <code>bun run deploy</code> does.</p>
+</li>
+<li><p><strong>Anything that calls <code>/cachedQuery</code> anonymously</strong> now gets 403: send a
+signed-in user&#39;s token.</p>
+</li>
+<li><p><strong><code>firebase.json</code>, if you maintain your own:</strong> add rewrites for
+<code>/authorize</code>, <code>/claim</code> and <code>/install</code> to their functions, <strong>before</strong> any
+catch-all, and the header rule for <code>/@(authorize|claim|install)</code> from this
+repo&#39;s <code>firebase.json</code>. Without them, browser sign-in on those pages fails.
+Hosting replaces a function&#39;s headers, so the rule must carry the pages&#39; CSP
+exactly (<code>functions/src/page-csp.ts</code>; a test compares them).</p>
+</li>
+<li><p><strong>Signed URLs:</strong> if you granted Token Creator by hand for 0.3.0, also run
+<code>bun scripts/enable-signing.js --alias &lt;host&gt;</code>. It adds the bucket CORS;
+without it a page&#39;s <code>fetch()</code> cannot read a <code>/blob</code> redirect (found by
+tosijs-virta&#39;s upgrade, board #2488). It is safe to re-run.</p>
+</li>
+<li><p><strong>Render on store is off unless you set <code>RENDER_ON_STORE</code>.</strong> To adopt it:
+set <code>compare</code>, run <code>scripts/compare-render.js</code>, then set <code>true</code> and
+<code>SITE_HOST</code>. After changing an access rule on a host that has it on, purge
+with <code>scripts/render-store.js</code>. The invalidation hooks run whether or not
+the flag is set (a few small writes on each post, page or config save).</p>
+</li>
+<li><p><strong>Kernel (npm):</strong> nothing breaks; the <code>afterWrite</code> argument is optional.</p>
+</li>
+</ul>
+<h2 id="030--2026-09-30">0.3.0 — 2026-09-30</h2>
+<p>File storage: <strong>storage areas</strong> and the <code>/blob</code> endpoint (board #1136).</p>
+<h3 id="added-2">Added</h3>
+<ul>
+<li><strong>Storage areas.</strong> A manifest collection with <code>blob: {maxBytes, contentTypes?}</code>
+stores files; its access rules are the files&#39; access rules, and public vs
+private is derived from them. <code>/blob/&lt;area&gt;/&lt;path&gt;</code>: <code>PUT</code> to upload or
+replace, <code>GET</code> to fetch, <code>DELETE</code>; <code>POST /blob {op: &quot;move&quot;}</code>. The server
+measures size and hash; each file has a metadata document with <code>_by</code>
+provenance, listable through <code>/docs</code>. See BETA.md &quot;Store files&quot;.<ul>
+<li><strong>Consistency:</strong> bytes live under a content-hash key, and metadata is
+committed before an old object is removed, so a metadata document always
+means its file exists. A crash can orphan an object, never corrupt one.</li>
+<li>Delivery is a redirect to a signed URL when the host can sign (never
+cached), otherwise the bytes are streamed (public ones cache for 300s).
+A content type must be exactly one type. Streamed files are <code>nosniff</code> and
+sandboxed unless they are inert media.</li>
+<li>A move needs read access to its source, and never overwrites its
+destination, even under concurrency.</li>
+<li>To a caller who may write but not read, a PUT&#39;s answer never depends on
+the stored file (no <code>unchanged</code>; the same <code>409</code> in an immutable area).</li>
+<li>Cost to know: a public file fetched through a redirect costs one function
+call per view (the redirect is uncached). Streamed files cache for 300s.</li>
+</ul>
+</li>
+<li><strong>Error codes</strong> <code>too-large</code> (413) and <code>unsupported-type</code> (415). New codes
+break exhaustive <code>switch</code>es on <code>error</code>, which is why this is a minor release.</li>
+<li><strong>Kernel (npm):</strong> the storage-area decisions are exported: <code>decideRead</code>,
+<code>decidePut</code>, <code>decideDelete</code>, <code>decideMove</code>, <code>isBlobStore</code>, <code>isPublicArea</code>,
+<code>validateBlobPath</code>, <code>contentTypeAllowed</code>, <code>blobLimitsProblems</code>,
+<code>BLOB_META_SCHEMA</code>, and friends. Provisional through 0.3.x. <strong><code>decideRead</code>
+and <code>decideMove</code> are async</strong> (they may evaluate a visibility filter);
+<code>await</code> them — <code>decideMove(...).status</code> on the bare promise is <code>undefined</code>.</li>
+<li>The install response lists a <code>blob</code> <strong>capability</strong> under <code>superseded</code>: it
+grants nothing; declare a storage area instead. It is still accepted.</li>
+</ul>
+<h3 id="changed-2">Changed</h3>
+<ul>
+<li>Cloud Functions run on <strong>Node 22</strong> (<code>engines.node</code>). Node 20 is end of life.</li>
+<li><code>/doc</code> and <code>/docs</code> refuse writes to a storage area (<code>403 refused</code>); its
+metadata is written only through <code>/blob</code>.</li>
+<li>A manifest upgrade cannot turn a collection into a storage area, or back.</li>
+</ul>
+<h3 id="fixed-2">Fixed</h3>
+<ul>
+<li><strong>SSR rendered posts with the site&#39;s generic title on a fresh instance.</strong>
+The blog&#39;s prefetch handler read the resolved page from a module global that
+a concurrently running handler set; it only worked when a warm instance still
+held a previous request&#39;s page. The page is now resolved once per request.</li>
+<li><strong><code>/stored</code> read the whole bucket with the Admin SDK</strong> — which ignores
+<code>storage.rules</code> — so it could have served storage-area objects, private ones
+included, and answered &quot;does this content exist?&quot; to anyone. It now serves
+only the legacy folders.</li>
+<li><strong>Files served from the site&#39;s origin were not sandboxed in practice.</strong>
+Hosting&#39;s site-wide CSP replaced the sandbox CSP the functions set, so an
+SVG uploaded to <code>blog/</code> (any content role can) could run script as the site
+via <code>/stored</code>. Hosting now sandboxes <code>/blob/**</code> and <code>/stored/**</code>.</li>
+<li><strong>Social previews:</strong> <code>og:url</code> and <code>og:image</code> are absolute; a post&#39;s fallback
+image finds Markdown images, not only <code>&lt;img&gt;</code>; <code>twitter:card</code> is set.</li>
+</ul>
+<h3 id="upgrading-a-host-1">Upgrading a host</h3>
+<p><strong>Deploy <code>storage.rules</code> and hosting too</strong> (<code>firebase deploy --only storage,hosting</code>), before installing a manifest that declares an area.</p>
+<ul>
+<li><strong>Behaviour change — direct reads are now an ALLOWLIST.</strong> The old default rule
+granted public read on the whole bucket, which exposed PRIVATE storage areas.
+Now only <code>blog/</code>, <code>public/</code> and <code>users/</code> are readable directly (client SDK and
+<code>/stored</code>); everything else in the bucket is served only by <code>/blob</code>. <strong>If
+your host keeps files anywhere else, move them or add the folder</strong> to both
+<code>storage.rules</code> and <code>functions/src/legacy-storage.ts</code> (a test checks they
+agree). The bucket root can no longer be listed.</li>
+<li><strong><code>firebase.json</code> gains a header rule</strong> for <code>/blob/**</code> and <code>/stored/**</code>:
+Hosting&#39;s site-wide CSP replaces a CSP set by a function, so the sandbox
+for files served from your origin has to come from Hosting.</li>
+<li><code>/stored</code> now reads the project&#39;s default bucket (it hardcoded
+<code>&lt;project&gt;.appspot.com</code>).</li>
+</ul>
+<p>Deploy the functions (the new one is <code>blob</code>), and add
+<code>{&quot;source&quot;: &quot;/blob/**&quot;, &quot;function&quot;: &quot;blob&quot;}</code> to <code>firebase.json</code>&#39;s hosting
+rewrites <strong>before</strong> any catch-all. A first deploy normally makes a new function
+publicly invokable; check that <code>blob</code> is. Signed-URL delivery additionally needs
+the functions service account to hold &quot;Service Account Token Creator&quot; on itself;
+without it, files are streamed (correct, just proxied).</p>
+<h2 id="021--2026-09-26">0.2.1 — 2026-09-26</h2>
+<p>Two fixes reported by tosijs-virta, the proving consumer.</p>
+<h3 id="fixed-3">Fixed</h3>
+<ul>
+<li><strong>Provenance recorded the wrong person</strong> (#28). <code>_by.uid</code> was the first uid
+on the role document that matched, so a principal matched by contact email,
+or one sharing a role document, was recorded as whoever is listed first. On
+virta&#39;s host, every board write from a human was stamped as the host&#39;s
+service principal. <code>_by.uid</code> is now <strong>who authenticated</strong>. <code>_by.role</code> still
+names the document that granted the authority.<ul>
+<li><strong>Kernel (npm):</strong> <code>UserRoles</code> gains an optional <code>principal: {uid, name?}</code>,
+which a host sets from the verified credential. <code>principalIdentity(userRoles)</code>
+is the one rule every attribution uses: provenance, a manifest&#39;s
+<code>derive: {op: &#39;principal&#39;}</code> (which had the same bug), and <code>/token</code>. If you
+don&#39;t set <code>principal</code>, you get the 0.2.0 behaviour.</li>
+<li><strong><code>_by.name</code>, &quot;curated when owned&quot;:</strong><ul>
+<li>The principal is the role document&#39;s sole owner: its operator-curated
+name.</li>
+<li>A contact or shared match: the principal&#39;s own display name, or no name
+at all, never the document&#39;s.</li>
+<li><strong>The rule, exactly:</strong> a candidate name is dropped if it contains <code>@</code>
+or equals one of the principal&#39;s contact values (ignoring case). It fails
+closed, so a curated name like &quot;Team @ Acme&quot; is dropped too; attribution
+then falls back to the display name, or to no name. <code>_by.uid</code> is the
+identity either way.</li>
+<li>Enforced where <code>_by</code> is produced, so <strong>future</strong> writes are covered even
+where role documents and tokens stored on live hosts carry an email.
+<code>/claim</code> used to name the first owner&#39;s role document after their email;
+it now uses their display name, or <code>Host owner &lt;uid prefix&gt;</code>.</li>
+<li>Display names are self-asserted, so spoofing is confined to the case
+where no curated name exists.</li>
+</ul>
+</li>
+<li><strong>An agent&#39;s writes carry its human&#39;s name.</strong> The minting human&#39;s display
+name is stored on the token (<code>principalName</code>, captured at <code>/token</code> mint or
+at <code>/authorize</code> approval). Tokens minted before 0.2.1 fall back.</li>
+</ul>
+</li>
+<li><strong>An immutable or sequenced collection could be re-sequenced by concurrent
+<code>/doc</code> writes</strong> (board #1184). <code>/doc</code> read existence outside its commit, so
+concurrent creates of one new id all saw &quot;missing&quot; and all committed. Those
+collections now commit through the same transaction as <code>/docs</code> batches: the
+existence check, the pipeline, uniqueness and the sequence counter all
+happen inside it.</li>
+</ul>
+<h3 id="️-action-required-on-existing-hosts">⚠️ Action required on existing hosts</h3>
+<p><strong>Documents written before 0.2.1 may carry an email address in <code>_by.name</code></strong>,
+and publicly readable ones (posts) are still served with it. The filter
+applies to new writes only. To find what to fix:</p>
+<ul>
+<li><code>scripts/audit-host.js</code> now lists role documents whose <code>name</code> is an email
+or one of their own contacts, and tokens whose <code>principalName</code> is.</li>
+<li>Rename those role documents to the name you want shown.</li>
+<li>Re-save, or scrub <code>_by.name</code> on, public documents written by those
+principals.</li>
+</ul>
+<p><strong>Verified:</strong></p>
+<ul>
+<li><strong>Unit tests:</strong> 775 passing.</li>
+<li><strong>Emulator suites:</strong> 54 pass, including a new step: a contact-matched writer
+on a document listing someone else first is stamped as themselves.</li>
+<li><strong>Live on the sandbox:</strong> a 5-way race on one id gives exactly one <code>200</code>,
+four <code>403</code>s, one <code>_seq</code>, and a changed rewrite gets <code>409</code>. All six ceremonies
+pass (99 checks), plus the signed-in suite (17).</li>
+</ul>
+<h2 id="020--2026-09-26">0.2.0 — 2026-09-26</h2>
+<p>The first stable release since 0.1.0. The npm package is the decision kernel:
+RBAC, the write pipeline, and role resolution. The repository is a host you can
+deploy, claim, install onto and hand to agents. Two production hosts run it:
+tosijs-virta&#39;s, the consumer that broke the betas and got every break fixed, and
+loewald.com. The beta entries below are the detailed history. This entry is
+what changed since <strong>0.1.0</strong>, which is what <code>npm install service-compris</code>
+gave you until now.</p>
+<p><strong>Verified for this release:</strong></p>
+<ul>
+<li><strong>Unit tests:</strong> 750 functions and 799 root, all passing.</li>
+<li><strong>Emulator integration suites:</strong> 53 pass, 0 fail, run against this code with
+the registry switch on, as production runs.</li>
+<li><strong>Live host checks</strong> on the sandbox: the signed-in suite 17/17, and six
+ceremonies with 94 assertions.</li>
+</ul>
+<h3 id="upgrading-the-npm-package-from-010">Upgrading the npm package from 0.1.0</h3>
+<ul>
+<li><strong>Authorization results can change.</strong> <code>getMethodAccess</code> now joins every
+applicable grant as a lattice. In 0.1.0 the last matching role in key order
+won, so whether a principal with two roles got more or less depended on how
+the map was written. Now holding more roles never grants less, and key order
+is irrelevant.</li>
+<li><strong>Token caveats deny.</strong> When <code>userRoles.token</code> is present, a method or
+collection outside its caveats resolves to <code>undefined</code>, the same as no
+access. Sub-collections of an allowed collection are allowed. <code>LIST</code> is its
+own method, distinct from <code>GET</code>. (<code>TokenContext</code> is exported.)</li>
+<li><strong><code>RoleName</code> gains <code>configurator</code>,</strong> the role that installs libraries.</li>
+<li><strong><code>WriteOutcome</code>&#39;s rejection reasons gain <code>unattributed</code> and <code>immutable</code>.</strong>
+This breaks an exhaustive <code>switch</code> over <code>reason</code>.</li>
+<li><strong>Provenance:</strong> <code>data._by</code> is stamped from <code>userRoles</code> (uid, role document,
+name, and the token&#39;s id and label when there is one). It is never taken from
+the body. <code>STAMPED_FIELDS</code> is exported.</li>
+<li><strong>The schema validates content, not stamps.</strong> A closed schema
+(<code>additionalProperties: false</code>) now works; in 0.1.0 it rejected every write.
+<code>isUnchanged</code> ignores <code>_seq</code> and <code>_by</code>.</li>
+<li><strong><code>unique</code> may list several fields, each unique on its own.</strong> A missing or
+non-scalar value in a unique field is refused as <code>unique</code>.</li>
+<li><strong>What the kernel enforces, and what only a host does.</strong><ul>
+<li>Kernel: <code>requireAttribution</code>, and <code>immutable</code> for rewrites. This needs a
+correct <code>exists</code> from the caller.</li>
+<li>Host: <code>seq</code>, <code>afterWrite</code>, and refusing deletes of an immutable document.</li>
+</ul>
+</li>
+<li><strong>0.1.0 could not be imported under Node ESM</strong> (extensionless specifiers).
+0.2.0 can, and the publish workflow smoke-tests the packed tarball and the
+registry&#39;s copy.</li>
+<li><strong>Packaging:</strong> the package has no runtime dependencies besides its
+<code>tosijs-schema</code> peer. It used to pull the Firebase SDK for nothing.</li>
+</ul>
+<h3 id="upgrading-a-host-from-010-or-020-beta1beta2">Upgrading a host (from 0.1.0 or 0.2.0-beta.1/beta.2)</h3>
+<ul>
+<li><strong>Errors have one shape</strong>, <code>{error: &lt;code&gt;, message, details?}</code>, and the
+codes are a contract: see BETA.md, &quot;Errors&quot;. New since the betas:<ul>
+<li><code>immutable</code> (409);</li>
+<li><code>rate-limited</code> (429), in that shape (it used to be plain text);</li>
+<li>a <code>/docs</code> batch now uses the same statuses as <code>/doc</code>, so its <code>validate</code> and
+<code>unique</code> refusals are 400, not 403.</li>
+</ul>
+</li>
+<li><strong>A <code>/docs</code> batch checks uniqueness within itself too:</strong> two writes in one
+commit claiming the same <code>unique</code> value are refused (<code>400 unique</code>), and
+nothing is written. Before, both committed.</li>
+<li><strong><code>immutable: true</code></strong> makes a collection a log: an identical rewrite is a
+no-op; a different rewrite, or a delete, is refused (409). An upgrade may add
+it but never drop it.</li>
+<li><strong>An upgrade may not switch <code>envelope.seq</code> on or off</strong> for an existing
+collection.</li>
+<li><strong>A contact-email grant resolves only for a VERIFIED email.</strong> A user who held
+a role only through a contact and signs in with a password loses it. Bind them
+by uid, or have them use Google.</li>
+<li><strong><code>system</code> is a reserved namespace.</strong></li>
+<li><strong><code>derive: slug, when: &#39;absent&#39;</code></strong> leaves a supplied value exactly as written.
+It used to re-slugify it on every write.</li>
+<li><strong>API responses are <code>Cache-Control: no-store</code>.</strong> Behind Firebase Hosting, error
+responses used to be CDN-cached across credentials.</li>
+<li><strong>The platform&#39;s own rules can be served as data</strong>
+(<code>PLATFORM_CONFIGS_FROM_REGISTRY</code>, off by default). Seed with
+<code>scripts/seed-registry.js</code>, and run <code>--check</code> before turning it on.</li>
+<li><strong>Audit an existing host with <code>scripts/audit-host.js</code>.</strong> See the beta.3
+&quot;Action required&quot; section: older seeds granted <code>owner</code> to a claimable address.</li>
+</ul>
+<h3 id="security-what-was-affected">Security: what was affected</h3>
+<p>Each of these was a HOST issue. The npm kernel was not affected by any of them.</p>
+<table>
+<thead>
+<tr>
+<th>Issue</th>
+<th>Affected</th>
+<th>Fixed</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Seeded role documents granted <code>owner</code> to claimable real addresses</td>
+<td>hosts seeded from 0.1.0 – beta.2 (remediate with <code>audit-host.js</code>)</td>
+<td>beta.3</td>
+</tr>
+<tr>
+<td>A contact-email grant resolved for an UNVERIFIED email</td>
+<td>hosts with password sign-in, 0.1.0 – beta.2</td>
+<td>beta.3</td>
+</tr>
+<tr>
+<td>A library named <code>system</code> could declare the platform&#39;s <code>system:*</code> collections</td>
+<td>beta.1 – beta.2</td>
+<td>beta.3</td>
+</tr>
+<tr>
+<td>Error responses cached by the Hosting CDN across credentials</td>
+<td>hosts behind Hosting rewrites, ≤ beta.3</td>
+<td>beta.4</td>
+</tr>
+</tbody></table>
+<h3 id="repository">Repository</h3>
+<ul>
+<li><strong>Published through GitHub OIDC with npm staged publishing.</strong> No token
+exists; a maintainer&#39;s 2FA approval publishes. The workflow is the shared
+template (<code>.github/workflows/publish.yml</code>). It builds the package with
+<code>build:lib</code>, and a declared extra install runs after the tarball is packed.</li>
+<li><strong>Tasks moved to the virta board</strong> (project <code>tosijs-platform</code>). <code>TODO.md</code> is a
+pointer, and the old contents are in <code>docs/archive/</code>.</li>
+<li><strong>loewald.com serves its own rules from the registry.</strong></li>
+<li><strong><code>bun seed</code> seeds the emulator&#39;s registry too,</strong> so the emulator matches
+production.</li>
+</ul>
+<h2 id="020-beta5--2026-09-26">0.2.0-beta.5 — 2026-09-26</h2>
+<p>The platform&#39;s own collections can run on the same rules engine as everyone
+else&#39;s (D19, step 2), behind a switch that is <strong>off by default</strong>. With
+<code>PLATFORM_CONFIGS_FROM_REGISTRY=true</code>, <code>post</code>, <code>page</code>, <code>role</code>, <code>config</code>,
+<code>module</code> and the install records are served from stored configs in
+<code>system:registry</code> instead of compiled TypeScript. It is rehearsed on a
+production clone and not yet enabled in production.</p>
+<h3 id="added-3">Added</h3>
+<ul>
+<li><strong>Platform configs as data.</strong> <code>scripts/seed-registry.js</code> writes them (dry
+run by default; <code>--apply</code> is one atomic commit of every changed config plus
+an epoch bump; it never deletes; production needs <code>--production</code>).
+<code>--check</code> exits non-zero unless the stored registry matches the code. Run
+it before enabling the switch anywhere. <code>system</code> is reserved, so only
+datastore access can change or fix these rules.</li>
+<li><strong>Failure is per collection.</strong> A config that is missing or fails to compile
+makes that collection inaccessible; there is no compiled fallback. Missing
+and unknown configs are logged. Role <em>resolution</em> does not go through the
+registry, so a broken <code>role</code> config never touches anyone&#39;s authority.</li>
+<li><strong>Side-effect hooks by name.</strong> <code>post</code>&#39;s cache clear stays in code
+(<code>collections/hooks.ts</code>), attached to the loaded config; it is not authority.</li>
+<li><code>scripts/bench-registry.js</code>: interleaved latency, bare-name vs installed.</li>
+</ul>
+<h3 id="changed-3">Changed</h3>
+<ul>
+<li><strong>The registry refreshes in the background.</strong> Past its 60 s TTL, when the
+epoch confirms nothing changed, it serves the cached rules and reloads
+behind the request. The inline reload was a ~950 ms p99 on a production
+clone. A real change still reloads inline, and concurrent requests share one
+load. A failed background reload keeps the confirmed rules; a failed first
+load still denies everything.</li>
+<li><strong><code>unique</code> may list several fields, each unique on its own.</strong> This was
+refused as a &quot;composite constraint needing an index&quot;, which misread it.</li>
+<li><strong>Behaviour change for installed manifests: <code>derive: slug, when: &#39;absent&#39;</code>
+now leaves a supplied value exactly as written.</strong> It used to re-slugify it
+on every write. No known consumer relies on the old behaviour.</li>
+</ul>
+<h3 id="fixed-4">Fixed</h3>
+<ul>
+<li><strong>The blog editor moved existing post URLs on save.</strong> It re-slugified every
+path, including an unchanged stored one. A URL-safe path is now kept
+exactly. All 851 production paths are URL-safe, so none moves. This was live
+in production regardless of the switch.</li>
+<li><code>getRef</code>/<code>getRecords</code> no longer default to the compiled configs; the map is
+required, so a forgotten call site fails to compile.</li>
+</ul>
+<h3 id="found-by-the-review-before-production">Found by the review before production</h3>
+<p>The pre-release review (<code>reviews/0.2.0-beta.5-registry-swap.md</code>) blocked
+this twice, correctly. The stored configs did not match the shipped code in
+five ways, any of which the swap would have put live:</p>
+<ul>
+<li>existing post paths rewritten on edit (96 of 791);</li>
+<li><code>post/comment</code> opened, although the code never registers it;</li>
+<li>unlisted pages listed publicly;</li>
+<li>page-path and post-title uniqueness lost;</li>
+<li>looser <code>module</code> and <code>role</code> schemas. Role contacts are authority.</li>
+</ul>
+<p>A behavioural parity test (<code>seed-parity.isolated.ts</code>) now runs the real
+compiled rules and the stored ones over fixtures for every role and method,
+and over schemas. The seeded and compiled collection names are pinned equal.</p>
+<h2 id="020-beta4--2026-09-25">0.2.0-beta.4 — 2026-09-25</h2>
+<p>One fix, found by the first consumer the day they put the API behind their own
+domain.</p>
+<h3 id="fixed-5">Fixed</h3>
+<ul>
+<li><strong>Error responses were CDN-cached across credentials behind Firebase
+Hosting</strong> (#27). A function response with no <code>Cache-Control</code> gets
+<code>max-age=600</code> from Hosting, and its CDN keys on the URL alone — not on
+<code>Authorization</code> — so one caller&#39;s <code>401</code>/<code>403</code>/<code>404</code> was served to every
+caller of that URL for ten minutes, and no request header could opt out.
+The worst case is a cached <code>401</code> making a client drop a <em>valid</em> token.
+The platform API endpoints (<code>doc</code>, <code>docs</code>, <code>user</code>, <code>hello</code>, <code>claim</code>,
+<code>install</code>, <code>token</code>, <code>authorize</code>) now send <code>Cache-Control: no-store</code> on
+<strong>every</strong> response, success included, set before anything else runs. On
+every endpoint, errors sent through the shared writers (<code>fail()</code>,
+<code>notFound()</code>) and <code>optionsResponse</code>&#39;s own 429/403 are <code>no-store</code> too. The
+site&#39;s SSR endpoints (<code>prefetch</code>, <code>esm</code>, <code>sitemap</code>, <code>stored</code>,
+<code>cachedQuery</code>) keep CDN caching for their successes. Some of their error
+paths still bypass the shared writers; that is tracked in TODO.md, and none
+of them is part of the platform profile a consumer host deploys.</li>
+</ul>
+<h2 id="020-beta3--2026-09-24">0.2.0-beta.3 — 2026-09-24</h2>
+<p>A log you can trust. The first consumer (tosijs-virta) found that a sequenced
+collection could be silently re-sequenced by an upsert, and silently
+truncated by an upgrade. Both are now refused rather than applied. The
+pre-release review (<code>reviews/0.2.0-beta.3-log-integrity.md</code>) then found three
+security holes and a broken verify script, all fixed here.</p>
+<h3 id="️-action-required-on-existing-hosts-1">⚠️ Action required on existing hosts</h3>
+<p>The seed fix below protects hosts seeded <strong>from now on</strong>. A host seeded from an
+earlier version, or one the verify scripts have run against, may still carry
+grants that anyone can claim — and nothing removes them.</p>
+<ol>
+<li><p><strong>Audit</strong> (read-only; needs this repo and <code>gcloud</code> user credentials):</p>
+<pre><code class="language-bash" data-highlighted>bun scripts/audit-host.js <span class="token parameter variable">--alias</span> <span class="token operator">&lt;</span>alias<span class="token operator">></span>
+</code></pre>
+<p>It reports <strong>claimable</strong> grants — role documents keyed on the old seed
+addresses (role-named Gmail addresses: <code>owner@</code>, <code>admin@</code>, <code>writer@</code>,
+<code>rando@</code>), and FIXED sandbox identities (<code>sandbox-&lt;role&gt;</code>, <code>-pin</code>)
+whose password was once public — and separately, per-run verify leftovers,
+which are not claimable (random passwords) but worth deleting. Exit 1 means
+claimable grants; 3 means the Auth half could not be listed. Without the
+repo, check <code>role</code> documents and Auth users in the Firebase console for the
+same addresses.</p>
+</li>
+<li><p><strong>Replace before you delete.</strong> If a claimable grant holds <code>owner</code> or
+<code>configurator</code>, it may be your only path in. Grant that authority to a
+verified identity of yours first and confirm it with <code>GET /hello</code>. (The
+audit says when this applies. Deleting first is recoverable — re-run the
+claim ceremony — but needlessly.)</p>
+</li>
+<li><p><strong>Delete</strong> the claimable entries, then re-run the audit until it is clean.</p>
+</li>
+<li><p><strong>Check contact-email grants for lock-out.</strong> A role that reaches its holder
+<em>only</em> through a contact email now needs a <strong>verified</strong> email (see
+Security). A user who signs in with a password — which never verifies,
+because nothing here sends a verification email — loses it silently. Bind
+such users by uid (<code>userIds</code>), or have them sign in with Google.</p>
+</li>
+</ol>
+<h3 id="added-4">Added</h3>
+<ul>
+<li><strong><code>immutable: true</code></strong> (#25). An identical re-write is a no-op; a different
+one is refused with the new stable code <strong><code>immutable</code></strong> (<code>409</code>), and in a
+<code>POST /docs</code> batch the whole commit is refused with it. Creates are
+unaffected; deletes are refused (see Security), and once declared an upgrade
+may not drop it. The field was already in the manifest type and accepted by
+the validator — and compiled to nothing, so a consumer could declare its log
+immutable and every writer could still rewrite it. Without it, an upsert over
+an existing id replaces the document <em>and assigns a new <code>_seq</code></em>, moving
+history. Opt-in, like <code>seq</code>; a non-boolean value is now refused.</li>
+</ul>
+<h3 id="security-2">Security</h3>
+<ul>
+<li><strong>A contact-email role resolved for an UNVERIFIED email</strong> (review M1). Role
+lookup falls back to matching <code>contacts</code> by the token&#39;s email, and never
+checked <code>email_verified</code>. With password sign-in enabled on every provisioned
+host (#17) and a public API key, anyone could create an account under an
+address a role was waiting for — a pre-assigned grant, a clone&#39;s owner
+document, or the old seed — and hold those roles. Now the email path is
+taken only when <code>email_verified === true</code>.</li>
+<li><strong>The <code>system</code> namespace was not reserved</strong> (review M2). A manifest named
+<code>system</code> could declare <code>system:claim</code>, <code>system:host</code> or <code>system:seq</code>, which
+are safe only because nothing registers them — one configurator approval
+from reopening the claim ceremony, marking a consumer&#39;s host a sandbox, or
+rewinding a sequence. Refused at install, dropped at registry load, and
+unreachable at lookup.</li>
+<li><strong>An immutable document could be deleted and re-created</strong> at a fresh <code>_seq</code>
+(review M3), which is the rewrite <code>immutable</code> exists to prevent. DELETE on an
+immutable collection is now refused with <code>409 immutable</code>.</li>
+</ul>
+<h3 id="fixed-6">Fixed</h3>
+<ul>
+<li><strong>An upgrade could switch <code>envelope.seq</code> on under stored documents</strong> (#22),
+leaving them with no <code>_seq</code> — <code>since=0</code> answered &quot;nothing&quot; and a replica
+started from a silently truncated log. An upgrade now refuses turning <code>seq</code>
+on <em>or off</em> for an existing collection (off silently stops replicas
+receiving). Backfilling in <code>_created</code> order was declined: it reintroduces
+the clock ordering <code>seq</code> exists to replace.</li>
+<li><strong>The seed granted <code>owner</code> to a real, claimable address</strong> (#23 audit).
+<code>initial_state</code> role documents keyed on role-named Gmail addresses (<code>owner@</code> et al.) meant anyone
+controlling that address could sign in to any host seeded from this repo as
+owner. Seeded roles now grant nothing and use RFC 2606 <code>.invalid</code>;
+<code>seed-safety.test.ts</code> asserts both.</li>
+<li><strong>Platform verification could run against a consumer&#39;s host</strong> (#23). Hosts
+now record whose they are (<code>system:host/identity</code>); every <code>verify-*.js</code>
+refuses anything but a marked sandbox and fails closed on an unmarked host.
+Per-run identities, random passwords by default, cleanup keyed on the run.</li>
+<li><code>prepublishOnly</code> printed a wall of expected red on a successful publish; the
+gate is now readable, and the dead shadow-mode scaffolding is deleted.</li>
+<li><strong><code>verify-token.js</code> revoked a role document that no longer existed</strong> (review
+M4). The grant moved to a per-run id with #23; the script still PATCHed the
+old fixed id, which the REST API silently <em>creates</em> — a false red, and a
+stray author+admin grant left behind. It now reads the id from the minter,
+refuses to create on revoke, and deletes the per-run grant when it is done.</li>
+<li><strong>The emulator integration suites depended on the seeded <code>owner@</code> Gmail address</strong>
+and had been passing only because they skip without emulators. They now mint
+their own owner; 53 pass against emulators.</li>
+</ul>
+<h3 id="contract-changes">Contract changes</h3>
+<ul>
+<li>New error code <code>immutable</code> (<code>409</code>), on rewrite and on delete.</li>
+<li>Upgrades that change <code>envelope.seq</code> on an existing collection are refused.</li>
+<li>Contact-email role resolution requires a verified email.</li>
+<li>An upgrade may not drop <code>immutable</code> from a collection that declared it.</li>
+<li><code>system</code> is a reserved namespace.</li>
+</ul>
+<h3 id="still-open">Still open</h3>
+<ul>
+<li><strong>#24</strong> — a hand-written role document without <code>_created</code> is invisible to
+role resolution. Write <code>_created</code> on any role document you create by hand.</li>
+</ul>
+<h2 id="020-beta2--2026-09-21">0.2.0-beta.2 — 2026-09-21</h2>
+<p>Everything the first consumer found. Eight issues, all filed within a day of
+picking up beta.1, all closed. See <a href="CHANGELOG/BETA.md">BETA.md</a> for the current guide.</p>
+<p>Verified end to end on the consumer&#39;s own host, not only in tests: <strong>94 live
+assertions across six ceremonies</strong> (<code>scripts/verify-*.js</code>), re-run after every
+change. 663 functions + 655 root unit tests.</p>
+<h3 id="fixed-7">Fixed</h3>
+<ul>
+<li><strong>A closed schema rejected every write</strong> (#16 — the blocker). The pipeline
+stamped <code>_created</code>/<code>_modified</code> and then validated the <em>stamped</em> document
+against the caller&#39;s schema, so <code>additionalProperties: false</code> failed with
+&quot;Unexpected _created&quot; — which is the schema an append-only log wants. Worse
+than the missing feature: the same JSON Schema validated locally accepted a
+document the host refused, so a consumer could not pre-check their own
+writes. The comment above the bug claimed the strip already covered it.</li>
+<li><strong><code>derive: { op: &#39;principal&#39; }</code> was compiled with <code>principal: {}</code>
+hardcoded</strong>, so it produced <code>&#39;&#39;</code> for every caller — a declared feature
+wired to nothing. Found while fixing #18, which was the same shape of
+defect.</li>
+<li><strong><code>_by</code> was promised and never stamped</strong> (#18). BETA.md said &quot;the token is
+the provenance&quot;; nothing was written, so provenance lived only in a field
+the writer chose to populate.</li>
+</ul>
+<h3 id="added-5">Added</h3>
+<ul>
+<li><strong><code>_seq</code> and a delta cursor</strong> (#14): <code>GET /docs?p=…&amp;since=&lt;seq&gt;&amp;c=&lt;n&gt;</code> →
+<code>{rows, cursor, more}</code>. Opt in with <code>envelope: { seq: true }</code>. Timestamps
+cannot order a resume — two writes in a millisecond are indistinguishable,
+and the stamps come from the function instance&#39;s clock, which drifts — so
+a counter, read and written in the same transaction as the document. A
+total order serialises writes to the collection at roughly one per second;
+that is what a total order <em>is</em>, hence opt-in.</li>
+<li><strong>Atomic multi-document commit</strong> (#15): <code>POST /docs {writes:[…]}</code>,
+all-or-nothing, one transaction. An unnamed <code>method</code> means upsert. A
+sequenced commit takes a contiguous range, so a replica never sees half of
+one.</li>
+<li><strong><code>_by</code> provenance on every write</strong>: <code>{uid, role, name, token?, label?}</code>,
+unforgeable, hidden from the caller&#39;s schema. Every token a person mints
+shares their uid, so the label is what distinguishes one agent from
+another — and from its human.</li>
+<li><strong><code>envelope: { requireAttribution: true }</code></strong> refuses a write the endpoint
+cannot attribute.</li>
+<li><strong>One error shape</strong> (#20): <code>{error: &quot;&lt;stable code&gt;&quot;, message, details?}</code>
+across the platform routes. Clients switch on the code; the prose is free
+to change. Opaque 404s stay opaque.</li>
+<li><strong><code>GET /install?name=&lt;ns&gt;</code></strong> (#19), answerable by any authenticated
+principal including a token — an agent could not previously ask whether its
+own library was installed.</li>
+<li><strong><code>provision-sandbox.js --profile platform</code></strong> (#21): a consumer host gets
+the platform routes only — no site functions, no LLM secrets, no blog seed.</li>
+<li>The provisioner enables email/password sign-in, and reports a gcloud
+failure before printing anything, naming <code>CLOUDSDK_PYTHON</code> (#17).</li>
+</ul>
+<h2 id="020-beta1--2026-09-20">0.2.0-beta.1 — 2026-09-20</h2>
+<p>The first release a third party can install onto. See <a href="CHANGELOG/BETA.md">BETA.md</a> for the
+walkthrough and, more usefully, for what is <em>not</em> ready.</p>
+<p>Verified end to end against a real deployed host: 64 assertions across three
+ceremonies (<code>scripts/verify-install.js</code> 27, <code>verify-token.js</code> 17,
+<code>verify-authorize.js</code> 20). 617 functions + 655 root unit tests.</p>
+<h3 id="added-6">Added</h3>
+<ul>
+<li><strong><code>/install</code></strong> — a manifest becomes collection config, schemas and access
+rules. Requires <code>configurator</code>, and specifically <strong>not</strong> <code>owner</code>: owner&#39;s
+power is the datastore (D3), not an in-system bypass. Upgrades are
+additive-only; a published version&#39;s content is immutable; revoking
+tombstones the grant and never drops rows.</li>
+<li><strong><code>/claim</code></strong> — a fresh host mints its first <code>configurator</code> by proving
+datastore write access, with no first-run secret to leak. Rotates on success,
+so it is not replayable and doubles as break-glass recovery.</li>
+<li><strong>Installed collections reach <code>/doc</code> and <code>/docs</code>.</strong> Bare names still resolve
+from compiled TypeScript with no extra read, so a live blog&#39;s request path is
+unchanged (D18).</li>
+<li><strong><code>/token</code></strong> — scoped capability tokens. They attenuate and never grant:
+authority is recomputed live per request, so revoking a human revokes every
+agent they authorised. <code>owner</code>/<code>configurator</code>/<code>developer</code> can never be
+carried; a token cannot mint a token; the secret is never stored.</li>
+<li><strong><code>/authorize</code></strong> — a browser loop giving a CLI its first token without anyone
+pasting a secret. PKCE&#39;s shape, not OAuth. The browser never receives a
+token; minting happens at the exchange from live roles. Consent page served
+by the function so it cannot desync from the code that processes it.</li>
+<li><code>scripts/cli-login.js</code>, a readable reference client for the above.</li>
+<li><code>llms.txt</code> and <code>CHANGELOG.md</code> (#1), and a consumer walkthrough in <code>BETA.md</code>.</li>
+<li>Composite indexes for <code>role.contacts</code> and <code>token.hash</code>.</li>
+<li><code>provision-sandbox.js</code> grants <code>allUsers</code> the <code>run.invoker</code> role on the public
+endpoints (step 5b), so a freshly provisioned host is reachable without four
+manual <code>gcloud</code> calls. Idempotent, grant-only, and it reads even on a dry run
+so the dry run reports what would actually change.</li>
+</ul>
+<h3 id="fixed-8">Fixed</h3>
+<ul>
+<li><p><strong>The published package could not be imported at all.</strong> <code>service-compris@0.1.0</code>
+is <code>&quot;type&quot;: &quot;module&quot;</code>, and TypeScript under <code>moduleResolution: &quot;bundler&quot;</code>
+emitted relative specifiers with no <code>.js</code> extension — which Node&#39;s ESM loader
+refuses. Installing 0.1.0 and importing it by name fails with
+<code>ERR_MODULE_NOT_FOUND</code>. It type-checked, built, tested green, and <code>npm pack</code>
+listed every file; nothing exercised the artifact the way a consumer would.
+Fixed by writing <code>.js</code> in the source specifiers, and guarded by
+<code>scripts/verify-package.js</code>, which packs the tarball, installs it into a
+scratch project, imports it <strong>by package name</strong>, and calls something —
+now part of <code>prepublishOnly</code>.</p>
+</li>
+<li><p><strong><code>getUserRoles</code> scanned only the 100 newest role documents</strong> for its email
+fallback, matching client-side. On a host with more roles, a principal whose
+grant fell outside that window silently resolved to anonymous —
+indistinguishable from having no access. Now an indexed query.</p>
+</li>
+<li><p><strong>Revocation by uid was undone by the read path.</strong> The email fallback wrote
+the uid back into <code>userIds</code> &quot;for future fast lookups&quot;, making it a cache
+wearing a grant&#39;s costume: removing a uid was re-granted on the next request,
+by a write that happened during a <em>read</em> and so appeared in no audit of
+writes.</p>
+</li>
+<li><p><strong>ID tokens were not checked for revocation.</strong> A revoked or disabled session
+kept full access for up to an hour.</p>
+</li>
+<li><p><strong><code>roles[0]</code> of a two-document query.</strong> A principal granted <code>author</code> in one
+role document and <code>admin</code> in another got whichever <code>_created desc</code> ordered
+first — a nondeterministic answer to &quot;who is this&quot;. Roles are now unioned.</p>
+</li>
+<li><p>A parked upgrade took the library <strong>offline</strong>: the registry loaded only
+<code>active</code> grants, and parking sets <code>pending</code>. A safety prompt that causes an
+outage teaches operators to approve without reading.</p>
+</li>
+<li><p>Approving a parked upgrade <code>500</code>d — approval re-POSTs the same version, and
+<code>batch.create</code> rejects an existing document.</p>
+</li>
+<li><p><code>/install</code> attributed installs to <code>userRoles.userIds[0]</code>, which is a union
+across role documents and could name the wrong person in the ledger.</p>
+</li>
+</ul>
+<h3 id="changed-4">Changed</h3>
+<ul>
+<li><strong>Capability manifest shape settled</strong> (#11): a map keyed by namespaced name,
+with <code>access</code> rules <strong>inside</strong> each declaration so the existing diff catches a
+widening from <code>admin</code> to <code>public</code> the same way it catches <code>maxBytes</code>
+growing. Unrecognised kinds are refused rather than granted; enforcement is
+not built, and the install response reports <code>unenforced: [...]</code> rather than
+implying a live power.</li>
+<li><code>lte</code>/<code>gte</code> added to the visibility vocabulary — without them it could not
+express a ceiling, which is the most common capability constraint. They deny
+on type mismatch rather than coercing.</li>
+</ul>
+<h2 id="010--2026-09-17">0.1.0 — 2026-09-17</h2>
+<p>Initial publish of the decision kernel, to claim the name.</p>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="./">service-compris</a></li>
+    <li><a class="doc-link" href="BETA/">Getting started</a></li>
+    <li><a class="doc-link" href="BLOG_COMPONENT/">Blog Component</a></li>
+    <li><a class="doc-link" href="CLOUD_FUNCTIONS/">Cloud Functions</a></li>
+    <li><a class="doc-link" href="ESM_MODULES/">ES Modules Endpoint</a></li>
+    <li><a class="doc-link" href="FIRESTORE_API/">Firestore REST API &amp; Security</a></li>
+    <li><a class="doc-link" href="GEN_ENDPOINT/">LLM Generation Endpoint</a></li>
+    <li><a class="doc-link" href="PAGE_COMPONENT/">Page Component</a></li>
+    <li><a class="doc-link" href="PREFETCH/">Prefetch &amp; SEO</a></li>
+    <li><a class="doc-link" href="SCHEMA_VALIDATION/">Schema Validation</a></li>
+    <li><a class="doc-link" href="STORED_ENDPOINT/">Storage File Endpoint</a></li>
+    <li><a class="doc-link current" href="CHANGELOG/" aria-current="page">Changelog</a></li>
+    <li><a class="doc-link" href="DECISIONS/">Decisions</a></li>
+  </ul>
+  </nav>
+  <ul class="doc-navbar">
+    <li><a href="https://tosijs.net" data-icon="tosi">tosijs</a></li>
+    <li><a href="https://ui.tosijs.net" data-icon="tosi">tosijs-ui</a></li>
+    <li><a href="https://github.com/tonioloewald/tosijs-platform" data-icon="github">github</a></li>
+    <li><a href="https://www.npmjs.com/package/service-compris" data-icon="npm">npmjs</a></li>
+  </ul>
+  </tosi-doc-system>
+  <script src="iife.js?v=29ff81f2af7a"></script>
+</body>
+</html>

@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="doc-system.css?v=29ff81f2af7a" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>LLM Generation Endpoint — service-compris</title>
+  <meta name="description" content="The /gen endpoint provides a simple interface for LLM text generation using Gemini or ChatGPT models." />
+  <link rel="canonical" href="https://service-compris.tosijs.net/GEN_ENDPOINT/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="LLM Generation Endpoint — service-compris (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="service-compris" />
+  <meta property="og:title" content="LLM Generation Endpoint — service-compris" />
+  <meta property="og:description" content="The /gen endpoint provides a simple interface for LLM text generation using Gemini or ChatGPT models." />
+  <meta property="og:url" content="https://service-compris.tosijs.net/GEN_ENDPOINT/" />
+  <meta name="twitter:card" content="summary" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"LLM Generation Endpoint","description":"The /gen endpoint provides a simple interface for LLM text generation using Gemini or ChatGPT models.","url":"https://service-compris.tosijs.net/GEN_ENDPOINT/","inLanguage":"en","dateModified":"2026-12-04T22:15:16.641Z","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
+  <link rel="icon" href="service-compris.png" />
+<script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="no-code"</script>
+</head>
+<body>
+  <tosi-doc-system docs="docs.json?v=572709edc41c" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
+  <article class="doc-content" data-doc="GEN_ENDPOINT.md">
+<h1 id="llm-generation-endpoint">LLM Generation Endpoint</h1>
+<p>The <code>/gen</code> endpoint provides a simple interface for LLM text generation using Gemini or ChatGPT models.</p>
+<blockquote>
+<p><strong>Note</strong>: This endpoint will be superseded by the <code>tosijs-agent</code> library which provides a more comprehensive agent-based approach.</p>
+</blockquote>
+<blockquote>
+<p><strong>Developer Note</strong>: This function serves as the reference example for using Secret Manager with v2 Cloud Functions. See <a href="GEN_ENDPOINT/CLOUD_FUNCTIONS.md">CLOUD_FUNCTIONS.md</a> for details on implementing functions with secrets.</p>
+</blockquote>
+<h2 id="overview">Overview</h2>
+<p>The <code>/gen</code> endpoint accepts a prompt and returns generated text. It supports both Google&#39;s Gemini models and OpenAI&#39;s GPT models.</p>
+<h2 id="authentication">Authentication</h2>
+<p>Requires any authenticated user (any role except <code>public</code>).</p>
+<h2 id="usage">Usage</h2>
+<h3 id="get-request">GET Request</h3>
+<pre><code>GET /gen?prompt=Your+prompt+here&amp;modelId=gemini-2.5-flash-lite
+</code></pre>
+<h3 id="post-request">POST Request</h3>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">const</span> response <span class="token operator">=</span> <span class="token keyword">await</span> <span class="token function">fetch</span><span class="token punctuation">(</span><span class="token string">'/gen'</span><span class="token punctuation">,</span> <span class="token punctuation">{</span>
+  method<span class="token operator">:</span> <span class="token string">'POST'</span><span class="token punctuation">,</span>
+  headers<span class="token operator">:</span> <span class="token punctuation">{</span>
+    <span class="token string-property property">'Content-Type'</span><span class="token operator">:</span> <span class="token string">'application/json'</span><span class="token punctuation">,</span>
+    <span class="token string-property property">'Authorization'</span><span class="token operator">:</span> <span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">Bearer </span><span class="token interpolation"><span class="token interpolation-punctuation punctuation">${</span>idToken<span class="token interpolation-punctuation punctuation">}</span></span><span class="token template-punctuation string">`</span></span>
+  <span class="token punctuation">}</span><span class="token punctuation">,</span>
+  body<span class="token operator">:</span> <span class="token constant">JSON</span><span class="token punctuation">.</span><span class="token function">stringify</span><span class="token punctuation">(</span><span class="token punctuation">{</span>
+    prompt<span class="token operator">:</span> <span class="token string">'Write a haiku about coding'</span><span class="token punctuation">,</span>
+    modelId<span class="token operator">:</span> <span class="token string">'gemini-2.5-flash-lite'</span>
+  <span class="token punctuation">}</span><span class="token punctuation">)</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span>
+
+<span class="token keyword">const</span> result <span class="token operator">=</span> <span class="token keyword">await</span> response<span class="token punctuation">.</span><span class="token function">json</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token comment">// { modelId: 'gemini-2.5-flash-lite', prompt: '...', text: '...' }</span>
+</code></pre>
+<h2 id="parameters">Parameters</h2>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>prompt</code></td>
+<td>string</td>
+<td>required</td>
+<td>The prompt to send to the model</td>
+</tr>
+<tr>
+<td><code>modelId</code></td>
+<td>string</td>
+<td><code>&#39;gemini-2.5-flash-lite&#39;</code></td>
+<td>The model to use</td>
+</tr>
+</tbody></table>
+<h2 id="supported-models">Supported Models</h2>
+<h3 id="gemini-models-prefix-gemini-">Gemini Models (prefix: <code>gemini-</code>)</h3>
+<ul>
+<li><code>gemini-2.5-flash-lite</code> (default)</li>
+<li><code>gemini-2.0-flash</code></li>
+<li>Other Gemini models as available</li>
+</ul>
+<h3 id="openai-models-prefix-gpt-">OpenAI Models (prefix: <code>gpt-</code>)</h3>
+<ul>
+<li><code>gpt-4</code></li>
+<li><code>gpt-4-turbo</code></li>
+<li><code>gpt-3.5-turbo</code></li>
+<li>Other GPT models as available</li>
+</ul>
+<h2 id="response">Response</h2>
+<pre><code class="language-json" data-highlighted><span class="token punctuation">{</span>
+  <span class="token property">"modelId"</span><span class="token operator">:</span> <span class="token string">"gemini-2.5-flash-lite"</span><span class="token punctuation">,</span>
+  <span class="token property">"prompt"</span><span class="token operator">:</span> <span class="token string">"Write a haiku about coding"</span><span class="token punctuation">,</span>
+  <span class="token property">"text"</span><span class="token operator">:</span> <span class="token string">"Lines of code unfold\nBugs hide in the syntax deep\nDebug, compile, run"</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<h2 id="configuration">Configuration</h2>
+<h3 id="setting-up-api-keys">Setting Up API Keys</h3>
+<p>The endpoint requires Firebase secrets for API keys:</p>
+<pre><code class="language-bash" data-highlighted><span class="token comment"># For Gemini</span>
+firebase functions:secrets:set gemini-api-key
+
+<span class="token comment"># For ChatGPT</span>
+firebase functions:secrets:set chatgpt-api-key
+</code></pre>
+<h3 id="getting-api-keys">Getting API Keys</h3>
+<ul>
+<li><strong>Gemini</strong>: <a href="https://makersuite.google.com/app/apikey">Google AI Studio</a></li>
+<li><strong>OpenAI</strong>: <a href="https://platform.openai.com/api-keys">OpenAI Platform</a></li>
+</ul>
+<h2 id="error-handling">Error Handling</h2>
+<table>
+<thead>
+<tr>
+<th>Status</th>
+<th>Reason</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>400</td>
+<td>Missing prompt or unrecognized model ID</td>
+</tr>
+<tr>
+<td>403</td>
+<td>User not authenticated or only has public role</td>
+</tr>
+<tr>
+<td>500</td>
+<td>Model API error</td>
+</tr>
+<tr>
+<td>503</td>
+<td>API key not configured (see setup instructions above)</td>
+</tr>
+</tbody></table>
+<blockquote>
+<p><strong>Note</strong>: If you haven&#39;t configured the API secrets, the endpoint will return a 503 error with instructions on how to set up the required API key.</p>
+</blockquote>
+<h2 id="example-client-integration">Example: Client Integration</h2>
+<pre><code class="language-typescript" data-highlighted><span class="token comment">// In your client code</span>
+<span class="token keyword">async</span> <span class="token keyword">function</span> <span class="token function">generate</span><span class="token punctuation">(</span>prompt<span class="token operator">:</span> <span class="token builtin">string</span><span class="token punctuation">,</span> modelId<span class="token operator">?</span><span class="token operator">:</span> <span class="token builtin">string</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+  <span class="token keyword">const</span> token <span class="token operator">=</span> <span class="token keyword">await</span> fb<span class="token punctuation">.</span><span class="token function">getIdToken</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+  
+  <span class="token keyword">const</span> response <span class="token operator">=</span> <span class="token keyword">await</span> <span class="token function">fetch</span><span class="token punctuation">(</span><span class="token string">'/gen'</span><span class="token punctuation">,</span> <span class="token punctuation">{</span>
+    method<span class="token operator">:</span> <span class="token string">'POST'</span><span class="token punctuation">,</span>
+    headers<span class="token operator">:</span> <span class="token punctuation">{</span>
+      <span class="token string-property property">'Content-Type'</span><span class="token operator">:</span> <span class="token string">'application/json'</span><span class="token punctuation">,</span>
+      <span class="token string-property property">'Authorization'</span><span class="token operator">:</span> <span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">Bearer </span><span class="token interpolation"><span class="token interpolation-punctuation punctuation">${</span>token<span class="token interpolation-punctuation punctuation">}</span></span><span class="token template-punctuation string">`</span></span>
+    <span class="token punctuation">}</span><span class="token punctuation">,</span>
+    body<span class="token operator">:</span> <span class="token constant">JSON</span><span class="token punctuation">.</span><span class="token function">stringify</span><span class="token punctuation">(</span><span class="token punctuation">{</span> prompt<span class="token punctuation">,</span> modelId <span class="token punctuation">}</span><span class="token punctuation">)</span>
+  <span class="token punctuation">}</span><span class="token punctuation">)</span>
+  
+  <span class="token keyword">if</span> <span class="token punctuation">(</span><span class="token operator">!</span>response<span class="token punctuation">.</span>ok<span class="token punctuation">)</span> <span class="token punctuation">{</span>
+    <span class="token keyword">throw</span> <span class="token keyword">new</span> <span class="token class-name">Error</span><span class="token punctuation">(</span><span class="token keyword">await</span> response<span class="token punctuation">.</span><span class="token function">text</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">)</span>
+  <span class="token punctuation">}</span>
+  
+  <span class="token keyword">return</span> response<span class="token punctuation">.</span><span class="token function">json</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token punctuation">}</span>
+
+<span class="token comment">// Usage</span>
+<span class="token keyword">const</span> result <span class="token operator">=</span> <span class="token keyword">await</span> <span class="token function">generate</span><span class="token punctuation">(</span><span class="token string">'Explain recursion in one sentence'</span><span class="token punctuation">)</span>
+<span class="token builtin">console</span><span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span>result<span class="token punctuation">.</span>text<span class="token punctuation">)</span>
+</code></pre>
+<h2 id="see-also">See Also</h2>
+<ul>
+<li><a href="functions/src/gen.ts">functions/src/gen.ts</a> - Endpoint implementation</li>
+<li><a href="GEN_ENDPOINT/CLOUD_FUNCTIONS.md">CLOUD_FUNCTIONS.md</a> - Guide to implementing Cloud Functions with secrets</li>
+</ul>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="./">service-compris</a></li>
+    <li><a class="doc-link" href="BETA/">Getting started</a></li>
+    <li><a class="doc-link" href="BLOG_COMPONENT/">Blog Component</a></li>
+    <li><a class="doc-link" href="CLOUD_FUNCTIONS/">Cloud Functions</a></li>
+    <li><a class="doc-link" href="ESM_MODULES/">ES Modules Endpoint</a></li>
+    <li><a class="doc-link" href="FIRESTORE_API/">Firestore REST API &amp; Security</a></li>
+    <li><a class="doc-link current" href="GEN_ENDPOINT/" aria-current="page">LLM Generation Endpoint</a></li>
+    <li><a class="doc-link" href="PAGE_COMPONENT/">Page Component</a></li>
+    <li><a class="doc-link" href="PREFETCH/">Prefetch &amp; SEO</a></li>
+    <li><a class="doc-link" href="SCHEMA_VALIDATION/">Schema Validation</a></li>
+    <li><a class="doc-link" href="STORED_ENDPOINT/">Storage File Endpoint</a></li>
+    <li><a class="doc-link" href="CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="DECISIONS/">Decisions</a></li>
+  </ul>
+  </nav>
+  <ul class="doc-navbar">
+    <li><a href="https://tosijs.net" data-icon="tosi">tosijs</a></li>
+    <li><a href="https://ui.tosijs.net" data-icon="tosi">tosijs-ui</a></li>
+    <li><a href="https://github.com/tonioloewald/tosijs-platform" data-icon="github">github</a></li>
+    <li><a href="https://www.npmjs.com/package/service-compris" data-icon="npm">npmjs</a></li>
+  </ul>
+  </tosi-doc-system>
+  <script src="iife.js?v=29ff81f2af7a"></script>
+</body>
+</html>

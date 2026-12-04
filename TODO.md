@@ -7,7 +7,7 @@ the SessionStart hook runs, and through the `virta` CLI or its MCP server.
 
 This file is only a pointer, written as prose on purpose: a list item here would be imported
 as a task. The previous contents (the task lists, and the design notes and findings that sat
-among them) are archived as-is in `docs/archive/TODO-2026-09-26.md`. Every item was imported
+among them) are archived as-is in `reference/archive/TODO-2026-09-26.md`. Every item was imported
 onto the board on 2026-09-26 with its full text and a link back to its source line.
 
 Moving a task to `ready` is the owner's go-ahead; agents file work into the backlog.

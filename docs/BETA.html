@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="doc-system.css?v=29ff81f2af7a" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>Getting started — service-compris</title>
+  <meta name="description" content="Stand up a host on a blank Firebase project, claim it, write a manifest and install it." />
+  <link rel="canonical" href="https://service-compris.tosijs.net/BETA/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="Getting started — service-compris (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="service-compris" />
+  <meta property="og:title" content="Getting started — service-compris" />
+  <meta property="og:description" content="Stand up a host on a blank Firebase project, claim it, write a manifest and install it." />
+  <meta property="og:url" content="https://service-compris.tosijs.net/BETA/" />
+  <meta name="twitter:card" content="summary" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Getting started","description":"Stand up a host on a blank Firebase project, claim it, write a manifest and install it.","url":"https://service-compris.tosijs.net/BETA/","inLanguage":"en","dateModified":"2026-12-04T22:17:34.400Z","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
+  <link rel="icon" href="service-compris.png" />
+<script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="no-code"</script>
+</head>
+<body>
+  <tosi-doc-system docs="docs.json?v=572709edc41c" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
+  <article class="doc-content" data-doc="BETA.md">
+<!--{"title": "Getting started", "pin": "top", "order": 1, "description": "Stand up a host on a blank Firebase project, claim it, write a manifest and install it."}-->
+
+<h1 id="service-compris--standing-up-a-host-and-installing-onto-it">service-compris — standing up a host and installing onto it</h1>
+<p>The walkthrough for the <strong>repository</strong>: take a blank Firebase project, deploy
+this repo onto it, claim it, install a library, and give an agent its own
+identity. Nobody hands over a secret, and nobody deploys a function per feature.</p>
+<p>As of 0.2.0 this runs in production: tosijs-virta&#39;s host and loewald.com. Every
+flow below is verified end to end against a real deployed host on each change
+(<code>scripts/verify-*.js</code>, six ceremonies, 94 assertions). Read
+<a href="#what-is-not-ready">What is NOT ready</a> before you design around something.</p>
+<p>(The file keeps the name BETA.md because other projects link to it.)</p>
+<hr>
+<h2 id="1-stand-up-a-host">1. Stand up a host</h2>
+<pre><code class="language-bash" data-highlighted><span class="token function">git</span> clone https://github.com/tonioloewald/tosijs-platform
+<span class="token builtin class-name">cd</span> tosijs-platform <span class="token operator">&amp;&amp;</span> bun <span class="token function">install</span>
+
+<span class="token comment"># Dry run first — it changes nothing and reports exactly what it would do.</span>
+bun scripts/provision-sandbox.js <span class="token parameter variable">--alias</span> mine <span class="token parameter variable">--project</span> <span class="token operator">&lt;</span>id<span class="token operator">></span> <span class="token parameter variable">--profile</span> platform
+bun scripts/provision-sandbox.js <span class="token parameter variable">--alias</span> mine <span class="token parameter variable">--profile</span> platform <span class="token parameter variable">--apply</span>
+</code></pre>
+<p><code>--profile platform</code> gives you the platform routes and nothing else — no
+loewald.com functions, no LLM secrets, no seeded blog content. <strong>Your host
+starts empty</strong>: roles arrive through the claim ceremony, collections through an
+install. Drop the flag only if you want this repo&#39;s own site too.</p>
+<p>This links billing, enables the APIs, creates Firestore and a web app,
+generates the client config, deploys, grants the public invoker bindings, and
+seeds. It is idempotent — re-running is safe.</p>
+<p><strong>One step it cannot do:</strong> enabling Google sign-in needs an OAuth client that
+Firebase only provisions through console flows. The script prints the exact URL
+and stops rather than pretending. Until you click it, nobody can sign in.</p>
+<p>(<code>bun run initial-deploy</code> is the older path. It predates the invoker-binding
+step below, so prefer the provisioner.)</p>
+<p>Two operational things that will bite you otherwise, both learned the hard way:</p>
+<p><strong>Deploying afterwards: <code>bun run deploy</code></strong> (or <code>bun scripts/deploy.js --alias &lt;yours&gt;</code>). It deploys the WHOLE set in the right order: Firestore rules and
+indexes, then functions, storage rules and hosting. Then it checks from outside
+that every endpoint runs our code, the bucket root can&#39;t be listed, and the
+site serves. <code>firebase deploy --only …</code> still works, but it deploys only what
+you name, and a release that changes rules and code together (0.3.0 did) must
+ship both.</p>
+<p><strong>Deploy indexes before functions</strong> (<code>bun run deploy</code> does). <code>getUserRoles</code> resolves a first-time
+sign-in by querying <code>role.contacts</code>, which needs a composite index. Without it
+the query throws and <strong>every sign-in 500s for anyone not already in a role
+document</strong> — including, notably, not you, because your own uid is in one.</p>
+<pre><code class="language-bash" data-highlighted>firebase deploy <span class="token parameter variable">--only</span> firestore:indexes   <span class="token comment"># first</span>
+firebase deploy <span class="token parameter variable">--only</span> functions           <span class="token comment"># then</span>
+</code></pre>
+<p><strong>Every endpoint is publicly invocable, declared in code</strong> (0.4.0+:
+<code>invoker: &#39;public&#39;</code>, see <code>functions/src/endpoint-options.ts</code>), so every
+deploy re-applies it. There is no IAM step to remember, and one that was lost
+(a Cloud Run 401/403 with an HTML body from Google, before our code runs) is
+fixed by redeploying that function. The deploying account needs permission to
+set IAM policy on Cloud Run services, which a project owner has.</p>
+<p>&quot;Publicly invocable&quot; is not &quot;publicly authorized&quot; — the function&#39;s own RBAC
+still runs. The tell that you are looking at <em>our</em> 401 rather than Google&#39;s:
+ours carries <code>access-control-allow-origin</code> and <code>x-ratelimit-*</code> headers.</p>
+<hr>
+<h2 id="2-claim-it">2. Claim it</h2>
+<p>A fresh host has nobody privileged. There is no first-run secret to leak,
+because the proof of ownership is <strong>being able to write the datastore</strong> — which,
+per DECISIONS D3, already outranks anything this system can enforce.</p>
+<pre><code class="language-bash" data-highlighted>bun scripts/claim.js <span class="token parameter variable">--alias</span> mine
+<span class="token comment"># → claim armed for you@example.com … and your browser opens the claim page</span>
+</code></pre>
+<p>Sign in with Google on that page and click <strong>Claim</strong>. Your account is now the
+host&#39;s <code>configurator</code>. That is the whole ceremony.</p>
+<p>What the command did, with your operator credentials: it asked the host for its
+claim nonce, wrote it into <code>system:claim/current</code> as the proof, and <strong>bound it
+to your email</strong> (<code>--for someone@else.com</code> to arm it for another person). Only
+that verified account can complete the claim, and only within the hour. The
+nonce rotates on success, so the ceremony is not replayable, and it is
+re-runnable as break-glass if the configurator loses their account.</p>
+<p><strong>By hand</strong>, if you would rather see every step (it is the same ceremony):</p>
+<pre><code class="language-bash" data-highlighted><span class="token function">curl</span> https://us-central1-<span class="token operator">&lt;</span>project<span class="token operator">></span>.cloudfunctions.net/claim
+<span class="token comment"># → { "nonce": "…", "writeTo": { "collection": "system:claim", "document": "current", "field": "proof" } }</span>
+</code></pre>
+<p>Write that nonce into the <code>proof</code> field of <code>system:claim/current</code> — Firebase
+console, <code>gcloud</code>, or admin credentials (<code>firestore.rules</code> is deny-all, so no
+API path reaches that document). Optionally add a <code>for</code> field with the one
+email allowed to claim. Then, with a real Firebase ID token (sign in at
+<code>https://&lt;your-project&gt;.web.app</code>, then <code>await fb.auth.currentUser.getIdToken()</code>
+in the browser console; in Safari wrap it in <code>copy(...)</code>):</p>
+<pre><code class="language-bash" data-highlighted><span class="token function">curl</span> <span class="token parameter variable">-X</span> POST <span class="token parameter variable">-H</span> <span class="token string">"Authorization: Bearer <span class="token variable">$ID_TOKEN</span>"</span> <span class="token punctuation">..</span>./claim
+<span class="token comment"># → { "ok": true, "granted": "configurator" }</span>
+</code></pre>
+<blockquote>
+<p>Scripting the write yourself? A Firestore REST <code>PATCH</code> <strong>without</strong>
+<code>updateMask</code> replaces the whole document and wipes the nonce you are trying to
+match. Use <code>?updateMask.fieldPaths=proof</code> (and <code>&amp;updateMask.fieldPaths=for</code>).</p>
+</blockquote>
+<hr>
+<h2 id="3-write-a-manifest">3. Write a manifest</h2>
+<p>A manifest is plain JSON — collections, schemas, access rules. No builders, no
+closures, no deployment.</p>
+<pre><code class="language-json" data-highlighted><span class="token punctuation">{</span>
+  <span class="token property">"manifest"</span><span class="token operator">:</span> <span class="token number">1</span><span class="token punctuation">,</span>
+  <span class="token property">"name"</span><span class="token operator">:</span> <span class="token string">"virta"</span><span class="token punctuation">,</span>
+  <span class="token property">"version"</span><span class="token operator">:</span> <span class="token string">"1.0.0"</span><span class="token punctuation">,</span>
+  <span class="token property">"collections"</span><span class="token operator">:</span> <span class="token punctuation">{</span>
+    <span class="token property">"virta:task"</span><span class="token operator">:</span> <span class="token punctuation">{</span>
+      <span class="token property">"schema"</span><span class="token operator">:</span> <span class="token punctuation">{</span>
+        <span class="token property">"type"</span><span class="token operator">:</span> <span class="token string">"object"</span><span class="token punctuation">,</span>
+        <span class="token property">"properties"</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token property">"title"</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token property">"type"</span><span class="token operator">:</span> <span class="token string">"string"</span> <span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token property">"state"</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token property">"type"</span><span class="token operator">:</span> <span class="token string">"string"</span> <span class="token punctuation">}</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+        <span class="token property">"required"</span><span class="token operator">:</span> <span class="token punctuation">[</span><span class="token string">"title"</span><span class="token punctuation">]</span>
+      <span class="token punctuation">}</span><span class="token punctuation">,</span>
+      <span class="token property">"unique"</span><span class="token operator">:</span> <span class="token punctuation">[</span><span class="token string">"slug"</span><span class="token punctuation">]</span><span class="token punctuation">,</span>
+      <span class="token property">"derive"</span><span class="token operator">:</span> <span class="token punctuation">[</span><span class="token punctuation">{</span> <span class="token property">"op"</span><span class="token operator">:</span> <span class="token string">"slug"</span><span class="token punctuation">,</span> <span class="token property">"to"</span><span class="token operator">:</span> <span class="token string">"slug"</span><span class="token punctuation">,</span> <span class="token property">"from"</span><span class="token operator">:</span> <span class="token string">"title"</span><span class="token punctuation">,</span> <span class="token property">"when"</span><span class="token operator">:</span> <span class="token string">"absent"</span> <span class="token punctuation">}</span><span class="token punctuation">]</span><span class="token punctuation">,</span>
+      <span class="token property">"access"</span><span class="token operator">:</span> <span class="token punctuation">[</span>
+        <span class="token punctuation">{</span> <span class="token property">"role"</span><span class="token operator">:</span> <span class="token string">"public"</span><span class="token punctuation">,</span> <span class="token property">"read"</span><span class="token operator">:</span> <span class="token string">"ALL"</span><span class="token punctuation">,</span> <span class="token property">"list"</span><span class="token operator">:</span> <span class="token string">"ALL"</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+        <span class="token punctuation">{</span> <span class="token property">"role"</span><span class="token operator">:</span> <span class="token string">"author"</span><span class="token punctuation">,</span> <span class="token property">"write"</span><span class="token operator">:</span> <span class="token string">"ALL"</span> <span class="token punctuation">}</span>
+      <span class="token punctuation">]</span>
+    <span class="token punctuation">}</span>
+  <span class="token punctuation">}</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>Rules worth knowing before you write one:</p>
+<ul>
+<li><strong>Collections must be namespaced</strong> <code>yourname:whatever</code>. A bare name belongs to
+the platform, always. <code>:</code> is the namespace separator — not <code>/</code>, which already
+separates sub-collections.</li>
+<li><strong><code>access</code> is an ARRAY, not a role-keyed object.</strong> Grants are joined as a
+lattice, so order is meaningless; the array makes that explicit. Holding more
+roles never grants less.</li>
+<li><strong>v1 is declarative only.</strong> A <code>functions</code> key is a hard failure, not an
+ignored field — silently dropping the executable half of your manifest and
+reporting success is the worst available outcome. Stored ajs is install v2.</li>
+<li><strong>Schemas are checked for keywords the validator silently ignores.</strong> If your
+schema uses one, the install is refused rather than accepted-and-unenforced.</li>
+<li><strong>Which rows a role sees is a <code>visible</code> rule</strong> on its <code>read</code> or <code>list</code>:
+<code>{&quot;field&quot;: &quot;tags&quot;, &quot;op&quot;: &quot;includes&quot;, &quot;value&quot;: &quot;public&quot;}</code>, combined with
+<code>all</code>/<code>any</code>. Put <code>&quot;principal&quot;: &quot;uid&quot;</code> in place of <code>value</code> to compare a row to
+the caller: <code>{&quot;field&quot;: &quot;owner&quot;, &quot;op&quot;: &quot;eq&quot;, &quot;principal&quot;: &quot;uid&quot;}</code> keeps each
+account to its own rows, and <code>{&quot;field&quot;: &quot;readers&quot;, &quot;op&quot;: &quot;includes&quot;, &quot;principal&quot;: &quot;uid&quot;}</code> limits a row to the people it names. A signed-in caller
+without a role document holds no roles but still has a uid, so a <code>public</code>
+grant with that rule is enough for per-account data; anonymous matches
+nothing. A rule with a key the platform doesn&#39;t know, or a comparison with
+nothing to compare to, is refused at install.</li>
+<li><strong>Who may write which rows is a restricted <code>write</code> grant</strong>: <code>{&quot;visible&quot;: &lt;rule&gt;, &quot;accept&quot;: &lt;schema&gt;}</code>. A write passes when the rule holds on the
+stored row (if any) and on the row being stored, and the schema accepts the
+content, so <code>{&quot;visible&quot;: {&quot;field&quot;: &quot;owner&quot;, &quot;op&quot;: &quot;eq&quot;, &quot;principal&quot;: &quot;uid&quot;}, &quot;accept&quot;: …}</code> on <code>public</code> lets each account write its own rows and nobody
+else&#39;s. Someone else&#39;s row answers 404, like a missing one. Don&#39;t use a
+<code>public</code> <code>write: &quot;ALL&quot;</code> with <code>derive: principal</code> for this: the derive fills
+only a missing field, so anyone could name someone else as the owner. Ids
+are first come, first served, so give rows fresh, unguessable ids (not the
+uid) and find an account&#39;s rows by listing; and <code>unique</code> checks every row,
+including ones the caller cannot see.</li>
+</ul>
+<hr>
+<h2 id="4-install-it">4. Install it</h2>
+<pre><code class="language-bash" data-highlighted>bun scripts/install-manifest.js virta.json <span class="token parameter variable">--production</span>
+<span class="token comment"># → proposed virta@1.0.0.   Confirmation code:  MKQD-XMN5</span>
+<span class="token comment">#   …your browser opens the approval page…</span>
+<span class="token comment"># → virta@1.0.0 → installed</span>
+</code></pre>
+<p>Installing needs <code>configurator</code>, which is never carried by a token, so the
+command line does not hold it. It <strong>proposes</strong> the manifest (no credentials),
+and you approve it in the browser:</p>
+<ol>
+<li>Check the page&#39;s <strong>confirmation code</strong> matches your terminal. That is what
+stops a link someone sent you being approved by reflex.</li>
+<li>Read what the manifest declares: every collection, grant, limit and
+capability is listed.</li>
+<li><strong>Sign in to review.</strong> The host answers with a dry run: new install or
+upgrade, from which version, or exactly why it would be refused. Nothing has
+changed yet.</li>
+<li><strong>Install.</strong> The host installs the manifest <em>it stored when you proposed
+it</em>, as you. The command line prints the outcome.</li>
+</ol>
+<p>A proposal lasts ten minutes and is single-use. Anyone can propose; only a
+configurator can approve, and denying needs no sign-in.</p>
+<p>The API underneath, if you are building your own client:
+<code>POST /install?action=propose {manifest}</code> → <code>{requestId, code, url, expiresAt}</code>;
+<code>GET /install?action=status&amp;request=&lt;id&gt;</code> → <code>{status, result?}</code>;
+<code>POST /install?action=preview|approve {requestId}</code> with a configurator&#39;s ID token.
+The direct form still works with an ID token:</p>
+<pre><code class="language-bash" data-highlighted><span class="token function">curl</span> <span class="token parameter variable">-X</span> POST <span class="token parameter variable">-H</span> <span class="token string">"Authorization: Bearer <span class="token variable">$ID_TOKEN</span>"</span> <span class="token parameter variable">-H</span> <span class="token string">'Content-Type: application/json'</span> <span class="token punctuation">\</span>
+  <span class="token parameter variable">-d</span> <span class="token string">"{<span class="token entity" title="\&quot;">\"</span>manifest<span class="token entity" title="\&quot;">\"</span>: <span class="token variable"><span class="token variable">$(</span><span class="token function">cat</span> virta.json<span class="token variable">)</span></span>}"</span> <span class="token punctuation">..</span>./install
+<span class="token comment"># → { "status": "installed", "name": "virta", "version": "1.0.0", "unenforced": [] }</span>
+</code></pre>
+<p><code>GET /install</code> lists what is installed. <code>DELETE /install?name=virta</code> revokes.</p>
+<p><strong>Upgrades are additive-only.</strong> Adding a collection or an optional field is
+fine. Removing a collection, removing a field, newly <em>requiring</em> one, or
+changing a unique constraint are refused as migrations rather than guessed at —
+the newly-required case would make every already-stored document invalid.</p>
+<p><strong>A published version&#39;s content is immutable.</strong> Re-POSTing the same version is
+normal (that is how an upgrade gets approved); re-POSTing <em>different</em> content
+under the same version is a <code>409</code>.</p>
+<p><strong>Revoking never drops rows.</strong> The collections become unreachable; the documents
+stay. A re-install restores the same library to the same data.</p>
+<hr>
+<h2 id="4b-replicating-a-collection-and-committing-several-documents-at-once">4b. Replicating a collection, and committing several documents at once</h2>
+<p>Two things an event log needs, both opt-in per collection:</p>
+<pre><code class="language-json" data-highlighted><span class="token property">"envelope"</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token property">"seq"</span><span class="token operator">:</span> <span class="token boolean">true</span><span class="token punctuation">,</span> <span class="token property">"requireAttribution"</span><span class="token operator">:</span> <span class="token boolean">true</span> <span class="token punctuation">}</span>
+</code></pre>
+<p><code>seq</code> assigns a monotonic <code>_seq</code> at commit, so a replica can resume:</p>
+<pre><code class="language-bash" data-highlighted><span class="token function">curl</span> <span class="token string">'.../docs?p=virta:event&amp;since=42&amp;c=100'</span>
+<span class="token comment"># → { "rows": [...], "cursor": 57, "more": true }</span>
+</code></pre>
+<p><code>more</code> is returned rather than left for you to infer — a server may cap <code>c</code>
+below what you asked, so <strong>a short page is not the last page.</strong> Timestamps
+cannot do this job: two writes in one millisecond are indistinguishable, and
+the stamps come from the function instance&#39;s clock, which drifts between
+instances.</p>
+<p><strong>The cost, so you can decide rather than discover it:</strong> a total order
+serialises writes to that collection, roughly one per second, through a single
+counter document. That is what a total order <em>is</em> — sharding the counter would
+restore throughput and destroy the ordering. An append-only log with one writer
+is comfortably inside it; a bulk import is not. Hence opt-in.</p>
+<p><strong>Declare <code>seq</code> before the first write.</strong> An upgrade that turns it on — or off —
+for a collection that already exists is refused: documents written before it
+would have no <code>_seq</code>, and <code>since=0</code> would answer &quot;nothing&quot; while they sit there.
+If you need it on an existing collection, install the log under a new name.</p>
+<p><strong>A log should also be immutable.</strong> <code>seq</code> promises an order; only <code>immutable</code>
+promises the order is not rewritten:</p>
+<pre><code class="language-json" data-highlighted><span class="token property">"virta:event"</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token property">"schema"</span><span class="token operator">:</span> <span class="token punctuation">{</span>...<span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token property">"immutable"</span><span class="token operator">:</span> <span class="token boolean">true</span><span class="token punctuation">,</span> <span class="token property">"envelope"</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token property">"seq"</span><span class="token operator">:</span> <span class="token boolean">true</span> <span class="token punctuation">}</span><span class="token punctuation">,</span> ... <span class="token punctuation">}</span>
+</code></pre>
+<p>Re-writing a stored document with identical content is a no-op (so a retried
+commit is safe); with <em>different</em> content it is refused — <code>409 {&quot;error&quot;: &quot;immutable&quot;}</code>, and in a batch nothing is written. Without it, an upsert over an
+existing id replaces the document and gives it a <strong>new</strong> <code>_seq</code>: every replica
+that already folded it now sees the same id at two positions in the order, and
+nothing errors. A replica cannot survive re-sequencing, so a collection you
+replicate should not allow it. <strong>Deletes are refused too</strong> (<code>409 {&quot;error&quot;: &quot;immutable&quot;}</code>): delete-then-recreate would land the same id at a fresh
+<code>_seq</code>, and a replica never hears about a delete through <code>since=</code> anyway.
+Removing a document from a log (a legal takedown, say) is the host owner acting
+on the datastore directly. <code>immutable</code> may be added by upgrade, never dropped — the
+documents already stored were written under the promise.</p>
+<p>A retry that must be a no-op should be a <code>PUT</code> or an upsert through <code>POST /docs</code>
+— an explicit <code>POST</code> asserts &quot;not yet&quot; and is refused with <code>exists</code> when the
+document is already there, identical or not.</p>
+<p>Several documents, atomically:</p>
+<pre><code class="language-bash" data-highlighted><span class="token function">curl</span> <span class="token parameter variable">-X</span> POST <span class="token parameter variable">-H</span> <span class="token string">"Authorization: Bearer <span class="token variable">$TOKEN</span>"</span> <span class="token parameter variable">-H</span> <span class="token string">'Content-Type: application/json'</span> <span class="token punctuation">\</span>
+  <span class="token parameter variable">-d</span> <span class="token string">'{"writes":[{"p":"virta:event/e1","data":{...}},{"p":"virta:event/e2","data":{...}}]}'</span> <span class="token punctuation">\</span>
+  <span class="token punctuation">..</span>./docs
+<span class="token comment"># → { "status": "committed", "written": 2, "results": [{"p":"…","seq":58}, …] }</span>
+</code></pre>
+<p>All or nothing: one invalid document and <strong>nothing</strong> is written, not even the
+valid ones beside it, and the sequence does not advance. Omit <code>method</code> and each
+write is an <strong>upsert</strong> — create if absent, replace if present (refused, if the
+collection is <code>immutable</code>), no-op if identical — which is an idempotent append
+with no client bookkeeping. Naming
+<code>POST</code> or <code>PUT</code> keeps the strict guard. Max 100 per commit; the same document
+twice in one commit is refused.</p>
+<h2 id="5-use-it">5. Use it</h2>
+<pre><code class="language-bash" data-highlighted><span class="token comment"># read  (GET/DELETE take ?p=)</span>
+<span class="token function">curl</span> <span class="token string">'.../doc?p=virta:task/abc'</span>
+<span class="token function">curl</span> <span class="token string">'.../docs?p=virta:task&amp;c=20'</span>
+
+<span class="token comment"># write (POST/PUT/PATCH take the path in the BODY)</span>
+<span class="token function">curl</span> <span class="token parameter variable">-X</span> POST <span class="token parameter variable">-H</span> <span class="token string">"Authorization: Bearer <span class="token variable">$TOKEN</span>"</span> <span class="token parameter variable">-H</span> <span class="token string">'Content-Type: application/json'</span> <span class="token punctuation">\</span>
+  <span class="token parameter variable">-d</span> <span class="token string">'{"p":"virta:task/abc","data":{"title":"ship the thing"}}'</span> <span class="token punctuation">..</span>./doc
+</code></pre>
+<p>Your schema and access rules are enforced from the moment the install commits.
+Rule changes propagate to every warm instance within seconds, via an epoch
+counter — a revocation does not wait for a cache to expire.</p>
+<h3 id="read-this-before-you-debug-a-404">Read this before you debug a 404</h3>
+<p><strong>A <code>404</code> usually means &quot;not allowed&quot;, not &quot;not there&quot;.</strong> Denials are opaque to
+non-privileged callers by design: a protected document and a missing one must
+be indistinguishable, or the error code itself becomes a way to enumerate what
+exists. Only <code>admin</code>/<code>developer</code>/<code>owner</code> see the real <code>403</code>.</p>
+<p>So if a request 404s and you are sure the document exists, check in this order:</p>
+<ol>
+<li>does your token&#39;s <code>collections</code> caveat cover that path?</li>
+<li>does the method fall inside its <code>methods</code> caveat?</li>
+<li>does any <code>access</code> rule in your manifest grant that role that method?</li>
+<li>is the collection actually installed — <code>GET /install</code>?</li>
+</ol>
+<p>Post-authorization errors are <em>not</em> opaque, because by then you have already
+proved access: <code>403 document already exists</code>, <code>403 cannot update non-existent document</code>, and <code>400</code> with schema details all say what they mean.</p>
+<h3 id="the-rest-of-the-request-surface">The rest of the request surface</h3>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>/docs?p=…</code></td>
+<td><code>c</code> limit (default 10), <code>f</code> comma-separated fields, <code>o</code> order — <code>o=date(desc)</code></td>
+</tr>
+<tr>
+<td><code>field=value</code> lookups</td>
+<td><code>/doc?p=virta:task/slug=ship-it</code> — only for fields in <code>unique</code> or <code>tagFields</code></td>
+</tr>
+<tr>
+<td>sub-collections</td>
+<td><code>virta:task/abc/comment/xyz</code> works; declaring one in a manifest does not yet</td>
+</tr>
+<tr>
+<td>reserved fields</td>
+<td><code>_id</code>, <code>_collection</code>, <code>_path</code> are stripped from writes. <code>_created</code>, <code>_modified</code>, <code>_seq</code>, <code>_by</code> are endpoint-managed — stamped on the document and <strong>hidden from your schema</strong>, so <code>additionalProperties: false</code> works. You cannot set them.</td>
+</tr>
+<tr>
+<td>provenance</td>
+<td>every write carries <code>_by: {uid, role, name, token?, label?}</code>. Unforgeable. All of one person&#39;s agents share a <code>uid</code> — the token <strong>label</strong> is what tells them apart, and from their human.</td>
+</tr>
+<tr>
+<td>errors</td>
+<td><code>{&quot;error&quot;: &quot;&lt;stable code&gt;&quot;, &quot;message&quot;: &quot;&lt;prose&gt;&quot;, &quot;details&quot;?: […]}</code>. Switch on <code>error</code>; the prose may be reworded. The codes are listed in <a href="#errors">Errors</a> below.</td>
+</tr>
+<tr>
+<td>rate limit</td>
+<td>100 requests/minute per IP: <code>429 {&quot;error&quot;:&quot;rate-limited&quot;}</code> with <code>Retry-After</code>. A bulk import needs to pace itself.</td>
+</tr>
+<tr>
+<td>unchanged writes</td>
+<td>a PUT whose content matches returns <code>200 unchanged …</code> and does <strong>not</strong> re-stamp <code>_modified</code></td>
+</tr>
+</tbody></table>
+<h3 id="errors">Errors</h3>
+<p>Every error has the same shape, <code>{&quot;error&quot;: &quot;&lt;code&gt;&quot;, &quot;message&quot;: &quot;&lt;prose&gt;&quot;, …}</code>.
+<strong>The codes below are the 0.2.x contract.</strong> Switch on <code>error</code>, never on
+<code>message</code>. A new code is a minor release.</p>
+<table>
+<thead>
+<tr>
+<th><code>error</code></th>
+<th>HTTP</th>
+<th>When</th>
+<th>Retry?</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>bad-request</code></td>
+<td>400</td>
+<td>The request is malformed: no <code>p</code>, a bad body, an unsupported method.</td>
+<td>No: fix the request</td>
+</tr>
+<tr>
+<td><code>unauthenticated</code></td>
+<td>401</td>
+<td>The endpoint needs a principal and none was presented (<code>/install</code>, <code>/token</code>, <code>/claim</code>, <code>/authorize</code>).</td>
+<td>After signing in</td>
+</tr>
+<tr>
+<td><code>forbidden</code></td>
+<td>403</td>
+<td>A <strong>privileged</strong> caller lacks this access. Non-privileged callers get <code>not-found</code> instead.</td>
+<td>No</td>
+</tr>
+<tr>
+<td><code>not-found</code></td>
+<td>404</td>
+<td>Missing, <strong>or not visible to you</strong>: opaque on purpose (see above).</td>
+<td>No</td>
+</tr>
+<tr>
+<td><code>exists</code></td>
+<td>403</td>
+<td><code>POST</code> to a document that exists. Use <code>PUT</code>, or an upsert through <code>POST /docs</code>.</td>
+<td>No</td>
+</tr>
+<tr>
+<td><code>missing</code></td>
+<td>403</td>
+<td><code>PUT</code>/<code>PATCH</code>/<code>DELETE</code> on a document that does not exist.</td>
+<td>No</td>
+</tr>
+<tr>
+<td><code>schema</code></td>
+<td>400</td>
+<td>The body fails the collection&#39;s schema. <code>details</code> lists <code>{path, message}</code>.</td>
+<td>No: fix the body</td>
+</tr>
+<tr>
+<td><code>validate</code></td>
+<td>400</td>
+<td>The collection&#39;s transform refused the write.</td>
+<td>No</td>
+</tr>
+<tr>
+<td><code>unique</code></td>
+<td>400</td>
+<td>A <code>unique</code> field is missing, not a string or number, or already used.</td>
+<td>No</td>
+</tr>
+<tr>
+<td><code>unattributed</code></td>
+<td>403</td>
+<td>The collection requires attribution (<code>envelope.requireAttribution</code>) and the caller has no principal.</td>
+<td>After signing in</td>
+</tr>
+<tr>
+<td><code>immutable</code></td>
+<td>409</td>
+<td>A changed rewrite, or a delete, of a document in an <code>immutable</code> collection. An identical rewrite is a no-op instead.</td>
+<td>No</td>
+</tr>
+<tr>
+<td><code>refused</code></td>
+<td>400 / 403</td>
+<td>An install, token, claim or batch decision refused the request. <code>problems</code> lists why.</td>
+<td>No: fix what it names</td>
+</tr>
+<tr>
+<td><code>conflict</code></td>
+<td>409</td>
+<td>Re-installing a published manifest version with different content.</td>
+<td>No: bump the version</td>
+</tr>
+<tr>
+<td><code>not-sequenced</code></td>
+<td>400</td>
+<td><code>since=</code> on a collection without <code>envelope.seq</code>.</td>
+<td>No</td>
+</tr>
+<tr>
+<td><code>rate-limited</code></td>
+<td>429</td>
+<td>More than 100 requests/minute from one IP.</td>
+<td>Yes, after <code>Retry-After</code></td>
+</tr>
+<tr>
+<td><code>too-large</code></td>
+<td>413</td>
+<td>A file exceeds its storage area&#39;s <code>maxBytes</code>, or the endpoint&#39;s upload limit.</td>
+<td>No</td>
+</tr>
+<tr>
+<td><code>unsupported-type</code></td>
+<td>415</td>
+<td>A file&#39;s content type isn&#39;t in its storage area&#39;s <code>contentTypes</code>.</td>
+<td>No</td>
+</tr>
+<tr>
+<td><code>internal</code></td>
+<td>500</td>
+<td>Something failed on the host.</td>
+<td>Yes</td>
+</tr>
+</tbody></table>
+<p>A <code>POST /docs</code> batch refuses with the same codes and statuses as <code>/doc</code>. It
+names the document in <code>p</code>, and nothing in the batch is written.</p>
+<hr>
+<h2 id="5b-store-files">5b. Store files</h2>
+<p>A <strong>storage area</strong> is a collection whose documents describe files. Declare one
+in your manifest like any collection, with <code>blob</code> limits instead of a schema
+(the schema defaults to the file-metadata schema):</p>
+<pre><code class="language-json" data-highlighted><span class="token property">"virta:files"</span><span class="token operator">:</span> <span class="token punctuation">{</span>
+  <span class="token property">"blob"</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token property">"maxBytes"</span><span class="token operator">:</span> <span class="token number">10485760</span><span class="token punctuation">,</span> <span class="token property">"contentTypes"</span><span class="token operator">:</span> <span class="token punctuation">[</span><span class="token string">"image/*"</span><span class="token punctuation">,</span> <span class="token string">"application/pdf"</span><span class="token punctuation">]</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+  <span class="token property">"access"</span><span class="token operator">:</span> <span class="token punctuation">[</span>
+    <span class="token punctuation">{</span> <span class="token property">"role"</span><span class="token operator">:</span> <span class="token string">"public"</span><span class="token punctuation">,</span> <span class="token property">"read"</span><span class="token operator">:</span> <span class="token string">"ALL"</span><span class="token punctuation">,</span> <span class="token property">"list"</span><span class="token operator">:</span> <span class="token string">"ALL"</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+    <span class="token punctuation">{</span> <span class="token property">"role"</span><span class="token operator">:</span> <span class="token string">"author"</span><span class="token punctuation">,</span> <span class="token property">"write"</span><span class="token operator">:</span> <span class="token string">"ALL"</span> <span class="token punctuation">}</span>
+  <span class="token punctuation">]</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>The area&#39;s access rules are the file&#39;s access rules: <code>read</code> to fetch a file,
+<code>list</code> to list them, <code>write</code> to upload, replace, move or delete. <strong>Public vs
+private is not a setting; it is derived.</strong> An area where <code>public</code> has
+unconditional <code>read</code> is public; anything else is private.</p>
+<pre><code class="language-bash" data-highlighted><span class="token comment"># upload (or replace) — the body is the file; Content-Type is required</span>
+<span class="token function">curl</span> <span class="token parameter variable">-X</span> PUT <span class="token parameter variable">-H</span> <span class="token string">"Authorization: Bearer <span class="token variable">$TOKEN</span>"</span> <span class="token parameter variable">-H</span> <span class="token string">'Content-Type: image/png'</span> <span class="token punctuation">\</span>
+  --data-binary @logo.png <span class="token string">'.../blob/virta:files/brand/logo.png'</span>
+<span class="token comment"># → { "status": "stored", "path": "brand/logo.png", "bytes": 5120, "sha256": "…" }</span>
+
+<span class="token function">curl</span> <span class="token string">'.../blob/virta:files/brand/logo.png'</span>                     <span class="token comment"># fetch</span>
+<span class="token function">curl</span> <span class="token parameter variable">-X</span> DELETE <span class="token parameter variable">-H</span> <span class="token string">"Authorization: Bearer <span class="token variable">$TOKEN</span>"</span> <span class="token string">'.../blob/virta:files/brand/logo.png'</span>
+<span class="token function">curl</span> <span class="token parameter variable">-X</span> POST <span class="token parameter variable">-H</span> <span class="token string">"Authorization: Bearer <span class="token variable">$TOKEN</span>"</span> <span class="token parameter variable">-H</span> <span class="token string">'Content-Type: application/json'</span> <span class="token punctuation">\</span>
+  <span class="token parameter variable">-d</span> <span class="token string">'{"op":"move","from":{"area":"virta:files","path":"a.png"},"to":{"area":"virta:files","path":"b.png"}}'</span> <span class="token punctuation">\</span>
+  <span class="token punctuation">..</span>./blob
+
+<span class="token function">curl</span> <span class="token string">'.../docs?p=virta:files&amp;c=50'</span>                              <span class="token comment"># list: the metadata documents</span>
+
+<span class="token comment"># copy a file from a legacy folder (blog/, public/, users/) into an area, on the server</span>
+<span class="token function">curl</span> <span class="token parameter variable">-X</span> POST <span class="token parameter variable">-H</span> <span class="token string">"Authorization: Bearer <span class="token variable">$TOKEN</span>"</span> <span class="token parameter variable">-H</span> <span class="token string">'Content-Type: application/json'</span> <span class="token punctuation">\</span>
+  <span class="token parameter variable">-d</span> <span class="token string">'{"op":"import","from":"blog/Character Sheet.pdf","to":{"area":"virta:files","path":"Character-Sheet.pdf"}}'</span> <span class="token punctuation">\</span>
+  <span class="token punctuation">..</span>./blob
+<span class="token comment"># → { "status": "imported", "path": "Character-Sheet.pdf", "bytes": 5120, "sha256": "…" }</span>
+</code></pre>
+<p>What to know:</p>
+<ul>
+<li><strong>Size and hash are measured by the server</strong>, never taken from the client.
+Re-uploading identical bytes returns <code>unchanged</code>; changed bytes return
+<code>replaced</code>. A move never overwrites: an occupied destination is <code>403 exists</code>.</li>
+<li><strong>Metadata is written only through <code>/blob</code>.</strong> A <code>/doc</code> or <code>/docs</code> write to a
+storage area is <code>403 refused</code>, so a metadata document always means the file
+exists. Each one carries <code>_by</code> provenance like any document.</li>
+<li><strong><code>import</code> copies, on the server.</strong> The original stays where it is. Nothing
+is downloaded or re-uploaded, so only the area&#39;s own limits apply. It never
+overwrites, and repeating it with the same file answers <code>unchanged</code>.</li>
+<li><strong>Paths</strong> are <code>/</code>-separated segments of letters, digits, <code>.</code>, <code>_</code> and <code>-</code>,
+each starting with a letter or digit, 512 characters at most. No spaces.</li>
+<li><strong>Limits:</strong> <code>413 too-large</code> over the area&#39;s <code>maxBytes</code>, or over the endpoint&#39;s
+own 25 MB ceiling, which no area can raise. <code>415 unsupported-type</code> outside
+<code>contentTypes</code>. The type may be exact (<code>application/pdf</code>) or a family
+(<code>image/*</code>). Omit <code>contentTypes</code> to allow any.</li>
+<li><strong>Delivery.</strong> A fetch is either a <code>302</code> to a signed Cloud Storage URL or the
+bytes streamed by the function. Both are correct; which one you get depends
+on the host. Signing needs the functions service account to hold &quot;Service
+Account Token Creator&quot; on itself, and the bucket to allow cross-origin reads
+of the signed response; <code>bun scripts/enable-signing.js --alias &lt;host&gt;</code> sets
+up both (new hosts get them from the provisioner). Without signing the host
+streams, and logs once that it is doing so. A redirect is never cached (<code>no-cache</code>): it names
+one version of the file, which a replace deletes. Streamed public files cache
+for five minutes (<code>public, max-age=300</code>); private ones are
+<code>private, no-store</code>, and a signed link to one lives for five minutes.</li>
+<li><strong>A content type is exactly one type</strong>, <code>type/subtype</code> (parameters like
+<code>; charset=</code> are dropped). A list such as <code>image/png, text/html</code> is <code>400</code>.</li>
+<li><strong>Streamed files come from your site&#39;s origin</strong>, so they are sent <code>nosniff</code>
+and served under a <strong>sandbox CSP</strong>: an uploaded SVG cannot run script as your
+site. Through Hosting, every streamed file is sandboxed (images, media and
+PDFs still display). Called directly, the function sandboxes all but inert
+media.</li>
+<li><strong>Files are reachable only through <code>/blob</code>.</strong> Area objects share the default
+bucket with the legacy folders. Everything else that reads the bucket —
+<code>storage.rules</code> for direct client access, and <code>/stored</code> — reads only an
+allowlist of legacy folders (<code>blog/</code>, <code>public/</code>, <code>users/</code>), so an area is out
+of their reach by construction. Deploy <code>storage.rules</code> with the functions.</li>
+<li><strong>The sandbox comes from Hosting.</strong> Hosting&#39;s site-wide CSP replaces a CSP
+set by a function, so <code>firebase.json</code> has a header rule sandboxing
+<code>/blob/**</code> and <code>/stored/**</code>, placed after the site-wide one. Keep it if you
+change your headers.</li>
+<li><strong>Denials are opaque</strong>, as everywhere: a private file you cannot read is a
+<code>404</code>, the same as a missing one.</li>
+<li><strong>Hosting:</strong> a host serving <code>/blob</code> from its own domain needs the rewrite
+<code>{&quot;source&quot;: &quot;/blob/**&quot;, &quot;function&quot;: &quot;blob&quot;}</code> in <code>firebase.json</code>, <strong>before</strong>
+any catch-all rewrite.</li>
+</ul>
+<p>An area can be <code>immutable</code> (files cannot be replaced, moved out or deleted:
+<code>409 immutable</code>). Whether an area stores files is fixed at install: an upgrade
+cannot turn a collection into a storage area or back.</p>
+<hr>
+<h2 id="6-give-an-agent-its-own-identity">6. Give an agent its own identity</h2>
+<pre><code class="language-bash" data-highlighted>bun scripts/cli-login.js <span class="token parameter variable">--host</span> https://us-central1-<span class="token operator">&lt;</span>project<span class="token operator">></span>.cloudfunctions.net <span class="token punctuation">\</span>
+  <span class="token parameter variable">--label</span> <span class="token string">"ci × virta"</span> <span class="token parameter variable">--roles</span> author <span class="token parameter variable">--collections</span> virta:task
+</code></pre>
+<p>Opens a browser, you approve, the token lands in <code>~/local-secrets/</code> at <code>0600</code>.
+Add <code>--poll</code> on a machine with no browser — and read the warning it prints.</p>
+<p><code>scripts/cli-login.js</code> is a readable reference client, not a package, so you can
+reimplement the protocol in whatever language your agent is written in.</p>
+<p><strong>What a token is:</strong> <code>(principal, caveats)</code>. Effective authority is recomputed
+on <strong>every request</strong> as <code>rolesOf(principal) ∩ caveats.roles</code>. So:</p>
+<ul>
+<li>a token never holds what its principal does not hold <em>right now</em>;</li>
+<li><strong>revoking the human revokes every agent they authorised</strong>, instantly, with no
+revocation list and nothing to remember to do;</li>
+<li><code>owner</code>, <code>configurator</code> and <code>developer</code> can never be carried by a token —
+each is authority over the system itself, and belongs to a human at an
+interactive session, not to a secret in a file;</li>
+<li>a token cannot mint another token;</li>
+<li><code>DELETE</code> is not in the default methods. Ask for it explicitly.</li>
+<li><code>methods: [&#39;GET&#39;]</code> is read-only, and the token records <code>GET</code> and <code>LIST</code>: a
+list (<code>GET /docs</code>, the <code>since=</code> delta included) is checked as <code>LIST</code>. A token
+minted with only <code>GET</code> before this cannot list; mint a new one.</li>
+</ul>
+<p><strong>The token is the provenance.</strong> Its label — machine × repo — travels with every
+write it makes, so &quot;which agent wrote this&quot; is answerable from the record rather
+than from a field the writer chose to populate honestly.</p>
+<p>The secret is shown once and is <strong>never stored</strong> — only a sha256. It is not
+recoverable by anyone, including whoever reads the datastore. A lost token is
+re-minted, never retrieved.</p>
+<hr>
+<h2 id="what-is-not-ready">What is NOT ready</h2>
+<p>Said plainly, because a release that oversells itself wastes your time:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>Capability enforcement</strong></td>
+<td>The manifest <em>shape</em> for capabilities is settled and validated (<code>blob</code>, <code>email</code>, <code>sms</code>, <code>outbound</code>, <code>turn</code>), but <strong>nothing consults them yet</strong>. The install response reports <code>unenforced: [...]</code> so you are never told you have a power you do not. See #11. A <code>blob</code> capability is <strong>superseded</strong>: file storage is a storage area (see <a href="#5b-store-files">Store files</a>), and the install response lists any <code>blob</code> capability under <code>superseded</code> with that pointer.</td>
+</tr>
+<tr>
+<td><strong>Large files</strong></td>
+<td>Uploads pass through a Cloud Function, so 25 MB is the ceiling. Signed direct uploads to Cloud Storage for larger files do not exist yet.</td>
+</tr>
+<tr>
+<td><strong>Sub-collections in manifests</strong></td>
+<td>A manifest declares one segment. <code>virta:task/comment</code> works at runtime but cannot be declared.</td>
+</tr>
+<tr>
+<td><strong>Composite (tuple) uniqueness</strong></td>
+<td>Not supported. <code>unique: [&quot;a&quot;, &quot;b&quot;]</code> makes each field unique <strong>on its own</strong>; there is no &quot;the pair is unique&quot; constraint. That would need a composite index, which is a deployment.</td>
+</tr>
+<tr>
+<td><strong><code>docs.ts</code> query port</strong></td>
+<td><code>/docs</code> still queries Firestore directly; the substrate port (#7) covers writes only.</td>
+</tr>
+<tr>
+<td><strong>Stored ajs</strong></td>
+<td>Install v2. Grounded on tjs-lang, re-validated per ROADMAP before anything is built on it.</td>
+</tr>
+<tr>
+<td><strong>10 of the 12 universal-endpoint invariants</strong></td>
+<td>Still <code>test.todo</code> (<code>isWriteAllowed</code>, procedures, capability VM enforcement, observability). They are acceptance criteria, not passing tests, so don&#39;t read a green suite as covering them. The no-op and server-written envelope invariants are real tests now.</td>
+</tr>
+<tr>
+<td><strong>The platform&#39;s own rules as data</strong></td>
+<td>A host can serve <code>post</code>, <code>page</code>, <code>role</code> and the rest from stored configs (<code>PLATFORM_CONFIGS_FROM_REGISTRY=true</code>; loewald.com does). It is <strong>off by default</strong>. Before turning it on, run <code>scripts/seed-registry.js --alias &lt;a&gt; --apply</code> and then <code>--check</code>: with the switch on and the registry unseeded, those collections are inaccessible.</td>
+</tr>
+</tbody></table>
+<h2 id="where-to-push-hardest">Where to push hardest</h2>
+<p>The manifest format is the thing most worth breaking. It was designed against
+three consumers at once and validated against one; if it cannot express
+something your design needs, <strong>that is the bug</strong> — say so rather than bending
+virta to fit it. A format weakness discovered now is a comment on an issue; the
+same weakness discovered after adoption is a migration.</p>
+<p>Issues: <a href="https://github.com/tonioloewald/tosijs-platform/issues">https://github.com/tonioloewald/tosijs-platform/issues</a></p>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="./">service-compris</a></li>
+    <li><a class="doc-link current" href="BETA/" aria-current="page">Getting started</a></li>
+    <li><a class="doc-link" href="BLOG_COMPONENT/">Blog Component</a></li>
+    <li><a class="doc-link" href="CLOUD_FUNCTIONS/">Cloud Functions</a></li>
+    <li><a class="doc-link" href="ESM_MODULES/">ES Modules Endpoint</a></li>
+    <li><a class="doc-link" href="FIRESTORE_API/">Firestore REST API &amp; Security</a></li>
+    <li><a class="doc-link" href="GEN_ENDPOINT/">LLM Generation Endpoint</a></li>
+    <li><a class="doc-link" href="PAGE_COMPONENT/">Page Component</a></li>
+    <li><a class="doc-link" href="PREFETCH/">Prefetch &amp; SEO</a></li>
+    <li><a class="doc-link" href="SCHEMA_VALIDATION/">Schema Validation</a></li>
+    <li><a class="doc-link" href="STORED_ENDPOINT/">Storage File Endpoint</a></li>
+    <li><a class="doc-link" href="CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="DECISIONS/">Decisions</a></li>
+  </ul>
+  </nav>
+  <ul class="doc-navbar">
+    <li><a href="https://tosijs.net" data-icon="tosi">tosijs</a></li>
+    <li><a href="https://ui.tosijs.net" data-icon="tosi">tosijs-ui</a></li>
+    <li><a href="https://github.com/tonioloewald/tosijs-platform" data-icon="github">github</a></li>
+    <li><a href="https://www.npmjs.com/package/service-compris" data-icon="npm">npmjs</a></li>
+  </ul>
+  </tosi-doc-system>
+  <script src="iife.js?v=29ff81f2af7a"></script>
+</body>
+</html>

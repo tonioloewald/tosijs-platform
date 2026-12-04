@@ -1,3 +1,5 @@
+<!--{"description": "The platform's Cloud Functions: what each endpoint does, and how they are deployed."}-->
+
 # Cloud Functions
 
 This project uses Firebase Cloud Functions v2 (2nd generation) exclusively. V2 functions run on Cloud Run and provide better performance, concurrency, and importantly, native support for Secret Manager.

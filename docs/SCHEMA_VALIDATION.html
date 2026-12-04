@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="doc-system.css?v=29ff81f2af7a" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>Schema Validation — service-compris</title>
+  <meta name="description" content="Tosijs-platform uses tosijs-schema for schema-first type definitions and validation throughout the stack." />
+  <link rel="canonical" href="https://service-compris.tosijs.net/SCHEMA_VALIDATION/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="Schema Validation — service-compris (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="service-compris" />
+  <meta property="og:title" content="Schema Validation — service-compris" />
+  <meta property="og:description" content="Tosijs-platform uses tosijs-schema for schema-first type definitions and validation throughout the stack." />
+  <meta property="og:url" content="https://service-compris.tosijs.net/SCHEMA_VALIDATION/" />
+  <meta name="twitter:card" content="summary" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Schema Validation","description":"Tosijs-platform uses tosijs-schema for schema-first type definitions and validation throughout the stack.","url":"https://service-compris.tosijs.net/SCHEMA_VALIDATION/","inLanguage":"en","dateModified":"2026-12-04T22:15:16.649Z","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
+  <link rel="icon" href="service-compris.png" />
+<script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="no-code"</script>
+</head>
+<body>
+  <tosi-doc-system docs="docs.json?v=572709edc41c" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
+  <article class="doc-content" data-doc="SCHEMA_VALIDATION.md">
+<h1 id="schema-validation">Schema Validation</h1>
+<p>tosijs-platform uses <a href="https://www.npmjs.com/package/tosijs-schema">tosijs-schema</a> for schema-first type definitions and validation throughout the stack.</p>
+<h2 id="overview">Overview</h2>
+<p>Schema validation provides:</p>
+<ul>
+<li><strong>Type safety</strong> - Define schemas once, infer TypeScript types automatically</li>
+<li><strong>Server-side validation</strong> - Automatic validation in doc endpoints before data is stored</li>
+<li><strong>Client-side validation</strong> - Schema-driven form editors with built-in validation</li>
+<li><strong>Structured LLM responses</strong> - Use schemas with the <code>/gen</code> endpoint for validated JSON output</li>
+</ul>
+<h2 id="defining-schemas">Defining Schemas</h2>
+<p>Schemas are defined in <code>functions/shared/</code> using tosijs-schema&#39;s builder syntax:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> s<span class="token punctuation">,</span> <span class="token keyword">type</span> <span class="token class-name">Infer</span> <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'tosijs-schema'</span>
+
+<span class="token keyword">export</span> <span class="token keyword">const</span> PageSchema <span class="token operator">=</span> s<span class="token punctuation">.</span><span class="token function">object</span><span class="token punctuation">(</span><span class="token punctuation">{</span>
+  title<span class="token operator">:</span> s<span class="token punctuation">.</span><span class="token builtin">string</span><span class="token punctuation">,</span>
+  description<span class="token operator">:</span> s<span class="token punctuation">.</span><span class="token builtin">string</span><span class="token punctuation">,</span>
+  path<span class="token operator">:</span> s<span class="token punctuation">.</span><span class="token builtin">string</span><span class="token punctuation">,</span>
+  imageUrl<span class="token operator">:</span> s<span class="token punctuation">.</span><span class="token builtin">string</span><span class="token punctuation">,</span>
+  source<span class="token operator">:</span> s<span class="token punctuation">.</span><span class="token builtin">string</span><span class="token punctuation">,</span>
+  tags<span class="token operator">:</span> s<span class="token punctuation">.</span><span class="token function">array</span><span class="token punctuation">(</span>s<span class="token punctuation">.</span><span class="token builtin">string</span><span class="token punctuation">)</span><span class="token punctuation">.</span>optional<span class="token punctuation">,</span>
+  type<span class="token operator">:</span> s<span class="token punctuation">.</span><span class="token builtin">string</span><span class="token punctuation">.</span>optional<span class="token punctuation">,</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span>
+
+<span class="token keyword">export</span> <span class="token keyword">type</span> <span class="token class-name">Page</span> <span class="token operator">=</span> Infer<span class="token operator">&lt;</span><span class="token keyword">typeof</span> PageSchema<span class="token operator">></span>
+</code></pre>
+<h3 id="available-types">Available Types</h3>
+<table>
+<thead>
+<tr>
+<th>Type</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>String</td>
+<td><code>s.string</code></td>
+</tr>
+<tr>
+<td>Number</td>
+<td><code>s.number</code></td>
+</tr>
+<tr>
+<td>Integer</td>
+<td><code>s.integer</code></td>
+</tr>
+<tr>
+<td>Boolean</td>
+<td><code>s.boolean</code></td>
+</tr>
+<tr>
+<td>Array</td>
+<td><code>s.array(s.string)</code></td>
+</tr>
+<tr>
+<td>Object</td>
+<td><code>s.object({ key: s.string })</code></td>
+</tr>
+<tr>
+<td>Enum</td>
+<td><code>s.enum([&#39;a&#39;, &#39;b&#39;, &#39;c&#39;])</code></td>
+</tr>
+<tr>
+<td>Optional</td>
+<td><code>s.string.optional</code></td>
+</tr>
+</tbody></table>
+<h3 id="constraints">Constraints</h3>
+<pre><code class="language-typescript" data-highlighted><span class="token comment">// String constraints</span>
+s<span class="token punctuation">.</span><span class="token builtin">string</span><span class="token punctuation">.</span><span class="token function">min</span><span class="token punctuation">(</span><span class="token number">1</span><span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">max</span><span class="token punctuation">(</span><span class="token number">100</span><span class="token punctuation">)</span>           <span class="token comment">// Length limits</span>
+s<span class="token punctuation">.</span><span class="token builtin">string</span><span class="token punctuation">.</span><span class="token function">pattern</span><span class="token punctuation">(</span><span class="token regex"><span class="token regex-delimiter">/</span><span class="token regex-source language-regex">^\d+$</span><span class="token regex-delimiter">/</span></span><span class="token punctuation">)</span>          <span class="token comment">// Regex pattern</span>
+s<span class="token punctuation">.</span><span class="token builtin">string</span><span class="token punctuation">.</span>email                      <span class="token comment">// Email format</span>
+s<span class="token punctuation">.</span><span class="token builtin">string</span><span class="token punctuation">.</span>url                        <span class="token comment">// URL format</span>
+
+<span class="token comment">// Number constraints</span>
+s<span class="token punctuation">.</span><span class="token builtin">number</span><span class="token punctuation">.</span><span class="token function">min</span><span class="token punctuation">(</span><span class="token number">0</span><span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">max</span><span class="token punctuation">(</span><span class="token number">100</span><span class="token punctuation">)</span>           <span class="token comment">// Range</span>
+s<span class="token punctuation">.</span>integer<span class="token punctuation">.</span><span class="token function">min</span><span class="token punctuation">(</span><span class="token number">0</span><span class="token punctuation">)</span>                   <span class="token comment">// Non-negative integer</span>
+
+<span class="token comment">// Array constraints</span>
+s<span class="token punctuation">.</span><span class="token function">array</span><span class="token punctuation">(</span>s<span class="token punctuation">.</span><span class="token builtin">string</span><span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">min</span><span class="token punctuation">(</span><span class="token number">1</span><span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">max</span><span class="token punctuation">(</span><span class="token number">10</span><span class="token punctuation">)</span>   <span class="token comment">// Array length limits</span>
+</code></pre>
+<h3 id="metadata">Metadata</h3>
+<p>Add metadata for documentation and UI hints:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">export</span> <span class="token keyword">const</span> RoleSchema <span class="token operator">=</span> s
+  <span class="token punctuation">.</span><span class="token function">object</span><span class="token punctuation">(</span><span class="token punctuation">{</span>
+    name<span class="token operator">:</span> s<span class="token punctuation">.</span><span class="token builtin">string</span><span class="token punctuation">.</span><span class="token function">title</span><span class="token punctuation">(</span><span class="token string">'Name'</span><span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">describe</span><span class="token punctuation">(</span><span class="token string">'Display name for this role'</span><span class="token punctuation">)</span><span class="token punctuation">,</span>
+    roles<span class="token operator">:</span> s<span class="token punctuation">.</span><span class="token function">array</span><span class="token punctuation">(</span>s<span class="token punctuation">.</span><span class="token builtin">string</span><span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">title</span><span class="token punctuation">(</span><span class="token string">'Roles'</span><span class="token punctuation">)</span><span class="token punctuation">,</span>
+  <span class="token punctuation">}</span><span class="token punctuation">)</span>
+  <span class="token punctuation">.</span><span class="token function">title</span><span class="token punctuation">(</span><span class="token string">'Role'</span><span class="token punctuation">)</span>
+  <span class="token punctuation">.</span><span class="token function">describe</span><span class="token punctuation">(</span><span class="token string">'User role assignment configuration'</span><span class="token punctuation">)</span>
+</code></pre>
+<h2 id="collection-schema-validation">Collection Schema Validation</h2>
+<p>Add schemas to collection configurations for automatic server-side validation:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token comment">// functions/src/page.ts</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> PageSchema <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'../shared/page'</span>
+
+<span class="token constant">COLLECTIONS</span><span class="token punctuation">.</span>page <span class="token operator">=</span> <span class="token punctuation">{</span>
+  schema<span class="token operator">:</span> PageSchema<span class="token punctuation">,</span>  <span class="token comment">// Automatic validation</span>
+  unique<span class="token operator">:</span> <span class="token punctuation">[</span><span class="token string">'path'</span><span class="token punctuation">]</span><span class="token punctuation">,</span>
+  access<span class="token operator">:</span> <span class="token punctuation">{</span>
+    <span class="token comment">// ... access rules</span>
+  <span class="token punctuation">}</span><span class="token punctuation">,</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<h3 id="validation-flow">Validation Flow</h3>
+<ol>
+<li><strong>Schema validation runs first</strong> - Checks types, constraints, and required fields</li>
+<li><strong>Custom validate() runs second</strong> - Business logic like auto-generating paths</li>
+<li><strong>Unique constraints checked last</strong> - Ensures field uniqueness</li>
+</ol>
+<h3 id="error-response">Error Response</h3>
+<p>When schema validation fails, the endpoint returns a detailed error:</p>
+<pre><code class="language-json" data-highlighted><span class="token punctuation">{</span>
+  <span class="token property">"error"</span><span class="token operator">:</span> <span class="token string">"schema validation failed"</span><span class="token punctuation">,</span>
+  <span class="token property">"details"</span><span class="token operator">:</span> <span class="token punctuation">[</span>
+    <span class="token punctuation">{</span> <span class="token property">"path"</span><span class="token operator">:</span> <span class="token string">"title"</span><span class="token punctuation">,</span> <span class="token property">"message"</span><span class="token operator">:</span> <span class="token string">"Required field missing"</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+    <span class="token punctuation">{</span> <span class="token property">"path"</span><span class="token operator">:</span> <span class="token string">"version"</span><span class="token punctuation">,</span> <span class="token property">"message"</span><span class="token operator">:</span> <span class="token string">"Pattern mismatch"</span> <span class="token punctuation">}</span>
+  <span class="token punctuation">]</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<h2 id="structured-llm-responses">Structured LLM Responses</h2>
+<p>The <code>/gen</code> endpoint supports schema-validated structured output:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token comment">// Request with schema</span>
+<span class="token keyword">const</span> response <span class="token operator">=</span> <span class="token keyword">await</span> <span class="token function">fetch</span><span class="token punctuation">(</span><span class="token string">'/gen'</span><span class="token punctuation">,</span> <span class="token punctuation">{</span>
+  method<span class="token operator">:</span> <span class="token string">'POST'</span><span class="token punctuation">,</span>
+  headers<span class="token operator">:</span> <span class="token punctuation">{</span>
+    <span class="token string-property property">'Content-Type'</span><span class="token operator">:</span> <span class="token string">'application/json'</span><span class="token punctuation">,</span>
+    <span class="token string-property property">'Authorization'</span><span class="token operator">:</span> <span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">Bearer </span><span class="token interpolation"><span class="token interpolation-punctuation punctuation">${</span>token<span class="token interpolation-punctuation punctuation">}</span></span><span class="token template-punctuation string">`</span></span>
+  <span class="token punctuation">}</span><span class="token punctuation">,</span>
+  body<span class="token operator">:</span> <span class="token constant">JSON</span><span class="token punctuation">.</span><span class="token function">stringify</span><span class="token punctuation">(</span><span class="token punctuation">{</span>
+    prompt<span class="token operator">:</span> <span class="token string">'Extract the name and email from: John Doe &lt;john@example.com>'</span><span class="token punctuation">,</span>
+    schema<span class="token operator">:</span> <span class="token punctuation">{</span>
+      type<span class="token operator">:</span> <span class="token string">'object'</span><span class="token punctuation">,</span>
+      properties<span class="token operator">:</span> <span class="token punctuation">{</span>
+        name<span class="token operator">:</span> <span class="token punctuation">{</span> type<span class="token operator">:</span> <span class="token string">'string'</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+        email<span class="token operator">:</span> <span class="token punctuation">{</span> type<span class="token operator">:</span> <span class="token string">'string'</span><span class="token punctuation">,</span> format<span class="token operator">:</span> <span class="token string">'email'</span> <span class="token punctuation">}</span>
+      <span class="token punctuation">}</span><span class="token punctuation">,</span>
+      required<span class="token operator">:</span> <span class="token punctuation">[</span><span class="token string">'name'</span><span class="token punctuation">,</span> <span class="token string">'email'</span><span class="token punctuation">]</span>
+    <span class="token punctuation">}</span>
+  <span class="token punctuation">}</span><span class="token punctuation">)</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span>
+
+<span class="token keyword">const</span> result <span class="token operator">=</span> <span class="token keyword">await</span> response<span class="token punctuation">.</span><span class="token function">json</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token comment">// {</span>
+<span class="token comment">//   modelId: 'gemini-2.5-flash-lite',</span>
+<span class="token comment">//   prompt: '...',</span>
+<span class="token comment">//   data: { name: 'John Doe', email: 'john@example.com' },</span>
+<span class="token comment">//   valid: true</span>
+<span class="token comment">// }</span>
+</code></pre>
+<h3 id="using-schema-builders">Using Schema Builders</h3>
+<p>You can pass the <code>.schema</code> property from tosijs-schema builders:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> ContactSchema <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'./shared/role'</span>
+
+<span class="token keyword">const</span> response <span class="token operator">=</span> <span class="token keyword">await</span> <span class="token function">fetch</span><span class="token punctuation">(</span><span class="token string">'/gen'</span><span class="token punctuation">,</span> <span class="token punctuation">{</span>
+  method<span class="token operator">:</span> <span class="token string">'POST'</span><span class="token punctuation">,</span>
+  body<span class="token operator">:</span> <span class="token constant">JSON</span><span class="token punctuation">.</span><span class="token function">stringify</span><span class="token punctuation">(</span><span class="token punctuation">{</span>
+    prompt<span class="token operator">:</span> <span class="token string">'Parse this contact info...'</span><span class="token punctuation">,</span>
+    schema<span class="token operator">:</span> ContactSchema<span class="token punctuation">.</span>schema  <span class="token comment">// Raw JSON Schema</span>
+  <span class="token punctuation">}</span><span class="token punctuation">)</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span>
+</code></pre>
+<h2 id="schema-driven-editor-component">Schema-Driven Editor Component</h2>
+<p>The <code>&lt;schema-editor&gt;</code> component generates forms from JSON schemas:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> schemaEditor <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'./schema-editor'</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> RoleSchema <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'../functions/shared/role'</span>
+
+<span class="token comment">// Render a form for editing roles</span>
+<span class="token function">schemaEditor</span><span class="token punctuation">(</span><span class="token punctuation">{</span>
+  schema<span class="token operator">:</span> RoleSchema<span class="token punctuation">.</span>schema<span class="token punctuation">,</span>
+  value<span class="token operator">:</span> existingRole<span class="token punctuation">,</span>
+  <span class="token function-variable function">onChange</span><span class="token operator">:</span> <span class="token punctuation">(</span>value<span class="token punctuation">,</span> isValid<span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token punctuation">{</span>
+    <span class="token builtin">console</span><span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span><span class="token string">'Form data:'</span><span class="token punctuation">,</span> value<span class="token punctuation">)</span>
+    <span class="token builtin">console</span><span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span><span class="token string">'Is valid:'</span><span class="token punctuation">,</span> isValid<span class="token punctuation">)</span>
+  <span class="token punctuation">}</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span>
+</code></pre>
+<h3 id="schema-to-field-mapping">Schema-to-Field Mapping</h3>
+<table>
+<thead>
+<tr>
+<th>Schema Property</th>
+<th>Form Field</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>type: &#39;string&#39;</code></td>
+<td>Text input</td>
+</tr>
+<tr>
+<td><code>type: &#39;string&#39;</code> + <code>multiline: true</code></td>
+<td>Textarea</td>
+</tr>
+<tr>
+<td><code>type: &#39;number&#39;</code> / <code>type: &#39;integer&#39;</code></td>
+<td>Number input</td>
+</tr>
+<tr>
+<td><code>type: &#39;boolean&#39;</code></td>
+<td>Checkbox</td>
+</tr>
+<tr>
+<td><code>enum: [...]</code></td>
+<td>Select dropdown</td>
+</tr>
+<tr>
+<td><code>type: &#39;array&#39;</code></td>
+<td>Repeatable field group</td>
+</tr>
+<tr>
+<td><code>type: &#39;object&#39;</code></td>
+<td>Nested fieldset</td>
+</tr>
+</tbody></table>
+<h3 id="metadata-in-ui">Metadata in UI</h3>
+<ul>
+<li><code>title</code> → Field label</li>
+<li><code>description</code> → Tooltip/help text</li>
+<li><code>default</code> → Initial value</li>
+<li><code>minimum</code>/<code>maximum</code> → Input min/max attributes</li>
+<li><code>pattern</code> → Input pattern attribute</li>
+</ul>
+<h2 id="role-manager">Role Manager</h2>
+<p>The Role Manager (<code>&lt;role-manager&gt;</code>) is a built-in admin tool for managing user roles:</p>
+<ul>
+<li>Available from the menu for admin, developer, and owner roles</li>
+<li>Uses the schema-driven editor for role editing</li>
+<li>Full CRUD operations for role records</li>
+</ul>
+<h2 id="shared-schema-files">Shared Schema Files</h2>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Schemas</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>functions/shared/page.ts</code></td>
+<td><code>PageSchema</code>, <code>PrefetchSchema</code></td>
+</tr>
+<tr>
+<td><code>functions/shared/module.ts</code></td>
+<td><code>ModuleSchema</code></td>
+</tr>
+<tr>
+<td><code>functions/shared/book.ts</code></td>
+<td><code>BookSchema</code>, <code>LinkSchema</code>, <code>BlockSchema</code>, <code>SectionSchema</code></td>
+</tr>
+<tr>
+<td><code>functions/shared/role.ts</code></td>
+<td><code>RoleSchema</code>, <code>ContactSchema</code></td>
+</tr>
+<tr>
+<td><code>functions/shared/post.ts</code></td>
+<td><code>PostSchema</code></td>
+</tr>
+</tbody></table>
+<h2 id="best-practices">Best Practices</h2>
+<ol>
+<li><strong>Define schemas in <code>functions/shared/</code></strong> - Keeps them accessible to both server and client</li>
+<li><strong>Export both schema and type</strong> - <code>export const MySchema = ...</code> and <code>export type My = Infer&lt;typeof MySchema&gt;</code></li>
+<li><strong>Use metadata for UX</strong> - Add <code>title()</code> and <code>describe()</code> for better form labels</li>
+<li><strong>Keep validate() for business logic</strong> - Use schemas for structure, custom validate for computed fields</li>
+<li><strong>Test with emulators</strong> - Run <code>bun start-emulated</code> to test validation locally</li>
+</ol>
+<h2 id="see-also">See Also</h2>
+<ul>
+<li><a href="https://www.npmjs.com/package/tosijs-schema">tosijs-schema documentation</a></li>
+<li><a href="SCHEMA_VALIDATION/FIRESTORE_API.md">Firestore REST API &amp; Security</a></li>
+<li><a href="SCHEMA_VALIDATION/GEN_ENDPOINT.md">LLM Generation Endpoint</a></li>
+</ul>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="./">service-compris</a></li>
+    <li><a class="doc-link" href="BETA/">Getting started</a></li>
+    <li><a class="doc-link" href="BLOG_COMPONENT/">Blog Component</a></li>
+    <li><a class="doc-link" href="CLOUD_FUNCTIONS/">Cloud Functions</a></li>
+    <li><a class="doc-link" href="ESM_MODULES/">ES Modules Endpoint</a></li>
+    <li><a class="doc-link" href="FIRESTORE_API/">Firestore REST API &amp; Security</a></li>
+    <li><a class="doc-link" href="GEN_ENDPOINT/">LLM Generation Endpoint</a></li>
+    <li><a class="doc-link" href="PAGE_COMPONENT/">Page Component</a></li>
+    <li><a class="doc-link" href="PREFETCH/">Prefetch &amp; SEO</a></li>
+    <li><a class="doc-link current" href="SCHEMA_VALIDATION/" aria-current="page">Schema Validation</a></li>
+    <li><a class="doc-link" href="STORED_ENDPOINT/">Storage File Endpoint</a></li>
+    <li><a class="doc-link" href="CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="DECISIONS/">Decisions</a></li>
+  </ul>
+  </nav>
+  <ul class="doc-navbar">
+    <li><a href="https://tosijs.net" data-icon="tosi">tosijs</a></li>
+    <li><a href="https://ui.tosijs.net" data-icon="tosi">tosijs-ui</a></li>
+    <li><a href="https://github.com/tonioloewald/tosijs-platform" data-icon="github">github</a></li>
+    <li><a href="https://www.npmjs.com/package/service-compris" data-icon="npm">npmjs</a></li>
+  </ul>
+  </tosi-doc-system>
+  <script src="iife.js?v=29ff81f2af7a"></script>
+</body>
+</html>

@@ -1,3 +1,5 @@
+<!--{"pin": "bottom", "order": 2, "description": "Numbered, dated architectural decisions: why the platform is shaped the way it is."}-->
+
 # Decisions
 
 Numbered, dated, self-contained architectural decisions. **ROADMAP.md is a plan and will be

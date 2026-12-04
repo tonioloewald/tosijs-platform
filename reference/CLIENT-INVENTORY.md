@@ -54,7 +54,7 @@ Everything below is read-only. The tosijs-ui sibling checkout exists at `../tosi
 
 Four things change the scope before the table:
 - **`src/page-editor.ts` is 0 bytes.** There is no page-editor UI anywhere, so there is nothing to extract from it.
-- **`src/youtube.ts` is never imported** (grep finds no `./youtube`). `docs/PAGE_COMPONENT.md:101` mentions a different tag, `<xin-youtube>`, which doesn't exist.
+- **`src/youtube.ts` is never imported** (grep finds no `./youtube`). `reference/PAGE_COMPONENT.md:101` mentions a different tag, `<xin-youtube>`, which doesn't exist.
 - **Most of `src/firebase.ts` is dead:** the direct-Firestore helpers `getRecords`, `listenRecords`, `syncRecords`, `setRecord`, `getVersions`, `deleteRecord` and friends (`firebase.ts:233-657`), plus `pathToUrl`, `getFileMetadata`, `logEvent` and `analytics`. Nothing outside the file uses them. The SDK is still live for Auth (sign-in plus the ID token on every request) and for Storage (the asset manager).
 - **Page components are placed by stored content, not code.** `<xin-blog>` and `<tosi-esm>` appear inside `page.source` (`initial_state/firestore/page.json:22,34`), and `xin-page` renders that source with `innerHTML` (`src/page.ts:33-42`).
 

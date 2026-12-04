@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://service-compris.tosijs.net/sitemap.xml

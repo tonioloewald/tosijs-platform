@@ -1,3 +1,5 @@
+<!--{"title": "service-compris", "pin": "top", "order": 0, "headTitle": "service-compris: a host from a JSON manifest", "description": "A JSON manifest becomes collections, schemas and access rules on a running host: Firebase, or one Bun process on SQLite."}-->
+
 # <img src="https://raw.githubusercontent.com/tonioloewald/tosijs-platform/main/assets/service-compris.png" width="48" height="48" alt="" align="top"> service-compris
 
 *Service compris* — service included. Also, **understood**, which is the reading that matters: this

@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="../doc-system.css?v=29ff81f2af7a" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>Storage File Endpoint — service-compris</title>
+  <meta name="description" content="The /stored endpoint serves files from the legacy folders of the default Cloud Storage bucket (blog/, public/, users/) via simple URL paths." />
+  <link rel="canonical" href="https://service-compris.tosijs.net/STORED_ENDPOINT/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="Storage File Endpoint — service-compris (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="service-compris" />
+  <meta property="og:title" content="Storage File Endpoint — service-compris" />
+  <meta property="og:description" content="The /stored endpoint serves files from the legacy folders of the default Cloud Storage bucket (blog/, public/, users/) via simple URL paths." />
+  <meta property="og:url" content="https://service-compris.tosijs.net/STORED_ENDPOINT/" />
+  <meta name="twitter:card" content="summary" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Storage File Endpoint","description":"The /stored endpoint serves files from the legacy folders of the default Cloud Storage bucket (blog/, public/, users/) via simple URL paths.","url":"https://service-compris.tosijs.net/STORED_ENDPOINT/","inLanguage":"en","dateModified":"2026-12-04T22:15:16.652Z","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
+  <link rel="icon" href="../service-compris.png" />
+<script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="no-code"</script>
+</head>
+<body>
+  <tosi-doc-system docs="../docs.json?v=572709edc41c" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
+  <article class="doc-content" data-doc="STORED_ENDPOINT.md">
+<h1 id="storage-file-endpoint">Storage File Endpoint</h1>
+<p>The <code>/stored</code> endpoint serves files from the <strong>legacy folders</strong> of the default Cloud Storage
+bucket (<code>blog/</code>, <code>public/</code>, <code>users/</code>) via simple URL paths.</p>
+<blockquote>
+<p><strong>New files belong in storage areas (<code>/blob</code>).</strong> As of 0.3.0, files with their own access rules
+live in storage areas (DECISIONS D21, BETA.md &quot;Store files&quot;). <code>/stored</code> remains for the existing
+<code>blog/</code> and <code>public/</code> files and the links that point at them.</p>
+</blockquote>
+<h2 id="overview">Overview</h2>
+<p>Instead of generating signed URLs client-side or using the Firebase Storage SDK, you can directly embed storage files using simple paths like <code>/stored/blog/image.webp</code>.</p>
+<h2 id="usage">Usage</h2>
+<pre><code class="language-html">&lt;!-- Direct in HTML --&gt;
+&lt;img src=&quot;/stored/blog/photo.webp&quot; alt=&quot;Photo&quot;&gt;
+&lt;video src=&quot;/stored/blog/demo.mp4&quot; controls&gt;&lt;/video&gt;
+&lt;a href=&quot;/stored/public/document.pdf&quot;&gt;Download PDF&lt;/a&gt;
+</code></pre>
+<pre><code class="language-typescript" data-highlighted><span class="token comment">// Or construct URLs programmatically</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> pathToStoredUrl <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'./firebase'</span>
+
+<span class="token keyword">const</span> imageUrl <span class="token operator">=</span> <span class="token function">pathToStoredUrl</span><span class="token punctuation">(</span><span class="token string">'blog/photo.webp'</span><span class="token punctuation">)</span>
+<span class="token comment">// Returns: '/stored/blog/photo.webp'</span>
+</code></pre>
+<h2 id="how-it-works">How It Works</h2>
+<ol>
+<li>Request comes to <code>/stored/{path}</code></li>
+<li>The path is percent-decoded and must lie inside a legacy folder (<code>blog/</code>, <code>public/</code>, <code>users/</code>;
+<code>LEGACY_FOLDERS</code> in <code>functions/src/legacy-storage.ts</code>). Anything else is a 404, exactly like a
+missing file.</li>
+<li>Function looks up the file in the project&#39;s <strong>default bucket</strong></li>
+<li>If the host can sign URLs: redirects to a signed URL (1 hour expiry)</li>
+<li>Otherwise (the emulator, or a functions service account without &quot;Service Account Token
+Creator&quot;): streams the file directly</li>
+</ol>
+<h2 id="caching">Caching</h2>
+<ul>
+<li>Signed URLs expire after 1 hour</li>
+<li>Response includes <code>Cache-Control: public, max-age=3300</code> (55 minutes)</li>
+<li>Browsers and CDNs cache the redirect, avoiding repeated function calls</li>
+<li>Subsequent requests within the cache window don&#39;t hit the function</li>
+</ul>
+<h2 id="mime-types">MIME Types</h2>
+<p>The endpoint determines content types from:</p>
+<ol>
+<li>File metadata stored in Firebase Storage</li>
+<li>Fallback to extension-based detection if metadata is <code>application/octet-stream</code></li>
+</ol>
+<p>Supported extensions include images (webp, png, jpg, gif, svg, avif), video (mp4, webm, mov), audio (mp3, wav, ogg), documents (pdf), and more. See <code>functions/shared/mime-types.ts</code> for the complete list.</p>
+<h2 id="error-responses">Error Responses</h2>
+<table>
+<thead>
+<tr>
+<th>Status</th>
+<th>Reason</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>400</td>
+<td>Not a <code>/stored/...</code> URL</td>
+</tr>
+<tr>
+<td>404</td>
+<td>File not found, or not in a legacy folder (indistinguishable on purpose)</td>
+</tr>
+<tr>
+<td>500</td>
+<td>Error reading file</td>
+</tr>
+</tbody></table>
+<h2 id="configuration">Configuration</h2>
+<p>The endpoint is configured in <code>firebase.json</code>:</p>
+<pre><code class="language-json" data-highlighted><span class="token punctuation">{</span>
+  <span class="token property">"hosting"</span><span class="token operator">:</span> <span class="token punctuation">{</span>
+    <span class="token property">"rewrites"</span><span class="token operator">:</span> <span class="token punctuation">[</span>
+      <span class="token punctuation">{</span>
+        <span class="token property">"source"</span><span class="token operator">:</span> <span class="token string">"/stored/**"</span><span class="token punctuation">,</span>
+        <span class="token property">"function"</span><span class="token operator">:</span> <span class="token string">"stored"</span>
+      <span class="token punctuation">}</span>
+    <span class="token punctuation">]</span>
+  <span class="token punctuation">}</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<h2 id="asset-manager-integration">Asset Manager Integration</h2>
+<p>The Asset Manager component uses <code>/stored</code> URLs when inserting images and media:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token comment">// When you click "Insert &lt;img>" in the asset manager:</span>
+<span class="token operator">&lt;</span>img alt<span class="token operator">=</span><span class="token string">"photo"</span> src<span class="token operator">=</span><span class="token string">"/stored/blog/photo.webp"</span> style<span class="token operator">=</span><span class="token string">"aspect-ratio: 1920 / 1080; width: 1920px;"</span><span class="token operator">></span>
+</code></pre>
+<p>The asset manager automatically:</p>
+<ul>
+<li>Detects image/video dimensions for aspect-ratio styling</li>
+<li>Generates appropriate HTML for images, video, and audio</li>
+<li>Copies <code>/stored</code> URLs to clipboard</li>
+</ul>
+<h2 id="emulator-support">Emulator Support</h2>
+<p>The Firebase Storage emulator doesn&#39;t support <code>getSignedUrl()</code>, so the function falls back to streaming the file directly. This is transparent to the client. Production does the same when the functions service account cannot sign URLs.</p>
+<h2 id="security">Security</h2>
+<p><code>/stored</code> uses the <strong>Admin SDK, so <code>storage.rules</code> never applies to it.</strong> It shares the bucket
+with <code>/blob</code>&#39;s storage areas, which have their own access rules. So it reads only an ALLOWLIST of
+legacy folders. A denylist of area keys missed exactly this reader in the 0.3.0 review. To add a
+folder, change both <code>functions/src/legacy-storage.ts</code> and <code>storage.rules</code>; a test checks they agree.</p>
+<p>Streamed files come from the site&#39;s own origin, so they are sent <code>nosniff</code>, and Hosting applies a
+sandbox CSP to <code>/stored/**</code> (an uploaded SVG cannot run script as the site). The function&#39;s own
+CSP is replaced by Hosting&#39;s, which is why the rule lives in <code>firebase.json</code>.</p>
+<h2 id="see-also">See Also</h2>
+<ul>
+<li><a href="../functions/src/stored.ts">functions/src/stored.ts</a> - Endpoint implementation</li>
+<li><a href="../functions/shared/mime-types.ts">functions/shared/mime-types.ts</a> - MIME type utilities</li>
+<li><a href="../src/asset-manager.ts">src/asset-manager.ts</a> - Asset manager component</li>
+</ul>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="../">service-compris</a></li>
+    <li><a class="doc-link" href="../BETA/">Getting started</a></li>
+    <li><a class="doc-link" href="../BLOG_COMPONENT/">Blog Component</a></li>
+    <li><a class="doc-link" href="../CLOUD_FUNCTIONS/">Cloud Functions</a></li>
+    <li><a class="doc-link" href="../ESM_MODULES/">ES Modules Endpoint</a></li>
+    <li><a class="doc-link" href="../FIRESTORE_API/">Firestore REST API &amp; Security</a></li>
+    <li><a class="doc-link" href="../GEN_ENDPOINT/">LLM Generation Endpoint</a></li>
+    <li><a class="doc-link" href="../PAGE_COMPONENT/">Page Component</a></li>
+    <li><a class="doc-link" href="../PREFETCH/">Prefetch &amp; SEO</a></li>
+    <li><a class="doc-link" href="../SCHEMA_VALIDATION/">Schema Validation</a></li>
+    <li><a class="doc-link current" href="../STORED_ENDPOINT/" aria-current="page">Storage File Endpoint</a></li>
+    <li><a class="doc-link" href="../CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="../DECISIONS/">Decisions</a></li>
+  </ul>
+  </nav>
+  <ul class="doc-navbar">
+    <li><a href="https://tosijs.net" data-icon="tosi">tosijs</a></li>
+    <li><a href="https://ui.tosijs.net" data-icon="tosi">tosijs-ui</a></li>
+    <li><a href="https://github.com/tonioloewald/tosijs-platform" data-icon="github">github</a></li>
+    <li><a href="https://www.npmjs.com/package/service-compris" data-icon="npm">npmjs</a></li>
+  </ul>
+  </tosi-doc-system>
+  <script src="../iife.js?v=29ff81f2af7a"></script>
+</body>
+</html>

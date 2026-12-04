@@ -1,3 +1,5 @@
+<!--{"description": "The /doc and /docs endpoints: reading, writing and listing documents, and how role-based access applies to each."}-->
+
 # Firestore REST API & Security
 
 tosijs-platform provides a secure REST API for Firestore access through Cloud Functions. This approach keeps your client bundle small and centralizes security logic on the server.

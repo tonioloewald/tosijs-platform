@@ -86,18 +86,18 @@ access: {
 
 > **Important**: Cloud Functions deployment is **required** for the platform to work. The Firestore rules file (`firestore.rules`) uses deny-all defaults because all access is mediated through the Functions layer.
 
-See [Firestore REST API & Security](docs/FIRESTORE_API.md) for complete documentation.
+See [Firestore REST API & Security](reference/FIRESTORE_API.md) for complete documentation.
 
 ## Documentation
 
 📚 **Core Concepts:**
-- [Firestore REST API & Security](docs/FIRESTORE_API.md) - `/doc`, `/docs` endpoints and role-based access
-- [ES Modules](docs/ESM_MODULES.md) - `/esm` endpoint and `<tosi-esm>` component for dynamic code loading
-- [Prefetch & SEO](docs/PREFETCH.md) - Server-side rendering for fast loads and search engines
+- [Firestore REST API & Security](reference/FIRESTORE_API.md) - `/doc`, `/docs` endpoints and role-based access
+- [ES Modules](reference/ESM_MODULES.md) - `/esm` endpoint and `<tosi-esm>` component for dynamic code loading
+- [Prefetch & SEO](reference/PREFETCH.md) - Server-side rendering for fast loads and search engines
 
 🧩 **Components:**
-- [Blog Component](docs/BLOG_COMPONENT.md) - Full-featured blog with Markdown editing
-- [Page Component](docs/PAGE_COMPONENT.md) - Generic HTML/component renderer
+- [Blog Component](reference/BLOG_COMPONENT.md) - Full-featured blog with Markdown editing
+- [Page Component](reference/PAGE_COMPONENT.md) - Generic HTML/component renderer
 
 ## Features
 
@@ -549,9 +549,9 @@ required). See the README's "Licence" section.
 
 ## Platform Documentation
 
-- **[Firestore REST API & Security](docs/FIRESTORE_API.md)** - How the REST endpoints work, access control, validation
-- **[ES Modules](docs/ESM_MODULES.md)** - Dynamic code loading via `/esm` endpoint
-- **[LLM Generation](docs/GEN_ENDPOINT.md)** - `/gen` endpoint for Gemini/ChatGPT text generation
-- **[Blog Component](docs/BLOG_COMPONENT.md)** - Built-in blog system, editing, publishing
-- **[Page Component](docs/PAGE_COMPONENT.md)** - Generic content renderer, static pages
-- **[Prefetch & SEO](docs/PREFETCH.md)** - Server-side rendering, meta tags, social media previews
+- **[Firestore REST API & Security](reference/FIRESTORE_API.md)** - How the REST endpoints work, access control, validation
+- **[ES Modules](reference/ESM_MODULES.md)** - Dynamic code loading via `/esm` endpoint
+- **[LLM Generation](reference/GEN_ENDPOINT.md)** - `/gen` endpoint for Gemini/ChatGPT text generation
+- **[Blog Component](reference/BLOG_COMPONENT.md)** - Built-in blog system, editing, publishing
+- **[Page Component](reference/PAGE_COMPONENT.md)** - Generic content renderer, static pages
+- **[Prefetch & SEO](reference/PREFETCH.md)** - Server-side rendering, meta tags, social media previews

@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="doc-system.css?v=29ff81f2af7a" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>ES Modules Endpoint — service-compris</title>
+  <meta name="description" content="Tosijs-platform provides a /esm endpoint for serving JavaScript ES modules stored in Firestore." />
+  <link rel="canonical" href="https://service-compris.tosijs.net/ESM_MODULES/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="ES Modules Endpoint — service-compris (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="service-compris" />
+  <meta property="og:title" content="ES Modules Endpoint — service-compris" />
+  <meta property="og:description" content="Tosijs-platform provides a /esm endpoint for serving JavaScript ES modules stored in Firestore." />
+  <meta property="og:url" content="https://service-compris.tosijs.net/ESM_MODULES/" />
+  <meta name="twitter:card" content="summary" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"ES Modules Endpoint","description":"Tosijs-platform provides a /esm endpoint for serving JavaScript ES modules stored in Firestore.","url":"https://service-compris.tosijs.net/ESM_MODULES/","inLanguage":"en","dateModified":"2026-12-04T22:15:16.635Z","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
+  <link rel="icon" href="service-compris.png" />
+<script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="no-code"</script>
+</head>
+<body>
+  <tosi-doc-system docs="docs.json?v=572709edc41c" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
+  <article class="doc-content" data-doc="ESM_MODULES.md">
+<h1 id="es-modules-endpoint">ES Modules Endpoint</h1>
+<p>tosijs-platform provides a <code>/esm</code> endpoint for serving JavaScript ES modules stored in Firestore. This enables dynamic code loading without deploying new builds.</p>
+<h2 id="overview">Overview</h2>
+<p>Store JavaScript code in the <code>module</code> collection and serve it as ES modules via the <code>/esm</code> endpoint. Modules are served with the correct <code>text/javascript</code> MIME type and can be dynamically imported by client code.</p>
+<h2 id="the-esm-endpoint">The <code>/esm</code> Endpoint</h2>
+<h3 id="usage">Usage</h3>
+<pre><code>GET /esm/{module-name}
+GET /esm/{module-name}.js
+GET /esm/{module-name}.jsx
+GET /esm/{module-name}.mjs
+</code></pre>
+<p>All variations return the same module. Extensions are stripped automatically.</p>
+<h3 id="example">Example</h3>
+<pre><code class="language-javascript" data-highlighted><span class="token comment">// Dynamic import</span>
+<span class="token keyword">const</span> mod <span class="token operator">=</span> <span class="token keyword">await</span> <span class="token keyword">import</span><span class="token punctuation">(</span><span class="token string">'/esm/my-module'</span><span class="token punctuation">)</span>
+mod<span class="token punctuation">.</span><span class="token function">doSomething</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+</code></pre>
+<h2 id="the-module-collection">The <code>module</code> Collection</h2>
+<p>Modules are stored in Firestore with the following structure:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">interface</span> <span class="token class-name">Module</span> <span class="token punctuation">{</span>
+  name<span class="token operator">:</span> <span class="token builtin">string</span>        <span class="token comment">// Unique module name (used in URL)</span>
+  source<span class="token operator">:</span> <span class="token builtin">string</span>      <span class="token comment">// JavaScript source code</span>
+  version<span class="token operator">:</span> <span class="token builtin">string</span>     <span class="token comment">// Semantic version (e.g., "1.0.0")</span>
+  revisions<span class="token operator">:</span> <span class="token builtin">number</span>   <span class="token comment">// Auto-incremented on source changes</span>
+  tags<span class="token operator">:</span> <span class="token builtin">string</span><span class="token punctuation">[</span><span class="token punctuation">]</span>      <span class="token comment">// Access control and visibility tags</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<h3 id="access-control">Access Control</h3>
+<p>Defined in <code>functions/src/module.ts</code>:</p>
+<ul>
+<li><strong>Public users</strong>: Can only read modules tagged with <code>&#39;public&#39;</code></li>
+<li><strong>Public list</strong>: Can only list modules tagged with both <code>&#39;public&#39;</code> and <code>&#39;visible&#39;</code></li>
+<li><strong>Developers</strong>: Full read/write/list access</li>
+</ul>
+<h3 id="creating-a-module">Creating a Module</h3>
+<pre><code class="language-typescript" data-highlighted><span class="token comment">// Via REST API (requires developer role)</span>
+<span class="token keyword">await</span> fb<span class="token punctuation">.</span>service<span class="token punctuation">.</span>module<span class="token punctuation">.</span><span class="token function">post</span><span class="token punctuation">(</span><span class="token punctuation">{</span>
+  name<span class="token operator">:</span> <span class="token string">'my-utils'</span><span class="token punctuation">,</span>
+  source<span class="token operator">:</span> <span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">
+    export const greet = (name) => \`Hello, \${name}!\`
+    export const add = (a, b) => a + b
+  </span><span class="token template-punctuation string">`</span></span><span class="token punctuation">,</span>
+  version<span class="token operator">:</span> <span class="token string">'1.0.0'</span><span class="token punctuation">,</span>
+  tags<span class="token operator">:</span> <span class="token punctuation">[</span><span class="token string">'public'</span><span class="token punctuation">,</span> <span class="token string">'visible'</span><span class="token punctuation">]</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span>
+</code></pre>
+<h3 id="validation-rules">Validation Rules</h3>
+<ul>
+<li><code>source</code> is required</li>
+<li><code>version</code> must be semantic (e.g., <code>1.0.0</code>)</li>
+<li><code>tags</code> must be an array</li>
+<li><code>revisions</code> is auto-incremented when source changes</li>
+</ul>
+<h2 id="the-tosi-esm-component">The <code>&lt;tosi-esm&gt;</code> Component</h2>
+<p>A web component for declaratively loading ES modules.</p>
+<h3 id="basic-usage">Basic Usage</h3>
+<pre><code class="language-html">&lt;tosi-esm module=&quot;my-module&quot;&gt;&lt;/tosi-esm&gt;
+</code></pre>
+<h3 id="attributes">Attributes</h3>
+<table>
+<thead>
+<tr>
+<th>Attribute</th>
+<th>Type</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>module</code></td>
+<td>string</td>
+<td><code>&#39;&#39;</code></td>
+<td>Module name to load</td>
+</tr>
+<tr>
+<td><code>version</code></td>
+<td>string</td>
+<td><code>&#39;&#39;</code></td>
+<td>Optional version (for future versioned modules)</td>
+</tr>
+<tr>
+<td><code>method</code></td>
+<td>string</td>
+<td><code>&#39;&#39;</code></td>
+<td>Method name to call from the imported module</td>
+</tr>
+<tr>
+<td><code>pass-reference</code></td>
+<td>boolean</td>
+<td><code>false</code></td>
+<td>Pass the element reference to the method</td>
+</tr>
+<tr>
+<td><code>status</code></td>
+<td>string</td>
+<td><code>&#39;idle&#39;</code></td>
+<td>Current status: <code>&#39;idle&#39;</code>, <code>&#39;loading&#39;</code>, <code>&#39;ready&#39;</code>, <code>&#39;error&#39;</code></td>
+</tr>
+</tbody></table>
+<h3 id="calling-module-methods">Calling Module Methods</h3>
+<p>Load a module and call one of its exported functions:</p>
+<pre><code class="language-html">&lt;tosi-esm module=&quot;my-renderer&quot; method=&quot;render&quot; pass-reference&gt;&lt;/tosi-esm&gt;
+</code></pre>
+<p>This will:</p>
+<ol>
+<li>Import <code>/esm/my-renderer</code></li>
+<li>Call <code>render(element)</code> where <code>element</code> is the <code>&lt;tosi-esm&gt;</code> element</li>
+</ol>
+<h3 id="example-module-with-render-method">Example Module with Render Method</h3>
+<pre><code class="language-javascript" data-highlighted><span class="token comment">// Stored in module collection as "my-renderer"</span>
+<span class="token keyword">export</span> <span class="token keyword">const</span> <span class="token function-variable function">render</span> <span class="token operator">=</span> <span class="token punctuation">(</span><span class="token parameter">element</span><span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token punctuation">{</span>
+  <span class="token keyword">const</span> div <span class="token operator">=</span> document<span class="token punctuation">.</span><span class="token function">createElement</span><span class="token punctuation">(</span><span class="token string">'div'</span><span class="token punctuation">)</span>
+  div<span class="token punctuation">.</span>textContent <span class="token operator">=</span> <span class="token string">'Dynamically inserted content'</span>
+  element<span class="token punctuation">.</span><span class="token function">after</span><span class="token punctuation">(</span>div<span class="token punctuation">)</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<h3 id="status-tracking">Status Tracking</h3>
+<p>The <code>status</code> attribute reflects the loading state and can be used for CSS styling:</p>
+<pre><code class="language-css">tosi-esm[status=&quot;loading&quot;] {
+  opacity: 0.5;
+}
+
+tosi-esm[status=&quot;error&quot;] {
+  display: none;
+}
+</code></pre>
+<h2 id="use-cases">Use Cases</h2>
+<h3 id="dynamic-widgets">Dynamic Widgets</h3>
+<p>Add interactive widgets to pages without rebuilding the app:</p>
+<pre><code class="language-html">&lt;tosi-esm module=&quot;weather-widget&quot; method=&quot;init&quot; pass-reference&gt;&lt;/tosi-esm&gt;
+</code></pre>
+<h3 id="ab-testing">A/B Testing</h3>
+<p>Load different module versions for testing:</p>
+<pre><code class="language-html">&lt;tosi-esm module=&quot;checkout-flow-v2&quot; method=&quot;render&quot; pass-reference&gt;&lt;/tosi-esm&gt;
+</code></pre>
+<h3 id="plugin-system">Plugin System</h3>
+<p>Allow users to extend functionality:</p>
+<pre><code class="language-javascript" data-highlighted><span class="token comment">// Admin creates a custom module</span>
+<span class="token keyword">await</span> fb<span class="token punctuation">.</span>service<span class="token punctuation">.</span>module<span class="token punctuation">.</span><span class="token function">post</span><span class="token punctuation">(</span><span class="token punctuation">{</span>
+  <span class="token literal-property property">name</span><span class="token operator">:</span> <span class="token string">'custom-analytics'</span><span class="token punctuation">,</span>
+  <span class="token literal-property property">source</span><span class="token operator">:</span> <span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">
+    export const track = (event) => {
+      // Custom tracking logic
+      console.log('Tracked:', event)
+    }
+  </span><span class="token template-punctuation string">`</span></span><span class="token punctuation">,</span>
+  <span class="token literal-property property">version</span><span class="token operator">:</span> <span class="token string">'1.0.0'</span><span class="token punctuation">,</span>
+  <span class="token literal-property property">tags</span><span class="token operator">:</span> <span class="token punctuation">[</span><span class="token string">'public'</span><span class="token punctuation">]</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span>
+</code></pre>
+<h2 id="future-versioned-modules">Future: Versioned Modules</h2>
+<blockquote>
+<p><strong>Note</strong>: Versioned module support is planned but not yet implemented.</p>
+</blockquote>
+<p>The endpoint will support semantic versioning:</p>
+<pre><code>GET /esm/my-module@1.0.0     # Exact version
+GET /esm/my-module@^1.0.0    # Compatible version
+GET /esm/my-module@latest    # Latest version
+</code></pre>
+<p>Versions will be stored as a subcollection of the module document.</p>
+<h2 id="security-considerations">Security Considerations</h2>
+<ol>
+<li><p><strong>Code Review</strong>: Modules contain executable code. Only allow trusted users (developers) to create/edit modules.</p>
+</li>
+<li><p><strong>CSP Headers</strong>: The default Content-Security-Policy allows <code>&#39;self&#39;</code> for scripts. Modules served from <code>/esm</code> are same-origin and work within this policy.</p>
+</li>
+<li><p><strong>Access Control</strong>: Use tags to control which modules are publicly accessible. Sensitive utilities should not have the <code>&#39;public&#39;</code> tag.</p>
+</li>
+<li><p><strong>Input Validation</strong>: Modules should validate any data they receive, especially when using <code>pass-reference</code>.</p>
+</li>
+</ol>
+<h2 id="shared-types">Shared Types</h2>
+<p>The <code>Module</code> interface is available in <code>functions/shared/module.ts</code>:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">import</span> <span class="token keyword">type</span> <span class="token punctuation">{</span> Module <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'../functions/shared/module'</span>
+</code></pre>
+<h2 id="see-also">See Also</h2>
+<ul>
+<li><a href="functions/src/module.ts">functions/src/module.ts</a> - Module collection configuration</li>
+<li><a href="functions/src/esm.ts">functions/src/esm.ts</a> - ESM endpoint implementation</li>
+<li><a href="src/tosi-esm.ts">src/tosi-esm.ts</a> - Client component</li>
+</ul>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="./">service-compris</a></li>
+    <li><a class="doc-link" href="BETA/">Getting started</a></li>
+    <li><a class="doc-link" href="BLOG_COMPONENT/">Blog Component</a></li>
+    <li><a class="doc-link" href="CLOUD_FUNCTIONS/">Cloud Functions</a></li>
+    <li><a class="doc-link current" href="ESM_MODULES/" aria-current="page">ES Modules Endpoint</a></li>
+    <li><a class="doc-link" href="FIRESTORE_API/">Firestore REST API &amp; Security</a></li>
+    <li><a class="doc-link" href="GEN_ENDPOINT/">LLM Generation Endpoint</a></li>
+    <li><a class="doc-link" href="PAGE_COMPONENT/">Page Component</a></li>
+    <li><a class="doc-link" href="PREFETCH/">Prefetch &amp; SEO</a></li>
+    <li><a class="doc-link" href="SCHEMA_VALIDATION/">Schema Validation</a></li>
+    <li><a class="doc-link" href="STORED_ENDPOINT/">Storage File Endpoint</a></li>
+    <li><a class="doc-link" href="CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="DECISIONS/">Decisions</a></li>
+  </ul>
+  </nav>
+  <ul class="doc-navbar">
+    <li><a href="https://tosijs.net" data-icon="tosi">tosijs</a></li>
+    <li><a href="https://ui.tosijs.net" data-icon="tosi">tosijs-ui</a></li>
+    <li><a href="https://github.com/tonioloewald/tosijs-platform" data-icon="github">github</a></li>
+    <li><a href="https://www.npmjs.com/package/service-compris" data-icon="npm">npmjs</a></li>
+  </ul>
+  </tosi-doc-system>
+  <script src="iife.js?v=29ff81f2af7a"></script>
+</body>
+</html>

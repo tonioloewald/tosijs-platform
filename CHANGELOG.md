@@ -1,3 +1,5 @@
+<!--{"pin": "bottom", "order": 1}-->
+
 # Changelog
 
 ## Unreleased
@@ -706,8 +708,8 @@ grants that anyone can claim — and nothing removes them.
    ```
 
    It reports **claimable** grants — role documents keyed on the old seed
-   addresses (`owner@gmail.com`, `admin@gmail.com`, `writer@gmail.com`,
-   `rando@gmail.com`), and FIXED sandbox identities (`sandbox-<role>`, `-pin`)
+   addresses (role-named Gmail addresses: `owner@`, `admin@`, `writer@`,
+   `rando@`), and FIXED sandbox identities (`sandbox-<role>`, `-pin`)
    whose password was once public — and separately, per-run verify leftovers,
    which are not claimable (random passwords) but worth deleting. Exit 1 means
    claimable grants; 3 means the Auth half could not be listed. Without the
@@ -765,7 +767,7 @@ grants that anyone can claim — and nothing removes them.
   receiving). Backfilling in `_created` order was declined: it reintroduces
   the clock ordering `seq` exists to replace.
 - **The seed granted `owner` to a real, claimable address** (#23 audit).
-  `initial_state` role documents keyed on `owner@gmail.com` et al. meant anyone
+  `initial_state` role documents keyed on role-named Gmail addresses (`owner@` et al.) meant anyone
   controlling that address could sign in to any host seeded from this repo as
   owner. Seeded roles now grant nothing and use RFC 2606 `.invalid`;
   `seed-safety.test.ts` asserts both.
@@ -780,7 +782,7 @@ grants that anyone can claim — and nothing removes them.
   old fixed id, which the REST API silently *creates* — a false red, and a
   stray author+admin grant left behind. It now reads the id from the minter,
   refuses to create on revoke, and deletes the per-run grant when it is done.
-- **The emulator integration suites depended on the seeded `owner@gmail.com`**
+- **The emulator integration suites depended on the seeded `owner@` Gmail address**
   and had been passing only because they skip without emulators. They now mint
   their own owner; 53 pass against emulators.
 

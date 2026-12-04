@@ -1,0 +1,945 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="doc-system.css?v=29ff81f2af7a" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>Decisions — service-compris</title>
+  <meta name="description" content="Numbered, dated architectural decisions: why the platform is shaped the way it is." />
+  <link rel="canonical" href="https://service-compris.tosijs.net/DECISIONS/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="Decisions — service-compris (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="service-compris" />
+  <meta property="og:title" content="Decisions — service-compris" />
+  <meta property="og:description" content="Numbered, dated architectural decisions: why the platform is shaped the way it is." />
+  <meta property="og:url" content="https://service-compris.tosijs.net/DECISIONS/" />
+  <meta name="twitter:card" content="summary" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Decisions","description":"Numbered, dated architectural decisions: why the platform is shaped the way it is.","url":"https://service-compris.tosijs.net/DECISIONS/","inLanguage":"en","dateModified":"2026-12-04T22:17:34.401Z","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
+  <link rel="icon" href="service-compris.png" />
+<script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="no-code"</script>
+</head>
+<body>
+  <tosi-doc-system docs="docs.json?v=572709edc41c" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
+  <article class="doc-content" data-doc="DECISIONS.md">
+<!--{"pin": "bottom", "order": 2, "description": "Numbered, dated architectural decisions: why the platform is shaped the way it is."}-->
+
+<h1 id="decisions">Decisions</h1>
+<p>Numbered, dated, self-contained architectural decisions. <strong>ROADMAP.md is a plan and will be
+rewritten; this file is a ledger and is append-only.</strong> When a decision is superseded, the entry
+stays and gains a <code>Superseded by</code> line — the reasoning is worth more than the conclusion, and a
+retracted decision that vanishes teaches nobody.</p>
+<p>Each entry names <strong>where it lands</strong>, because several of these constrain repos that do not exist yet
+(<code>tosijs-blog</code>, <code>tosijs-assets</code>) or belong to another leg (<code>tosijs-ui</code>, <code>tjs-lang</code>). At extraction
+time, carry the entry with the code.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>decision</th>
+<th>lands in</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><a href="#d1">D1</a></td>
+<td>Three legs; this repo is the service layer</td>
+<td>all</td>
+</tr>
+<tr>
+<td><a href="#d2">D2</a></td>
+<td>ajs rules stay pure predicates; transforms → ajs once the host exists</td>
+<td>this repo</td>
+</tr>
+<tr>
+<td><a href="#d3">D3</a></td>
+<td>The real root of trust is datastore access</td>
+<td>this repo</td>
+</tr>
+<tr>
+<td><a href="#d4">D4</a></td>
+<td><code>owner</code>/<code>super</code> add authority over rules, not power</td>
+<td>this repo</td>
+</tr>
+<tr>
+<td><a href="#d5">D5</a></td>
+<td>Access is a lattice: boolean visibility × schema projection</td>
+<td>this repo</td>
+</tr>
+<tr>
+<td><a href="#d6">D6</a></td>
+<td>Field-level access is a schema, not a field map</td>
+<td>this repo</td>
+</tr>
+<tr>
+<td><a href="#d7">D7</a></td>
+<td>Filter before limit</td>
+<td>this repo</td>
+</tr>
+<tr>
+<td><a href="#d8">D8</a></td>
+<td>Route contributions replace prefetch/sitemap endpoints</td>
+<td>this repo + tosijs-ui + components</td>
+</tr>
+<tr>
+<td><a href="#d9">D9</a></td>
+<td>Libraries as a service vend docs/examples/LLMs.txt</td>
+<td>this repo + tosijs-ui</td>
+</tr>
+<tr>
+<td><a href="#d10">D10</a></td>
+<td>SSR is public</td>
+<td>this repo + every route contributor</td>
+</tr>
+<tr>
+<td><a href="#d11">D11</a></td>
+<td>One definition of &quot;published&quot;</td>
+<td>tosijs-blog</td>
+</tr>
+<tr>
+<td><a href="#d12">D12</a></td>
+<td>Endpoints self-gate on their own tests</td>
+<td>this repo</td>
+</tr>
+<tr>
+<td><a href="#d13">D13</a></td>
+<td>Build on demand; validate the design against what is unbuilt</td>
+<td>all</td>
+</tr>
+<tr>
+<td><a href="#d14">D14</a></td>
+<td>Collections are data; no compiled authority, not even for owner</td>
+<td>this repo</td>
+</tr>
+<tr>
+<td><a href="#d15">D15</a></td>
+<td>Namespaces use <code>:</code>; a manifest may declare only its own</td>
+<td>this repo</td>
+</tr>
+<tr>
+<td><a href="#d16">D16</a></td>
+<td>Bootstrap by proving datastore access, not by a first-run secret</td>
+<td>this repo</td>
+</tr>
+<tr>
+<td><a href="#d17">D17</a></td>
+<td>Install v1 is declarative; <code>functions</code> is refused, not ignored</td>
+<td>this repo</td>
+</tr>
+<tr>
+<td><a href="#d18">D18</a></td>
+<td>Consumer order: virta, then the tjs-lang platform, then loewald.com</td>
+<td>all</td>
+</tr>
+<tr>
+<td><a href="#d19">D19</a></td>
+<td>loewald.com moves ahead of the tjs-lang backend (amends D18)</td>
+<td>all</td>
+</tr>
+<tr>
+<td><a href="#d20">D20</a></td>
+<td>An admin suite: data, rules, roles, assets; prompts are documents; RSS</td>
+<td>this repo + tosijs-ui + tosijs-blog</td>
+</tr>
+<tr>
+<td><a href="#d21">D21</a></td>
+<td>Files live in storage areas: collections with blob limits</td>
+<td>this repo</td>
+</tr>
+<tr>
+<td><a href="#d22">D22</a></td>
+<td>Setup: as few human steps as security allows; IAM only from code</td>
+<td>this repo</td>
+</tr>
+<tr>
+<td><a href="#d23">D23</a></td>
+<td>Render on store: SSR pages, nav, blog index, sitemap and RSS are rendered when content is written, served as stored files</td>
+<td>this repo (renderers → stored ajs later)</td>
+</tr>
+<tr>
+<td><a href="#d24">D24</a></td>
+<td>A post always names its author: the server fills an empty one from the writer, or refuses the write</td>
+<td>this repo + tosijs-blog</td>
+</tr>
+<tr>
+<td><a href="#d25">D25</a></td>
+<td>Server HTML of content is written fresh from an allowlist, never a parser&#39;s serialization</td>
+<td>this repo (renderers → stored ajs later)</td>
+</tr>
+<tr>
+<td><a href="#d26">D26</a></td>
+<td>Game rooms: one room interface, two backends (our own host, and Firebase as an option whose scale is unproven); relay-only first</td>
+<td>this repo + the room client + Manta</td>
+</tr>
+<tr>
+<td><a href="#d27">D27</a></td>
+<td>Rooms v1: our host only, on the preview box, with host-issued guest tokens; Firebase deferred (amends D26)</td>
+<td>this repo + tosijs-rooms</td>
+</tr>
+<tr>
+<td><a href="#d28">D28</a></td>
+<td>The blog and asset manager are installable extensions of the core, built and published from this repo (amends D1)</td>
+<td>this repo</td>
+</tr>
+<tr>
+<td><a href="#d29">D29</a></td>
+<td>Search for agents: <code>/.well-known/search</code> is a core feature, returning exactly what an anonymous listing returns</td>
+<td>this repo (mechanism) + each extension (its searchable collections)</td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="d1">D1</h2>
+<p><strong>Three legs; this repo is the service layer.</strong> <em>(2026-09-10, with tjs-lang)</em></p>
+<p>tosijs-ui owns build/docs/SEO. tjs-lang owns the transpiler, language and VM. <strong>This repo owns the
+service layer</strong>, and its core value is <em>RBAC · the universal endpoint · the data layer · stored
+functions with versioning and tests</em>. The blog and asset manager become separate front-end libraries
+on tosijs-ui — separate projects, not subdirectories.</p>
+<p><strong>Consequence:</strong> <code>src/blog.ts</code>, <code>src/asset-manager.ts</code> and the editors are not this repo&#39;s product.
+Work on them is migration preparation, not investment.
+<strong>Lands in:</strong> all three repos. → ROADMAP &quot;Three legs&quot;.
+<strong>Amended by <a href="#d28">D28</a></strong> (the blog and asset manager stay in this repo as installable
+extensions, and are its product).</p>
+<h2 id="d2">D2</h2>
+<p><strong>ajs rules stay pure boolean predicates; transform/field-strain/provenance/unique stay compiled
+TCB.</strong> <em>(2026-09-05, Phase 0)</em></p>
+<p>The alternative — rules returning transformed <code>newData</code> — is exactly the shape
+<a href="https://github.com/tonioloewald/tjs-lang/issues/52">tjs-lang#52</a> corrupts silently: a <code>beforeWrite</code>
+returning <code>{...data, revisions}</code> persists <code>{revisions}</code> alone. Data loss with a plausible payload.</p>
+<p><strong>Correction (2026-09-06):</strong> the original claim that predicates are &quot;entirely unaffected&quot; by #52 was
+<strong>false and fails open</strong> — <a href="https://github.com/tonioloewald/tjs-lang/issues/54">tjs-lang#54</a>.</p>
+<p><strong>SUPERSEDED (2026-09-12): transforms move to ajs. Blocked on the ajs host, not on a decision.</strong></p>
+<p>#52 and #54 were fixed in 0.13.12 (verified; the tripwires fired and became regression cases), so
+the <em>only</em> argument for compiled transforms — that ajs silently corrupted them — is gone. Recorded
+first as &quot;open for revisit&quot;, which was wrong: on inspection nothing argues for keeping them compiled
+as a permanent choice, and two things argue against it.</p>
+<ul>
+<li><strong>§6.1 requires it.</strong> &quot;Policy is not a sidecar&quot; is unsatisfiable while transforms ship with a
+deploy: a client cannot pin a policy version that lives in compiled code. Deploy atomicity depends
+on the transform being part of the versioned endpoint artifact.</li>
+<li><strong>Blast radius was the counter, and D12 answers it.</strong> A procedure that cannot install unless its
+own tests pass is a stronger gate than <code>tsc</code> plus review.</li>
+</ul>
+<p>So this is a <strong>settled direction awaiting a prerequisite</strong>, not an open question. The prerequisite is
+the ajs host; until it exists, transforms stay compiled because there is nowhere else to put them.</p>
+<p>Residual: <a href="https://github.com/tonioloewald/tjs-lang/issues/56">#56</a> (bare context bindings still
+return their own name) — neutralised at our boundary by interpreting rule results as
+<code>result === true</code>, never <code>!!result</code>.</p>
+<p>When the port happens: the rule half must also honour
+<a href="#d13">D13</a>(c) — meta-authority operations are unreachable from a procedure (now written into
+<code>UNIVERSAL-ENDPOINT.md</code> §4.3).
+<strong>Lands in:</strong> this repo. → <code>tjs-lang.baseline.test.ts</code> §5–§6.</p>
+<h2 id="d3">D3</h2>
+<p><strong>The real root of trust is datastore access, not a role we design.</strong> <em>(2026-09-06)</em></p>
+<p>Certain IAM roles read and write Firestore with no reference to our endpoints. That is the true root,
+it exists by construction, and inventing an out-of-band authority (an earlier draft proposed Firebase
+custom claims — <strong>retracted</strong>) would create a second root beneath an existing one.</p>
+<p>Two consequences: the break-glass path already exists (and is how the first <code>owner</code> is seeded), and
+our invariants defend against escalation <strong>through the API only</strong> — never against project-level
+access. State that scope plainly.
+<strong>Lands in:</strong> this repo. → ROADMAP &quot;Meta-authority&quot;.</p>
+<h2 id="d4">D4</h2>
+<p><strong><code>owner</code> is the in-system reflection of the Firestore account holder; <code>super</code> and <code>owner</code> add
+authority over the rules, not power over the site.</strong> <em>(2026-09-06)</em></p>
+<p><code>developer</code> is already effectively total access (module write ⇒ arbitrary JS via <code>/esm</code>), so there is
+nothing functional to grant above it. <code>super</code> = developer + may write <code>role</code>/<code>config</code>. <code>owner</code> =
+super + exclusively adds/removes <code>super</code> and transfers <code>owner</code>. Neither may assign or remove
+<code>owner</code>/<code>super</code> — that is owner-only.</p>
+<p>Circularity is broken by <strong>monotonicity: no write may increase the writer&#39;s own authority.</strong></p>
+<p><strong>Insufficient as stated — see <a href="#d13">D13</a>(c).</strong> That formulation holds for direct writes and fails
+for deferred ones: a procedure installed by a <code>super</code> and invoked by an <code>owner</code> runs with owner
+authority, so it can mint a <code>super</code> without its installer ever having raised their own authority.
+The correct statement is that monotonicity must hold over the <strong>composition</strong>, and the intended fix
+is that meta-authority operations are unreachable from a procedure.</p>
+<p><strong>FIXED AND DEPLOYED 2026-09-12.</strong> <code>role.ts</code> is owner-only; the escalation chain is severed at step
+one. The privilege-lifecycle tripwires flipped on contact and now assert the denial. Monotonicity
+itself — a <code>super</code> not being able to mint a peer — still needs D12&#39;s <code>isWriteAllowed</code>, and D13(c)
+records that it must hold over <em>deferred</em> execution too.</p>
+<p><strong>Demonstrated 2026-09-11</strong>, no longer inferred: <code>privilege-lifecycle.integration.test.ts</code> §12–13
+drive it end-to-end — an admin writes the role collection, self-grants <code>developer</code>, and the new role
+is live on the very next request. Those tests assert the CURRENT (wrong) behaviour deliberately, so
+the suite flips the day <code>role.ts</code> moves to owner-only.</p>
+<p><strong>Also found by the same file:</strong> removing a uid from <code>userIds</code> is <strong>not revocation</strong>. <code>getUserRoles</code>
+writes during a read — when the uid lookup misses it matches <code>contacts</code> by email and <em>re-appends the
+uid</em>. The grant is still real (roles and contacts are unchanged), so this is an operator footgun
+rather than an authorization bug: revoking means clearing <code>roles</code> or removing the contact, never just
+the uid.
+<strong>Lands in:</strong> this repo. → ROADMAP &quot;Meta-authority&quot;.</p>
+<h2 id="d5">D5</h2>
+<p><strong>Access is a lattice on two independent axes.</strong> <em>(2026-09-06)</em></p>
+<p><code>AccessFilterFunc</code> conflated row visibility with field projection, which is why role combination had
+no defined join. Split them:</p>
+<table>
+<thead>
+<tr>
+<th>axis</th>
+<th>value</th>
+<th>join across roles</th>
+<th>top</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>row visibility</td>
+<td>boolean</td>
+<td>OR</td>
+<td><code>true</code></td>
+</tr>
+<tr>
+<td>field projection</td>
+<td>schema</td>
+<td>union of properties</td>
+<td><code>ALL</code></td>
+</tr>
+</tbody></table>
+<p>Replaces the accidental rule, where precedence came from object-key order in each collection&#39;s
+<code>access</code> literal and a later entry <em>replaced</em> an earlier one — so holding more roles could grant
+less (demonstrated).</p>
+<p><strong>Audit:</strong> every production <code>AccessFilterFunc</code> is already a predicate returning the document
+unchanged; only the emulator-only demo fixture projects. So the split is nearly free.</p>
+<p><strong>Incomplete as stated — see <a href="#d13">D13</a>(b).</strong> This lattice covers the <strong>document</strong> axis only. It has
+no notion of a <em>capability</em> (migrations, storage, <code>/gen</code>, third-party APIs), which is
+role × capability → permitted invocation <em>and arguments</em>. Do not cite D5 as a complete access model
+until that third object type is designed.
+<strong>Open:</strong> union over schema <em>constraints</em> (<code>min</code>/<code>max</code>/<code>pattern</code>) is not obviously &quot;most permissive&quot;.
+<strong>Lands in:</strong> this repo. → ROADMAP &quot;The access lattice&quot;.</p>
+<h2 id="d6">D6</h2>
+<p><strong>Field-level access is a schema, not a <code>FieldAccessMap</code>.</strong> <em>(2026-08, re-affirmed 2026-09-06)</em></p>
+<p>Schema is guard <em>and</em> strainer, and it is type-sound. Critically it resolves the write case: a write
+field map would have to <strong>silently drop</strong> fields the author submitted, whereas a write <strong>schema
+rejects</strong> them, because tosijs-schema is strict about unexpected properties.</p>
+<p><strong>Interim:</strong> non-<code>ALL</code> write configs currently <strong>deny</strong> (fail closed) because the write path never
+applied them. That is scaffolding until write-schemas land.
+<strong>Lands in:</strong> this repo. → <code>UNIVERSAL-ENDPOINT.md</code> §178, TODO F1.</p>
+<h2 id="d7">D7</h2>
+<p><strong>Filter before limit.</strong> <em>(2026-09-06)</em></p>
+<p><code>.limit(n)</code> ran before the visibility filter, so a request for 10 published posts could return 3
+while 50 existed. Asking for n and getting fewer, with more available, is a wrong answer. Paging
+until n visible rows is right; if that becomes a performance problem, that is for later — assuming
+it is one is premature optimisation.</p>
+<p>Bounded by <code>MAX_FILTER_SCAN</code>, and <strong>exceeding the bound logs</strong> rather than silently truncating,
+because &quot;we stopped looking&quot; and &quot;there is nothing more&quot; must not look alike. Projection happens
+<em>after</em> filtering (projecting first stripped the field the predicate reads).
+<strong>Lands in:</strong> this repo. → <code>docs.ts</code>.</p>
+<h2 id="d8">D8</h2>
+<p><strong>Prefetch and sitemap stop being endpoints; they become route contributions.</strong> <em>(2026-09-10)</em></p>
+<p>A component registers a stored function and the platform invokes it for routes it claims. The blog
+provides a prefetch handler for routes matching its idea of a blog route; any component contributes
+sitemap entries.</p>
+<table>
+<thead>
+<tr>
+<th>concern</th>
+<th>owner</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>routing, deciding what needs SSR, JIT-vs-static</td>
+<td>tosijs-ui</td>
+</tr>
+<tr>
+<td>hosting, invoking and caching contributed functions</td>
+<td>this repo</td>
+</tr>
+<tr>
+<td>the handlers themselves</td>
+<td>the component</td>
+</tr>
+</tbody></table>
+<p><strong>Why structural, not tidy:</strong> the 2026-09-06 sitemap bugs were <em>drift</em> bugs — <code>sitemap.ts</code> had its
+own notion of &quot;published&quot; and its own notion of the host, both wrong. A contributing component has
+only one notion, so there is nothing to drift from.
+<strong>Lands in:</strong> this repo (mechanism), tosijs-ui (routing), each component (handlers).</p>
+<h2 id="d9">D9</h2>
+<p><strong>Libraries as a service: the same mechanism vends doc pages, examples and LLMs.txt.</strong>
+<em>(2026-09-10)</em></p>
+<p>A library shipped through the platform contributes its documentation surface as routes backed by
+stored functions. With <code>/esm</code> already serving modules from Firestore, a library becomes <strong>wholly
+data</strong> — code, docs, examples and tests, stored and versioned, served with no deploy. Composes with
+D12: a library version whose tests fail should not become servable.
+<strong>Lands in:</strong> this repo (mechanism), tosijs-ui (authoring/build).</p>
+<h2 id="d10">D10</h2>
+<p><strong>SSR is public.</strong> <em>(2026-09-10)</em></p>
+<p>The point of SSR is SEO, not speed — the site is fast, lean and cache-friendly without it, and
+authenticated users get the hydrated SPA. So server-rendered output is by definition the public view.</p>
+<p>This <strong>retires</strong> the &quot;authority in the read/cache key&quot; question rather than solving it: there is no
+per-principal SSR, so no cache needs an authority key.</p>
+<p><strong>Enforced structurally</strong>, at <code>getPrefetchData</code>&#39;s single invocation point via <code>asPublicRequest</code>, so a
+contributed handler cannot render privileged content whoever wrote it. It was reachable before:
+<code>blog.ts</code> built its post pools with the caller&#39;s roles and wrote them to <code>config/blog-cache</code>, which
+is publicly readable, while <code>author</code>/<code>owner</code> hold <code>list: ALL</code> on <code>post</code>.
+<strong>Lands in:</strong> this repo (enforcement) + every route contributor (D8).</p>
+<h2 id="d11">D11</h2>
+<p><strong>One definition of &quot;published&quot;, shared by client and server.</strong> <em>(2026-09-06)</em></p>
+<p><code>unpublish()</code> writes <code>date = &#39;&#39;</code>; the server&#39;s list guard tested <code>date !== undefined</code>. <code>&#39;&#39; !== undefined</code> is true, so <strong>57 production drafts were served to anonymous callers</strong>. Three things mean
+&quot;empty&quot; here — <code>undefined</code>, <code>&#39;&#39;</code>, and a <em>boxed tosijs proxy scalar</em> (an object, therefore truthy) —
+and code kept picking one.</p>
+<p><code>isPublished()</code> in <code>functions/shared/post.ts</code> coerces with <code>String(v ?? &#39;&#39;).trim()</code>, plus an
+<code>UNPUBLISHED_DATE</code> sentinel so the written value and the tested value cannot drift. Deliberately
+<strong>not</strong> a parseability check: a mistyped date should render oddly, not silently unpublish a live post.</p>
+<p><strong>Related decision:</strong> drafts are <strong>unlisted, not secret</strong> — public <code>read</code> on <code>post</code> is intentional so
+a draft can be shared for comment. The property to protect is <em>not findable by accident</em>, which is
+why the sitemap must exclude them (it was advertising all 57).
+<strong>Lands in:</strong> tosijs-blog. Carry <code>isPublished</code> with the blog code.</p>
+<h2 id="d12">D12</h2>
+<p><strong>Endpoints self-gate: a stored procedure ships with its own tests and cannot install if they fail.</strong>
+<em>(2026-09-05, elevated 2026-09-10)</em></p>
+<p>Because a procedure is data, its tests are data too — they version together, with no CI-vs-prod gap.
+Because ajs is deterministic with injectable (mockable) capabilities, those tests are pure and
+runnable <strong>server-side at install time</strong>. So the server can refuse a procedure whose own tests fail:
+a gate inside the install path cannot be skipped at 11pm.</p>
+<p>D1 elevates this from a nice property to <strong>stated core value</strong> (&quot;stored functions with versioning
+and tests&quot;) — it is what a plain Cloud Function cannot offer.</p>
+<p><strong>Caveats to design against:</strong> the gate proves &quot;its own tests pass&quot;, not correctness (so §6.1&#39;s
+<em>generated</em> property tests matter more than author-written ones); install-time execution runs author
+code and needs its own fuel/quota budget or installing is a denial-of-wallet vector; and mocked
+capabilities mean the gate verifies logic, not integration, so the mocks belong to the platform&#39;s
+trusted surface.
+<strong>Lands in:</strong> this repo. → ROADMAP &quot;Self-gating endpoints&quot;.</p>
+<h2 id="d13">D13</h2>
+<p><strong>Implement only what is needed, when it is needed — but validate the design against the pieces that
+are not built yet.</strong> <em>(2026-09-12)</em></p>
+<p>The two halves are load-bearing together. Building ahead of evidence is the error the sovereign
+analysis argues against; designing without the unbuilt pieces in mind is how a model gets a shape
+that cannot express them, discovered at the point where changing it is expensive.</p>
+<p>So: no sockets, no rooms, no capability system today. But the RBAC model and the architecture get
+checked against them <em>now</em>, while a change costs a paragraph rather than a migration.</p>
+<p><strong>First validation pass, 2026-09-12</strong> — checking the current design against sockets, rooms,
+migrations, stored procedures and third-party capabilities. Two gaps and one defect found:</p>
+<p><strong>(a) <code>COLLECTIONS</code> registers only at import time, so ephemeral collections are unrepresentable.</strong>
+<em>(Closed by <a href="#d14">D14</a>, 2026-09-19 — the registry resolves configs from data, and <a href="#d15">D15</a> gives
+the access model the namespace this paragraph asks for. The prediction was exact.)</em>
+Every collection is a module-scope assignment (<code>COLLECTIONS.post = {…}</code>). Rooms (§D-games) and
+§7.4&#39;s test fixtures both need <em>runtime</em> registration. The access model itself is fine; the
+<strong>registry</strong> is not — and B3 proved registration is security-relevant, since a demo collection with
+<code>write: ALL</code> for <code>public</code> shipped to production. §8 already requires that an ephemeral backend&#39;s
+capabilities be &quot;scoped to only its own ephemeral collections — an invariant, not an emergent
+property&quot;, and a flat global namespace cannot express that. <strong>Implication:</strong> ephemeral collections
+need a <em>namespace the access model understands</em> (e.g. a hard <code>ephemeral/&lt;owner-id&gt;/…</code> prefix rule),
+so the scoping is structural rather than a convention someone has to honour.</p>
+<p><strong>(b) The access model has no notion of a capability at all.</strong> It is role × collection × method →
+access. Migrations (§7.3&#39;s deliberately unusual widen-scope-keep-validation shape), storage, <code>/gen</code>
+and third-party APIs are all role × <strong>capability</strong> → permitted invocation <em>and permitted arguments</em>.
+So <strong>D5&#39;s lattice is incomplete as stated</strong>: it describes the document axis only. It should either
+say so explicitly or grow a third object type. Not urgent — nothing ships on it — but the lattice
+should not be cited as complete.</p>
+<p><strong>(c) DEFECT — monotonicity does not survive deferred execution.</strong> D4 states &quot;no write may increase
+the writer&#39;s own authority&quot;, which holds for direct writes. A stored procedure (D12) is a write
+<em>now</em> that executes <em>later</em>, and §2.1 says procedures run with the <strong>caller&#39;s</strong> capabilities. So a
+<code>super</code> may install a procedure that writes to <code>role</code>; when an <code>owner</code> invokes it, it runs with
+owner authority and can mint a <code>super</code> — which D4 says only an owner may do. The installer never
+increased their own authority, so monotonicity as written is satisfied while the property it exists
+to protect is defeated. Classic confused deputy.</p>
+<p><em>Fix — chosen 2026-09-12 and written into <code>UNIVERSAL-ENDPOINT.md</code> §4.3.</em> The cheapest option: meta-authority operations
+(mutating <code>role</code>, <code>super</code>, <code>owner</code>) are <strong>not reachable from a procedure at all</strong>; they require a
+direct, attributed write. That keeps D3&#39;s &quot;root acts through the paved path&quot; while removing the one
+place deferral is dangerous. The alternatives — intersecting caller and installer capabilities, or
+refusing to invoke a procedure you cannot read — are more general and more restrictive, and can be
+revisited if a case demands them. <strong>The general statement to adopt:</strong> <em>authority to install is not
+authority to execute, and monotonicity must hold over the composition, not over each write
+separately.</em></p>
+<p><strong>Also noticed:</strong> the join over <em>constraints</em> is one open question wearing two hats — schema
+projection union (D6) and capability-argument union (b) are the same problem. Solve once.
+<strong>Lands in:</strong> all repos (the discipline); this repo (the three findings).</p>
+<hr>
+<h2 id="d14">D14</h2>
+<p><strong>Collection configuration is DATA, resolved through the privileges model. Nothing about what a host
+can do is fixed outside the system — except owner authority, which is outside our control anyway.</strong>
+<em>(2026-09-19, owner)</em></p>
+<p><code>COLLECTIONS</code> was a module-level map populated by import-time side effects, so a host&#39;s capabilities
+were fixed at build time. An install system cannot exist on top of that: a collection has to be
+definable by writing a document.</p>
+<p>Consequences, in order of how much they change:</p>
+<p><strong>There are no platform collections, only installed ones.</strong> The registry makes no distinction
+between <code>post</code> and <code>virta:task</code>; bare names simply belong to the platform&#39;s own namespace. This
+collapses &quot;dogfood the blog as a manifest&quot; from a milestone into the normal case — there is no other
+case.</p>
+<p><strong>No compiled authority, including for <code>owner</code>.</strong> There is deliberately no <code>owner ⇒ ALL</code> escape
+hatch anywhere. Owner&#39;s real power is datastore access (D3), which lives outside anything this code
+can grant or revoke, and this ledger already retracted one design (Firebase custom claims) for
+inventing an in-system second root. A compiled bypass would be exactly that. So an empty or
+unreadable config store <strong>fails closed</strong>: every collection undefined, <code>/doc</code> denies everything, and
+the only way back is the datastore — which is the recovery story D3 already describes.</p>
+<p><strong>The bootstrap is not circular.</strong> Reading configs is a privileged <em>internal</em> read, not a <code>/doc</code>
+request, so it is not governed by the configs it fetches. Not a new mechanism: <code>getUserRoles</code> has
+always read <code>role</code> this way. Internal reads are infrastructure; the access model governs external
+requests.</p>
+<p><strong>One bad config must not take down the host.</strong> Configs compile independently and a failure is
+isolated to its own collection. Otherwise a typo becomes an outage — and anyone who could get one
+malformed document stored could deny the entire service.</p>
+<p><strong>Invalidation has to actually take effect.</strong> <code>invalidate()</code> alone clears only the instance that
+handled the request; every other instance keeps serving the old rules until its TTL expires, which
+for a revocation is precisely the wrong failure. Hence a cheap <code>epoch()</code> probe: each instance
+re-checks one small value every few seconds and reloads only when it moved. Rules propagate in
+seconds. <strong>Identity revocation does not</strong> — <code>verifyIdToken</code> is still called without
+<code>checkRevoked: true</code>, so an already-issued token outlives a revoked role by up to an hour. You can
+change what anyone may do almost instantly; you cannot yet instantly stop being someone.</p>
+<p>Still outside the data model and still to move: <code>ROLES</code> is a closed const, and <code>PRIVILEGED_ROLES</code>
+(who sees real errors rather than opaque 404s) is a hardcoded list that is already stale —
+<code>configurator</code> is missing from it.</p>
+<hr>
+<h2 id="d15">D15</h2>
+<p><strong>A namespace is separated by <code>:</code>, and a manifest may declare only its own.</strong> <em>(2026-09-18)</em></p>
+<p><code>/</code> was the obvious separator and is wrong: it is already the sub-collection separator.
+<code>collectionPath()</code> splits document paths on <code>/</code> and keeps the even segments, so <code>virta/task</code> is
+indistinguishable from &quot;sub-collection <code>task</code> of collection <code>virta</code>&quot; — pinned as a test, because the
+collision is silent rather than an error. <code>:</code> rides inside one segment, so path parsing, <code>/doc?p=</code>,
+<code>/docs?p=</code> and sub-collections all work unchanged, and it is legal in a Firestore collection id and
+in a query value.</p>
+<p>The gate has two independent rules: <strong>any bare name belongs to the platform</strong> — not merely the names
+on a known list, so adding a platform collection later needs no edit here — and a namespaced name
+must match the declaring manifest. Near-miss namespaces (<code>virta</code> vs <code>virta2</code>) are refused explicitly,
+since prefix confusion is how such checks usually leak.</p>
+<p><code>role</code> and <code>module</code> are the ones that matter: whoever writes <code>role</code> rewrites the input to their own
+authorization (D4), and <code>module</code> documents are served as executable JavaScript by <code>/esm</code>. Either
+claimed by a manifest is a site takeover, not a name clash.</p>
+<p>Logical→physical mapping is the identity function today and exists anyway, so a substrate whose
+naming rules differ (Postgres table names cannot contain <code>:</code>) is a change in one file.</p>
+<hr>
+<h2 id="d16">D16</h2>
+<p><strong>A fresh host bootstraps by proving datastore access, not by holding a first-run secret.</strong>
+<em>(2026-09-19)</em></p>
+<p>The obvious design hands the deployer a secret at first boot. It has a leak window, a
+who-holds-it-in-CI problem, and no recovery story once lost.</p>
+<p>Instead: the endpoint publishes a <strong>nonce</strong> at an unauthenticated GET; the claimant writes it into a
+designated document <strong>directly in the datastore</strong> (console, gcloud, psql); the endpoint compares,
+mints <code>configurator</code>, rotates the nonce and clears the proof.</p>
+<p>Nothing secret is published. The proof is not <em>knowing</em> the nonce — it is being able to <strong>write</strong> it
+where only the datastore holder can write, and <code>firestore.rules</code> is deny-all so no API path reaches
+that document. It is therefore re-runnable, which doubles as break-glass recovery, and
+substrate-portable, since &quot;console access&quot; becomes &quot;a psql prompt&quot; without changing the ceremony. It
+is D3 made operational rather than an authority we invented.</p>
+<p><strong>Rotation is load-bearing.</strong> Without it the proof stays in the datastore and the next authenticated
+caller claims for free, converting a one-time ceremony into a standing back door.</p>
+<p>Failure directions chosen deliberately: an absent or unparseable <code>issuedAt</code> counts as <strong>expired</strong>
+rather than fresh; an empty proof does not match an empty nonce; an unauthenticated claim is refused
+because a grant must be attributable. Comparison is a plain <code>===</code> on purpose — a timing oracle leaks
+the nonce, and the nonce is published.</p>
+<p><code>configurator</code> is a separate role, not folded into <code>owner</code>: a host can then delegate &quot;may install
+libraries&quot; without handing over the data, and an install appears in the ledger as its own act. It
+cannot appoint another configurator, because <code>role</code> is owner-only (D4).</p>
+<hr>
+<h2 id="d17">D17</h2>
+<p><strong>Install v1 is declarative. A manifest carrying <code>functions</code> is REFUSED, not ignored.</strong> <em>(2026-09-18)</em></p>
+<p>A manifest carries schemas, an access lattice, unique constraints, derive ops and capability
+requests — all serializable. No stored ajs: tjs-lang is a validated but unwired dependency, and
+tjs-lang#52/#54 corrupt transforms <em>and</em> predicates silently while upstream coerces a corrupted
+result to a GRANT. Shipping caller-authored code on that is not a trade worth making.</p>
+<p><em>Status (2026-11-19):</em> those bugs are fixed (#52 and #54 in 0.13.12; bare bindings in 0.14.0, now
+pinned), so this reason for refusing <code>functions</code> is gone. The refusal stands until stored ajs has
+a host; lifting it is its own decision.</p>
+<p>Refusing rather than ignoring matters: silently dropping the executable half of someone&#39;s manifest
+and reporting success is the worst available outcome.</p>
+<p>Two measured tosijs-schema defects shape the format, and neither is guessable by a manifest author:</p>
+<ul>
+<li><strong><code>$predicate</code> fails OPEN and is invisible to the gate.</strong> With no evaluator registered it accepts
+anything, and because it is <em>in</em> the enforced keyword set <code>unenforcedKeywords()</code> returns <code>[]</code> for
+it. Refused by name, at any depth. This is the one that could be weaponised deliberately: a schema
+that looks validated and validates nothing.</li>
+<li><strong><code>contains</code> is accepted but not enforced</strong>, which is precisely the rule <code>page</code> and <code>module</code> use
+for row visibility. So visibility <strong>cannot</strong> be a schema; it is a small closed predicate vocabulary
+instead. That one <em>is</em> caught generically.</li>
+</ul>
+<p>Transforms are a closed registry of parameterised ops (<code>slug</code>, <code>shortId</code>, <code>now</code>, <code>principal</code>,
+<code>constant</code>) plus <code>envelope.version.bumpOn</code>. The manifest <em>selects</em> a transform; it never carries
+code. <code>bumpOn</code> removes a bug class rather than a bug: the caller cannot send the revision field, so
+the hand-written branch that once erased a module&#39;s history has nowhere to live.</p>
+<p>An unknown visibility op <strong>denies</strong>, and <code>all: []</code> is refused — a predicate nobody understands, or a
+vacuously true one, must never read as permission.</p>
+<hr>
+<h2 id="d18">D18</h2>
+<p><strong>Consumer order: virta first, then the tjs-lang platform backend, then loewald.com.</strong> <em>(2026-09-19,
+owner)</em></p>
+<p>Supersedes the earlier &quot;blog first&quot; ordering, which argued the blog is the better first customer
+because it has a known-correct oracle and cannot be bent to fit a weak format.</p>
+<p>That reasoning was about <em>format validation</em>; it ignored <em>risk</em>. loewald.com is a live site with a
+decade of real data, so it is the worst place to learn what the install system gets wrong.
+<strong>tosijs-virta is greenfield — there is nothing to lose.</strong> It is the guinea pig: unblock it
+completely, let it try to get real work rolling, expect immediate adoption pain, and patch rapidly.</p>
+<p>The <strong>tjs-lang platform backend</strong> is then the second consumer — languages-as-a-service,
+blueprints/components-as-a-service, libraries-as-a-service, unbundled development. It is <em>lower risk
+and higher demand</em> than loewald.com, which makes it a better second adopter than the blog on both
+counts.</p>
+<p>loewald.com comes last, after two consumers have shaken the design out, and is migrated to discrete
+pieces rather than converted in place.</p>
+<p>Immediate consequence: <strong>the <code>/doc</code> swap for platform collections is NOT on virta&#39;s critical path.</strong>
+Installed collections are what virta needs; <code>post</code>/<code>page</code>/<code>module</code> can stay compiled until their
+turn. A production-touching migration was about to be done for a consumer that does not require it.</p>
+<h2 id="d19">D19</h2>
+<p><strong>loewald.com moves ahead of the tjs-lang platform backend.</strong> <em>(2026-09-25, owner)</em> Amends D18&#39;s
+order: <strong>virta, then loewald.com, then the tjs-lang platform backend.</strong></p>
+<p>D18 put the blog last on risk grounds. Since then virta has exercised everything the blog needs:
+collections, public reads, attributed writes, provenance, sequencing and install. The surface the
+tjs-lang backend depends on most, <code>/esm</code> and libraries-as-a-service, is one the blog barely uses.
+So the blog is now the lower-demand consumer of what is already proven, and tjs-lang would be the
+first real test of what is not.</p>
+<p>D18&#39;s other half stands: the blog is migrated in discrete pieces, not converted in place. In
+order: a catch-up deploy of current platform code (compiled configs, rehearsed on a clone); then
+the deferred swap of the bare-name collections to the registry&#39;s seeded configs (measured on the
+clone first); client extraction to <code>tosijs-blog</code> later, per ROADMAP.</p>
+<hr>
+<h2 id="d20">D20</h2>
+<p><strong>An admin suite for what every host needs: data, rules, roles and assets.</strong> <em>(2026-09-28, owner)</em></p>
+<p>Every host needs to manage its data, its rules, its roles and its files, and most platforms do it
+half-heartedly. Firebase&#39;s console is a standing annoyance and knows nothing about our schemas or
+access rules. So the platform grows its own tools, as exported components:</p>
+<ul>
+<li>a <strong>data manager</strong>: general-purpose, schema-aware CRUD (tosijs-ui <code>tosiCrud</code> + <code>tosiSchemaForm</code>);</li>
+<li>a <strong>rules manager</strong>: create collections and manage their schemas and access rules;</li>
+<li>the <strong>role manager</strong>, extracted as a component that works on the built-in roles and is designed
+to be extended;</li>
+<li>the <strong>asset manager</strong> (tosijs-assets), alongside them.</li>
+</ul>
+<p><strong>The schema editor goes upstream to tosijs-ui</strong> (tosijs-ui #2454), writing <code>x-tosi</code> annotations
+that <code>tosiSchemaForm</code> honours. They are presentation only, never correctness: hidden, locked,
+widget, class, and sections (a named, optionally collapsed grouping; a nested object is an
+implicit section). tosijs-schema treats <code>x-</code> keywords as annotations, so manifests accept them;
+the <code>ui:*</code> style other libraries use is refused.</p>
+<p>Two content decisions made with it:</p>
+<ul>
+<li><strong>AI prompts are documents</strong> in a collection, owned or shared like any other. They are not
+hard-coded in the client or in tosijs-blog config. <code>gen</code> runs a prompt by reference, under the
+caller&#39;s access to that prompt.</li>
+<li><strong>RSS, with enclosures.</strong> Feed items carry media enclosures, which gives podcasts for free.</li>
+</ul>
+<p>Open: where the suite lives and what it is called. Board: #2448 (epic), #2449-#2453.</p>
+<hr>
+<h2 id="d21">D21</h2>
+<p><strong>Files live in storage areas: collections with blob limits.</strong> <em>(2026-09-29, owner; shipped in
+0.3.0)</em></p>
+<p>A <strong>storage area</strong> is a namespaced collection with <code>blob: {maxBytes, contentTypes?}</code>. Each file has
+a metadata document, and the area&#39;s access rules are the files&#39; access rules. There is no second
+permission system for files (owner: &quot;the namespace/bucket works like a collection for permissions
+purposes&quot;).</p>
+<ul>
+<li><strong>Public vs private is derived, not declared.</strong> An area is public when <code>public</code> has
+unconditional read. The blog needs two classes, <code>blog:public</code> and <code>blog:private</code>, and they are
+two areas, not a flag.</li>
+<li><strong>The server measures size and hash.</strong> Object keys carry the content hash, and metadata is
+committed before an old object is removed. So a metadata document always means its file exists;
+a crash can orphan an object, never corrupt one.</li>
+<li><strong>Metadata is written only through <code>/blob</code>.</strong> <code>/doc</code> and <code>/docs</code> refuse writes to an area.</li>
+<li><strong>A caller who cannot read a file gets answers independent of what is stored.</strong> No
+<code>unchanged</code>, the same <code>409</code> in an immutable area, and no faster path when a guess matches.</li>
+<li><strong>Everything else that reads the bucket reads an ALLOWLIST</strong> of legacy folders (<code>blog/</code>,
+<code>public/</code>, <code>users/</code>): <code>storage.rules</code> and <code>/stored</code>. A denylist of area keys was patched twice
+in the 0.3.0 reviews and still missed a reader (<code>/stored</code>, which uses the Admin SDK and ignores
+<code>storage.rules</code>). Before claiming an area is unreachable, list every reader of the bucket.</li>
+<li><strong>Files served from the site&#39;s origin are sandboxed by Hosting</strong>, not only by the function.
+Hosting&#39;s site-wide CSP replaces a CSP a function sets.</li>
+<li><strong>One bucket for now.</strong> Areas could map to buckets later (owner: namespaces &quot;might even
+correspond to buckets&quot;); the allowlist is what keeps a shared bucket safe meanwhile.</li>
+<li><strong>Migration renames</strong> (owner, 2026-10-01): existing files whose names <code>/blob</code> refuses get clean
+names on the way in. The originals stay, so old links keep working.</li>
+</ul>
+<p>The <code>blob</code> <em>capability</em> in manifests is superseded by this; the installer says so. Reviews:
+<code>reviews/0.3.0-storage-areas*.md</code>.</p>
+<hr>
+<h2 id="d22">D22</h2>
+<p><strong>Setup: as few human steps as security allows; cloud IAM only from code.</strong> <em>(2026-09-30, owner)</em></p>
+<p>The goal is the simplest setup possible without sacrificing security, and without leaning on
+Google Cloud&#39;s (or anyone&#39;s) convoluted permission model. Our authority model (roles, grants,
+tokens, storage areas) is data the platform owns. The cloud&#39;s IAM is plumbing.</p>
+<ul>
+<li><strong>The only human steps are the ones that are about a human:</strong> creating the project and billing
+(money); enabling the Google sign-in provider (Firebase only creates its OAuth client in the
+console); and claiming the host (authority starts with a person signing in, D16).</li>
+<li><strong>Every cloud permission the platform needs is declared in code or applied by the provisioner</strong>,
+never by hand afterwards. Endpoints declare <code>invoker: &#39;public&#39;</code> and every deploy re-applies it;
+a one-off binding was lost twice in practice. A future signed-URL grant goes in the provisioner.</li>
+<li><strong>Deploying ships the whole host, then checks it from outside</strong> (<code>bun run deploy</code>). A release
+that changes code and rules together must ship both.</li>
+<li><strong>Post-setup ceremonies become pages, not consoles:</strong> a one-click <code>/claim</code> (#2489) and an
+install consent page (#2490). <code>configurator</code> power never leaves the browser.</li>
+</ul>
+<p>Lands as: <code>functions/src/endpoint-options.ts</code>, <code>scripts/deploy.js</code>, <code>scripts/provision-sandbox.js</code>,
+and the two board tasks.</p>
+<hr>
+<h2 id="d23">D23</h2>
+<p><strong>Render on store: pages and shared fragments are rendered when content is written, not when it
+is read.</strong> <em>(2026-10-01, owner)</em> Refines the SSR half of ROADMAP Phase 3 and D8.</p>
+<p>Today every uncached visit re-runs several Firestore queries in <code>prefetch</code>: the page, <code>config/app</code>,
+the visible-pages list for the nav, the blog cache. Its handlers once raced each other (fixed
+2026-09-30). The sitemap streams every post on every request, uncached. Instead:</p>
+<ul>
+<li><strong>On write</strong> (after the commit, from the hooks the registry already names), the affected
+artifacts are re-rendered <strong>as the public user</strong> and stored in a public storage area:<ul>
+<li>the <strong>per-route page</strong>: its <code>&lt;head&gt;</code> (title, description, social tags) and its own data;</li>
+<li>the <strong>nav fragment</strong> (<code>appConfig</code> + visible pages): shared by every page, so it is stored
+once, not inlined. Otherwise renaming one nav page would re-render all ~850 pages;</li>
+<li>the <strong>blog-index fragment</strong> (latest + recent posts), replacing <code>config/blog-cache</code> and its
+24-hour expiry;</li>
+<li><strong><code>sitemap.xml</code></strong> and the <strong>RSS feed</strong> (D20), rendered from a small per-post index
+(<code>{path, date, published}</code>) kept up to date on each write, not from a full scan.</li>
+</ul>
+</li>
+<li><strong>Each content type declares what it affects.</strong> A post edit re-renders its page and, only when
+published state/title/date/summary change, the blog index, sitemap and feed. A nav change
+re-renders one fragment.</li>
+<li><strong>Serving is reads only:</strong> <code>prefetch</code> combines page + nav + blog-index (no queries) and returns
+it with CDN caching. A miss (e.g. a draft opened by direct link, or a route nobody has visited)
+renders once on demand and is stored. An unknown route has no page and is a real 404.</li>
+<li><strong>SSR is public by construction</strong> (D10): nothing renders with a visitor&#39;s rights.</li>
+<li><strong>Failure is stale, never broken:</strong> a failed render keeps the previous artifact and logs.
+Artifacts record the document versions they came from; a re-render-everything command (e.g. after
+a template change, or as a backstop) is cheap at blog scale.</li>
+<li><strong>Renderers are pure</strong> (documents in, string out), tested without emulators, and are the natural
+first real use of stored ajs once it exists; <code>sitemap.ts</code> and the blog cache retire.</li>
+<li><strong><code>prefetch</code> becomes a core platform function</strong> <em>(owner, same day)</em>. Once it only reads stored
+artifacts it has no site knowledge, so every host gets it (it joins <code>PLATFORM_FUNCTIONS</code>), and
+<code>sitemap.xml</code> and the feed are artifacts it serves.</li>
+<li><strong>Markdown (and syntax highlighting) is a host capability</strong>, not ajs <em>(owner, same day)</em>. The
+host offers a vetted, pure <code>markdown(source)</code> / <code>highlight(code, lang)</code> that renderers call;
+ajs renderers will call them like any capability. The engine is the same <code>marked</code> version and
+settings the client components use, so server HTML and client rendering cannot drift. Why: ajs
+refuses classes, <code>new</code>, callbacks and <code>for</code> loops, so <code>marked</code> cannot be transpiled, and a
+hand-written parser would have to match the client exactly (and tjs-lang#59 makes accumulating
+code silently wrong today; <em>fixed in 0.14.0, 2026-11-19</em>). Until stored ajs exists, the TypeScript renderers call <code>marked</code>
+directly, the same function the capability will wrap.</li>
+</ul>
+<p>Board: #2698 (design + prototype).</p>
+<h2 id="d24">D24</h2>
+<p><strong>A post always names its author. The server fills an empty <code>author</code> from the writer&#39;s published
+name, or refuses the write.</strong> <em>(2026-11-13, owner)</em></p>
+<p>The editor set <code>author</code> from the signed-in user&#39;s name when it created a post, and sent <code>&#39;&#39;</code> when
+that name had not loaded yet. &quot;From 1994 sprites to a game-ready 3D Character…&quot; was published on
+2026-11-12 with no byline, though the server had recorded the writer (<code>_by.name</code>) correctly.</p>
+<ul>
+<li><strong>Where:</strong> the post collection&#39;s write transform. In the registry it is the <code>principal</code> derive op
+with the new <code>required: true</code>: <code>{ op: &#39;principal&#39;, to: &#39;author&#39;, field: &#39;name&#39;, required: true }</code>.
+<code>blog.ts</code>&#39;s TypeScript <code>validate</code> mirrors it for the non-registry path.</li>
+<li><strong>Filled from</strong> <code>principalIdentity</code>, the same name <code>_by</code> records. It is never an email address or
+one of the writer&#39;s contacts.</li>
+<li><strong>Refused</strong> when the field is empty (blank counts as empty) and the writer has no publishable
+name. A writer with no name must type one.</li>
+<li><strong>A supplied author is kept.</strong> Posting under another name (a guest post) stays possible; <code>_by</code>
+records who actually wrote it.</li>
+<li><strong>Rejected alternative:</strong> falling back to <code>_by.name</code> at display time. It fixes the byline, but
+leaves stored data that every renderer (page, feed, client) has to remember to repair. The rule
+lives once, at write.</li>
+<li><strong>Existing posts are not migrated.</strong> A post with an empty author gains one the next time it is
+saved.</li>
+</ul>
+<p>Board: #4063 (found while deploying it).</p>
+<h2 id="d25">D25</h2>
+<p><strong>The HTML the server renders from content is written fresh from an allowlist of tags and
+attributes, every text and value escaped. It never forwards a parser&#39;s serialization.</strong>
+<em>(2026-11-13, owner)</em> Refines D23&#39;s &quot;server HTML and client rendering cannot drift&quot;.</p>
+<p>A published post&#39;s page carries the post as plain HTML (<code>&lt;article data-ssr&gt;</code>), so a reader or
+crawler without JavaScript gets the text (#4063). The client renders the same post with <code>&lt;tosi-md&gt;</code>:
+<code>marked</code>, then tosijs-kilpi&#39;s sanitizer, in the browser that then displays the result. The server
+has no browser. It parses with linkedom, which is not a spec-compliant HTML parser, and the
+visitor&#39;s browser re-parses whatever the server emits. A gap between the parser that sanitized and
+the one that renders is how mutation XSS gets past sanitizers. Run through both renderers, 114 of
+860 production posts already came out with different markup. And this HTML is served to every
+visitor before any client code runs, so a script that got through (an author account taken over)
+would run for everyone.</p>
+<ul>
+<li><strong>The pipeline:</strong> <code>marked</code> (the client&#39;s version, which a test pins), then kilpi under linkedom
+(the client&#39;s URL rules for <code>href</code> and <code>src</code>), then <code>render/markdown.ts</code>&#39;s own serializer.</li>
+<li><strong>Allowed:</strong> text-structure tags (headings, paragraphs, lists, quotes, tables, code, emphasis,
+links, images, <code>time</code>…) and a few attributes (<code>a</code>: href, title; <code>img</code>: src, alt, title, width,
+height; <code>td</code>/<code>th</code>: colspan, rowspan; <code>time</code>: datetime).</li>
+<li><strong>Unwrapped:</strong> any other element, custom elements included. Its text is kept.</li>
+<li><strong>Dropped with their contents:</strong> raw-text and foreign elements (<code>script</code>, <code>style</code>, <code>template</code>,
+<code>noscript</code>, <code>svg</code>, <code>math</code>…), embeds and forms. Comments are dropped too.</li>
+<li><strong>The parity that matters is meaning, not markup.</strong> <code>ssr-parity.test.ts</code> checks that server and
+client give the same text, link targets and images. All 860 posts match. The server copy is
+plainer on purpose (no classes, no styling), and the client replaces it when it mounts.</li>
+<li><strong>Rejected:</strong> serving linkedom&#39;s <code>innerHTML</code> (the parser gap above), and a second, hand-written
+Markdown parser (it would drift from the client&#39;s).</li>
+<li><strong>Scope:</strong> every renderer that turns stored content into served HTML. The blog index and pages
+(#4063&#39;s next steps) use the same serializer.</li>
+</ul>
+<p>Board: #4063.</p>
+<h2 id="d26">D26</h2>
+<p><strong>Realtime game rooms have one client interface and two backends, both built: the platform&#39;s own
+host, and Firebase as an option for people who would rather pay Google. Rooms start relay-only.</strong>
+<em>(2026-11-15, owner)</em> Takes up SOVEREIGN.md §D. Brings §F&#39;s step 5 (rooms) forward, because there
+is now a game to point at (Manta, #3374), as D13 asks.</p>
+<ul>
+<li><strong>Not a stopgap.</strong> The platform&#39;s own host comes first and is the reference: a WebSocket on the
+Bun host (<code>adapters/bun/serve.ts</code>) with room state in memory. Firebase is built alongside it, as a
+supported option and as the test of how well Firebase does this.</li>
+<li><strong>Firebase&#39;s scale is a question, not a promise</strong> (owner: &quot;quite suspect&quot;). Realtime Database
+documents a limit of roughly 1,000 writes per second per database instance. One room of 8 players
+sending 20 updates a second is 160 writes a second, so an instance holds only a handful of rooms,
+and more means sharding rooms across instances. Bandwidth is billed per GB. The Firebase backend
+is built to measure this (rooms per instance, cost per room-hour) before anyone is told it
+scales.</li>
+<li><strong>The Firebase backend is Realtime Database.</strong> Cloud Functions end with each request and can&#39;t
+hold a socket open, and Firestore&#39;s listeners are closed by its deny-all rules.</li>
+<li><strong>One interface:</strong> join, send, subscribe, leave. A game is written against it, never against
+Realtime Database or the socket, so it runs on either host unchanged.</li>
+<li><strong>Permissions are checked once, at join</strong> (§D). Joining goes through our endpoint and the usual
+role checks, and only the platform writes a room&#39;s member list. Inside the room, only members
+can send. On Realtime Database a rule enforces that on every write, so removing a member cuts
+them off at once.</li>
+<li><strong>The exception, kept small:</strong> until now every client read and write went through our functions.
+On the Firebase backend, room traffic does not. Realtime Database holds room traffic and member
+lists only, and its rules deny everything else. Nothing durable is kept there.</li>
+<li><strong>Results go through <code>/doc</code>.</strong> A mission&#39;s outcome and the unlocks it earns are documents, saved
+through the normal write rules. Positions never reach a database.</li>
+<li><strong>Relay-only first:</strong> players&#39; machines run the game, and the server passes messages along and
+judges the results. It avoids §D&#39;s tick-rate ceiling, and the join and results path stays the
+same when game logic later runs on the server.<ul>
+<li><strong>The cost is cheating:</strong> a client can report a result it didn&#39;t earn. Co-op and friends&#39;
+games accept that. Unlocks are checked for plausibility before they are saved. Leaderboards
+and competitive play require every player&#39;s report to agree, or wait for game logic on the
+server.</li>
+</ul>
+</li>
+<li><strong>Every room has limits:</strong> a cap on message size and on messages per second, enforced by each
+backend (on Realtime Database, by its rules). This stops a member flooding the room, and it
+bounds the bandwidth a paying host is billed for.</li>
+<li><strong>Open:</strong> where the room client lives; whether the own-host backend can run on Cloud Run, where
+a room&#39;s players are not guaranteed to reach the same instance; and the tick rate that game
+logic on the server can sustain (measure before promising one).</li>
+</ul>
+<p>Board: #3374. <strong>Amended by <a href="#d27">D27</a></strong> (v1 is our host only; the client is <code>tosijs-rooms</code>).</p>
+<h2 id="d27">D27</h2>
+<p><strong>Rooms v1 is our own host only, on the preview box, and its players are guests the host signs
+tokens for. The Firebase backend is deferred, not dropped.</strong> <em>(2026-11-19, owner)</em> Amends D26,
+and closes its first open question.</p>
+<ul>
+<li><strong>No Firebase in v1</strong> (owner). <code>/room</code> is a host-only endpoint (<code>HOST_ONLY_ENDPOINTS</code> in
+<code>kernel.ts</code>): Firebase does not deploy it, because rooms there would have no socket until the
+Realtime Database backend exists. D26&#39;s reasoning for that backend stands; it is built when
+someone wants to pay Google for rooms, and its scale is measured then.</li>
+<li><strong>Where it runs:</strong> the box the tunnel uses, at <code>rooms.dev.tosijs.net</code>. It is a rooms-only host
+(<code>adapters/bun/rooms-host.ts</code>): <code>/guest</code>, <code>/room</code> and the <code>/rooms</code> socket, on SQLite, and no
+other endpoint, so nothing else on the platform is reachable through it. It is compiled to one
+executable with Bun inside and runs as its own unprivileged systemd service behind Caddy
+(<code>scripts/deploy-rooms-host.ts</code>, dry run by default). Live since 2026-11-20.</li>
+<li><strong>Guests, not accounts</strong> (owner: the first players will almost all be synthetic agents, so the
+host should issue tokens). <code>POST /guest</code> returns an HMAC-signed token that lasts as long as a
+room, 24 hours. A guest token proves only that its holder is the same guest as before, which is
+all a relay-only room gated by its code needs. A guest has no claims and can be given none, so
+guest identities must never be installed on a host that grants roles. Deleting the host&#39;s secret
+signs every guest out.</li>
+<li><strong>What that costs:</strong> anyone can mint guests, so the limits do the work: the per-address rate
+limit (100 requests a minute, shared by <code>/guest</code> and <code>/room</code>; Caddy sets the address, so a client
+cannot claim another), 5 open rooms per guest, and an hourly sweep that deletes expired rooms
+and closes their connections. A swarm of agents from one machine shares one address&#39;s limit.</li>
+<li><strong>The client is <code>tosijs-rooms</code></strong> (its own repo, Apache-2.0), answering D26&#39;s &quot;where the room
+client lives&quot;. It does not wrap <code>/guest</code>; a game or agent posts to it directly.</li>
+<li><strong>Still open:</strong> room expiry is enforced by the hourly sweep, not at the moment a room expires;
+sign-in for real players (Firebase Auth tokens, or the host&#39;s own accounts) when a game needs
+identities that persist; and D26&#39;s Cloud Run and tick-rate questions.</li>
+</ul>
+<p>Board: #3374.</p>
+<hr>
+<h2 id="d28">D28</h2>
+<p><strong>The blog and the asset manager are installable extensions of the core, built in this repo and
+published from it as components. No <code>tosijs-blog</code> or <code>tosijs-assets</code> repos.</strong> <em>(2026-11-27,
+owner)</em> Amends D1 and ROADMAP&#39;s &quot;move client out&quot;.</p>
+<ul>
+<li><strong>Why in the core&#39;s repo:</strong> basic content management is part of almost any web app, so it
+belongs with the core rather than in more repos to manage (owner).</li>
+<li><strong>Why installable:</strong> they are the reference extensions, the proof that the core is general. A
+host gets the blog by installing it (a manifest for its collections, rules and storage areas,
+plus its client components), not because the core has it built in. The start is already here:
+<code>manifests/blog.json</code> declares the blog&#39;s storage areas (#1136).</li>
+<li><strong>The rule that follows:</strong> the core does not special-case the blog. Whatever the blog needs and a
+manifest cannot express is a gap in the core, to be closed in the core. The known gaps:<ul>
+<li><code>post</code>, <code>page</code> and their rules are platform collections (<code>seed-configs.ts</code>, the registry),
+not the blog&#39;s manifest;</li>
+<li>server code: render on store (D23) for pages, the blog index, the sitemap and RSS; the plain
+HTML of a post (D25); <code>/sitemap</code> and <code>/prefetch</code>. Install v1 refuses <code>functions</code> (D17), so the
+blog needs stored ajs or render hooks a manifest can declare;</li>
+<li>delivering an extension&#39;s client: nothing yet says how a host gets an installed extension&#39;s
+UI (a package the site build imports, <code>/esm</code> modules, or a stored build).</li>
+</ul>
+</li>
+<li><strong>The client code is product again.</strong> D1&#39;s &quot;not this repo&#39;s product, migration preparation&quot;
+no longer holds for the blog, its editors and the asset manager. Generic pieces still go
+upstream to tosijs-ui.</li>
+<li><strong>Lands here:</strong> D11 (one definition of published), and the tosijs-blog parts of D20 and D24.</li>
+<li><strong>Still open:</strong> the package shape (subpath exports of <code>service-compris</code>, or separate packages
+published from this repo); and the order of the gaps, which ROADMAP will plan.</li>
+</ul>
+<hr>
+<h2 id="d29">D29</h2>
+<p><strong>Sites answer agents&#39; searches themselves. <code>/.well-known/search</code> is a core feature, and it
+returns exactly what an anonymous listing returns.</strong> <em>(2026-11-28, owner)</em></p>
+<p>Cloudflare&#39;s Search for Agents (beta, 2026-11-25) gives a site a search endpoint so agents query
+it instead of crawling it. It answers <code>GET /.well-known/search?q=…</code> (and the <code>QUERY</code> method, RFC
+10008) in Markdown: ranked passages with their scores, never a generated answer. Four <code>agent:*</code>
+meta tags in each page&#39;s head advertise it. Cloudflare documents it by example, not as a spec.
+The platform serves the same contract itself, on every host it runs on, without Cloudflare.</p>
+<ul>
+<li><strong>Core, not the blog</strong> (owner: a feature to provide &quot;intrinsically&quot;). Search works the same way
+for any collection whose documents are public pages, so it belongs to content management, and
+under D28 the core may not make it a blog feature. A manifest switches it on for its
+collections; the blog does so for <code>blog:post</code> and <code>blog:page</code>.</li>
+<li><strong>Search is public, as SSR is (D10).</strong> The index holds what an anonymous listing returns and
+nothing else. It is built as the public principal, at one enforcement point, with the listing&#39;s
+own access check rather than a second one. A draft can be read by its link but is never listed,
+so it is never searchable; a page needs <code>public</code> and <code>visible</code>. Search over an author&#39;s own
+drafts would be a different feature.</li>
+<li><strong>A searchable collection declares its documents&#39; public URL.</strong> A hit must name the page it
+came from. Today the <code>/blog/&lt;y&gt;/&lt;m&gt;/&lt;d&gt;/&lt;path&gt;</code> pattern is written out in three places
+(<code>functions/src/sitemap.ts</code>, <code>functions/src/render/site.ts</code>, <code>src/blog.ts</code>), the kind of drift
+D8 names. The declaration is D8&#39;s route contribution: the sitemap, RSS, rendering and search all
+take the URL from it. Its form is the same question as D28&#39;s server-side gap (#4309 step 4), so
+the two are designed together.</li>
+<li><strong>Why not switch Cloudflare&#39;s on:</strong> it crawls the rendered site once a day and converts the
+HTML back to Markdown, while the platform holds the Markdown source and knows the moment it
+changes. And the platform runs on Firebase and on its own Bun host; its features do not depend
+on one CDN.</li>
+<li><strong>Composes with D9:</strong> the agent-facing surface (docs, LLMs.txt, and now search) is served by the
+platform, not bolted on per site.</li>
+<li><strong>Still open:</strong> keyword ranking first, or keyword and semantic from the start (semantic costs
+an embedding call on every save); updating the index on write, as render on store does (D23);
+the meta tags in every rendered page, under a switch in <code>config</code>; answering
+<code>Accept: text/markdown</code> with a post&#39;s Markdown (Cloudflare&#39;s Markdown for Agents); and whether
+Firebase Hosting passes <code>QUERY</code> to a function at all.</li>
+</ul>
+<p>Board: #4388.</p>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="./">service-compris</a></li>
+    <li><a class="doc-link" href="BETA/">Getting started</a></li>
+    <li><a class="doc-link" href="BLOG_COMPONENT/">Blog Component</a></li>
+    <li><a class="doc-link" href="CLOUD_FUNCTIONS/">Cloud Functions</a></li>
+    <li><a class="doc-link" href="ESM_MODULES/">ES Modules Endpoint</a></li>
+    <li><a class="doc-link" href="FIRESTORE_API/">Firestore REST API &amp; Security</a></li>
+    <li><a class="doc-link" href="GEN_ENDPOINT/">LLM Generation Endpoint</a></li>
+    <li><a class="doc-link" href="PAGE_COMPONENT/">Page Component</a></li>
+    <li><a class="doc-link" href="PREFETCH/">Prefetch &amp; SEO</a></li>
+    <li><a class="doc-link" href="SCHEMA_VALIDATION/">Schema Validation</a></li>
+    <li><a class="doc-link" href="STORED_ENDPOINT/">Storage File Endpoint</a></li>
+    <li><a class="doc-link" href="CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link current" href="DECISIONS/" aria-current="page">Decisions</a></li>
+  </ul>
+  </nav>
+  <ul class="doc-navbar">
+    <li><a href="https://tosijs.net" data-icon="tosi">tosijs</a></li>
+    <li><a href="https://ui.tosijs.net" data-icon="tosi">tosijs-ui</a></li>
+    <li><a href="https://github.com/tonioloewald/tosijs-platform" data-icon="github">github</a></li>
+    <li><a href="https://www.npmjs.com/package/service-compris" data-icon="npm">npmjs</a></li>
+  </ul>
+  </tosi-doc-system>
+  <script src="iife.js?v=29ff81f2af7a"></script>
+</body>
+</html>

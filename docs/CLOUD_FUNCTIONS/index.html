@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="../doc-system.css?v=29ff81f2af7a" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>Cloud Functions — service-compris</title>
+  <meta name="description" content="The platform&#39;s Cloud Functions: what each endpoint does, and how they are deployed." />
+  <link rel="canonical" href="https://service-compris.tosijs.net/CLOUD_FUNCTIONS/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="Cloud Functions — service-compris (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="service-compris" />
+  <meta property="og:title" content="Cloud Functions — service-compris" />
+  <meta property="og:description" content="The platform&#39;s Cloud Functions: what each endpoint does, and how they are deployed." />
+  <meta property="og:url" content="https://service-compris.tosijs.net/CLOUD_FUNCTIONS/" />
+  <meta name="twitter:card" content="summary" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Cloud Functions","description":"The platform's Cloud Functions: what each endpoint does, and how they are deployed.","url":"https://service-compris.tosijs.net/CLOUD_FUNCTIONS/","inLanguage":"en","dateModified":"2026-12-04T22:17:34.400Z","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
+  <link rel="icon" href="../service-compris.png" />
+<script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="no-code"</script>
+</head>
+<body>
+  <tosi-doc-system docs="../docs.json?v=572709edc41c" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
+  <article class="doc-content" data-doc="CLOUD_FUNCTIONS.md">
+<!--{"description": "The platform's Cloud Functions: what each endpoint does, and how they are deployed."}-->
+
+<h1 id="cloud-functions">Cloud Functions</h1>
+<p>This project uses Firebase Cloud Functions v2 (2nd generation) exclusively. V2 functions run on Cloud Run and provide better performance, concurrency, and importantly, native support for Secret Manager.</p>
+<h2 id="why-v2-functions">Why v2 Functions?</h2>
+<ul>
+<li><strong>Secret Manager integration</strong> - Secure handling of API keys and credentials</li>
+<li><strong>Better concurrency</strong> - Multiple requests per instance</li>
+<li><strong>Longer timeouts</strong> - Up to 60 minutes</li>
+<li><strong>More memory options</strong> - Up to 32GB</li>
+<li><strong>Cloud Run backing</strong> - More control over container behavior</li>
+</ul>
+<h2 id="basic-structure">Basic Structure</h2>
+<p>All functions follow this pattern:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> onRequest <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'firebase-functions/v2/https'</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> optionsResponse <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'./utilities'</span>
+
+<span class="token keyword">export</span> <span class="token keyword">const</span> myFunction <span class="token operator">=</span> <span class="token function">onRequest</span><span class="token punctuation">(</span><span class="token punctuation">{</span><span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token keyword">async</span> <span class="token punctuation">(</span>req<span class="token punctuation">,</span> res<span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token punctuation">{</span>
+  <span class="token comment">// Handle CORS preflight</span>
+  <span class="token keyword">if</span> <span class="token punctuation">(</span><span class="token function">optionsResponse</span><span class="token punctuation">(</span>req<span class="token punctuation">,</span> res<span class="token punctuation">)</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+    <span class="token keyword">return</span>
+  <span class="token punctuation">}</span>
+
+  <span class="token comment">// Your logic here</span>
+  res<span class="token punctuation">.</span><span class="token function">json</span><span class="token punctuation">(</span><span class="token punctuation">{</span> result<span class="token operator">:</span> <span class="token string">'success'</span> <span class="token punctuation">}</span><span class="token punctuation">)</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span>
+</code></pre>
+<h2 id="examples">Examples</h2>
+<h3 id="simple-endpoint-hellots">Simple Endpoint: <code>hello.ts</code></h3>
+<p>The simplest example of a v2 function:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> onRequest <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'firebase-functions/v2/https'</span>
+<span class="token keyword">import</span> compression <span class="token keyword">from</span> <span class="token string">'compression'</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> optionsResponse<span class="token punctuation">,</span> getUser<span class="token punctuation">,</span> getUserRoles<span class="token punctuation">,</span> timestamp <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'./utilities'</span>
+
+<span class="token keyword">const</span> compressResponse <span class="token operator">=</span> <span class="token function">compression</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+
+<span class="token keyword">export</span> <span class="token keyword">const</span> hello <span class="token operator">=</span> <span class="token function">onRequest</span><span class="token punctuation">(</span><span class="token punctuation">{</span><span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token keyword">async</span> <span class="token punctuation">(</span>req<span class="token punctuation">,</span> res<span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token punctuation">{</span>
+  <span class="token keyword">if</span> <span class="token punctuation">(</span><span class="token function">optionsResponse</span><span class="token punctuation">(</span>req<span class="token punctuation">,</span> res<span class="token punctuation">)</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+    <span class="token keyword">return</span>
+  <span class="token punctuation">}</span>
+  
+  <span class="token keyword">const</span> user <span class="token operator">=</span> <span class="token keyword">await</span> <span class="token function">getUser</span><span class="token punctuation">(</span>req<span class="token punctuation">)</span>
+  <span class="token keyword">const</span> userRoles <span class="token operator">=</span> <span class="token keyword">await</span> <span class="token function">getUserRoles</span><span class="token punctuation">(</span>req<span class="token punctuation">)</span>
+
+  <span class="token function">compressResponse</span><span class="token punctuation">(</span>req<span class="token punctuation">,</span> res<span class="token punctuation">,</span> <span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token punctuation">{</span>
+    res<span class="token punctuation">.</span><span class="token function">json</span><span class="token punctuation">(</span><span class="token punctuation">{</span>
+      result<span class="token operator">:</span> <span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">hello </span><span class="token interpolation"><span class="token interpolation-punctuation punctuation">${</span>req<span class="token punctuation">.</span>query<span class="token punctuation">.</span>name <span class="token operator">||</span> <span class="token string">'to you'</span><span class="token interpolation-punctuation punctuation">}</span></span><span class="token string"> too!</span><span class="token template-punctuation string">`</span></span><span class="token punctuation">,</span>
+      timestamp<span class="token operator">:</span> <span class="token function">timestamp</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">,</span>
+      user<span class="token punctuation">,</span>
+      userRoles<span class="token punctuation">,</span>
+    <span class="token punctuation">}</span><span class="token punctuation">)</span>
+  <span class="token punctuation">}</span><span class="token punctuation">)</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span>
+</code></pre>
+<p>Key points:</p>
+<ul>
+<li>Import <code>onRequest</code> from <code>firebase-functions/v2/https</code></li>
+<li>Use <code>optionsResponse()</code> to handle CORS preflight requests</li>
+<li>Use <code>compression</code> middleware for response compression</li>
+<li>Access user info via <code>getUser()</code> and <code>getUserRoles()</code> utilities</li>
+</ul>
+<h3 id="using-secrets-gents">Using Secrets: <code>gen.ts</code></h3>
+<p>For functions that need API keys or other sensitive data, use Secret Manager:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> onRequest <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'firebase-functions/v2/https'</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> defineSecret <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'firebase-functions/params'</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> optionsResponse<span class="token punctuation">,</span> getUserRoles <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'./utilities'</span>
+
+<span class="token comment">// Define secrets at module level</span>
+<span class="token keyword">const</span> geminiApiKey <span class="token operator">=</span> <span class="token function">defineSecret</span><span class="token punctuation">(</span><span class="token string">'gemini-api-key'</span><span class="token punctuation">)</span>
+<span class="token keyword">const</span> chatgptApiKey <span class="token operator">=</span> <span class="token function">defineSecret</span><span class="token punctuation">(</span><span class="token string">'chatgpt-api-key'</span><span class="token punctuation">)</span>
+
+<span class="token keyword">export</span> <span class="token keyword">const</span> gen <span class="token operator">=</span> <span class="token function">onRequest</span><span class="token punctuation">(</span>
+  <span class="token comment">// Pass secrets in the options object</span>
+  <span class="token punctuation">{</span> secrets<span class="token operator">:</span> <span class="token punctuation">[</span>geminiApiKey<span class="token punctuation">,</span> chatgptApiKey<span class="token punctuation">]</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+  <span class="token keyword">async</span> <span class="token punctuation">(</span>req<span class="token punctuation">,</span> res<span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token punctuation">{</span>
+    <span class="token keyword">if</span> <span class="token punctuation">(</span><span class="token function">optionsResponse</span><span class="token punctuation">(</span>req<span class="token punctuation">,</span> res<span class="token punctuation">)</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+      <span class="token keyword">return</span>
+    <span class="token punctuation">}</span>
+
+    <span class="token comment">// Access secret values inside the handler</span>
+    <span class="token keyword">const</span> apiKey <span class="token operator">=</span> geminiApiKey<span class="token punctuation">.</span><span class="token function">value</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+    
+    <span class="token comment">// Use the secret...</span>
+  <span class="token punctuation">}</span>
+<span class="token punctuation">)</span>
+</code></pre>
+<p>Key points:</p>
+<ul>
+<li>Import <code>defineSecret</code> from <code>firebase-functions/params</code></li>
+<li>Define secrets at module level with <code>defineSecret(&#39;secret-name&#39;)</code></li>
+<li>Pass secrets array in the function options: <code>{ secrets: [mySecret] }</code></li>
+<li>Access values inside the handler with <code>mySecret.value()</code></li>
+<li><strong>Never</strong> use environment variables for sensitive data</li>
+</ul>
+<h3 id="setting-up-secrets">Setting Up Secrets</h3>
+<pre><code class="language-bash" data-highlighted><span class="token comment"># Create a new secret</span>
+firebase functions:secrets:set my-api-key
+
+<span class="token comment"># View secret versions</span>
+firebase functions:secrets:get my-api-key
+
+<span class="token comment"># Destroy a secret</span>
+firebase functions:secrets:destroy my-api-key
+</code></pre>
+<p>Secrets are stored in Google Cloud Secret Manager and automatically injected into your function at runtime.</p>
+<h2 id="best-practices">Best Practices</h2>
+<h3 id="do">Do</h3>
+<ul>
+<li>Use v2 functions (<code>firebase-functions/v2/https</code>)</li>
+<li>Use Secret Manager for all sensitive data</li>
+<li>Handle CORS with <code>optionsResponse()</code></li>
+<li>Use compression for JSON responses</li>
+<li>Validate user authentication with <code>getUserRoles()</code></li>
+</ul>
+<h3 id="dont">Don&#39;t</h3>
+<ul>
+<li>Use environment variables for secrets</li>
+<li>Use v1 functions (<code>firebase-functions/https</code>)</li>
+<li>Store API keys in code or config files</li>
+<li>Skip CORS handling</li>
+</ul>
+<h2 id="exporting-functions">Exporting Functions</h2>
+<p>Add your function to <code>functions/src/index.ts</code>:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">export</span> <span class="token punctuation">{</span> myFunction <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'./my-function'</span>
+</code></pre>
+<h2 id="routing">Routing</h2>
+<p>Configure URL routing in <code>firebase.json</code>:</p>
+<pre><code class="language-json" data-highlighted><span class="token punctuation">{</span>
+  <span class="token property">"hosting"</span><span class="token operator">:</span> <span class="token punctuation">{</span>
+    <span class="token property">"rewrites"</span><span class="token operator">:</span> <span class="token punctuation">[</span>
+      <span class="token punctuation">{</span>
+        <span class="token property">"source"</span><span class="token operator">:</span> <span class="token string">"/my-endpoint/**"</span><span class="token punctuation">,</span>
+        <span class="token property">"function"</span><span class="token operator">:</span> <span class="token string">"myFunction"</span>
+      <span class="token punctuation">}</span>
+    <span class="token punctuation">]</span>
+  <span class="token punctuation">}</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<h2 id="deployment">Deployment</h2>
+<pre><code class="language-bash" data-highlighted><span class="token comment"># Deploy all functions</span>
+firebase deploy <span class="token parameter variable">--only</span> functions
+
+<span class="token comment"># Deploy a specific function</span>
+firebase deploy <span class="token parameter variable">--only</span> functions:myFunction
+</code></pre>
+<h2 id="common-utilities">Common Utilities</h2>
+<p>From <code>functions/src/utilities.ts</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Function</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>optionsResponse(req, res)</code></td>
+<td>Handle CORS preflight, returns true if handled</td>
+</tr>
+<tr>
+<td><code>getUser(req)</code></td>
+<td>Get authenticated user from token</td>
+</tr>
+<tr>
+<td><code>getUserRoles(req)</code></td>
+<td>Get user&#39;s roles for access control</td>
+</tr>
+<tr>
+<td><code>timestamp()</code></td>
+<td>Current ISO timestamp</td>
+</tr>
+</tbody></table>
+<h2 id="see-also">See Also</h2>
+<ul>
+<li><a href="../functions/src/hello.ts">functions/src/hello.ts</a> - Simple endpoint example</li>
+<li><a href="../functions/src/gen.ts">functions/src/gen.ts</a> - Secrets example</li>
+<li><a href="../functions/src/stored.ts">functions/src/stored.ts</a> - Storage access example</li>
+<li><a href="./FIRESTORE_API.md">FIRESTORE_API.md</a> - Database access patterns</li>
+</ul>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="../">service-compris</a></li>
+    <li><a class="doc-link" href="../BETA/">Getting started</a></li>
+    <li><a class="doc-link" href="../BLOG_COMPONENT/">Blog Component</a></li>
+    <li><a class="doc-link current" href="../CLOUD_FUNCTIONS/" aria-current="page">Cloud Functions</a></li>
+    <li><a class="doc-link" href="../ESM_MODULES/">ES Modules Endpoint</a></li>
+    <li><a class="doc-link" href="../FIRESTORE_API/">Firestore REST API &amp; Security</a></li>
+    <li><a class="doc-link" href="../GEN_ENDPOINT/">LLM Generation Endpoint</a></li>
+    <li><a class="doc-link" href="../PAGE_COMPONENT/">Page Component</a></li>
+    <li><a class="doc-link" href="../PREFETCH/">Prefetch &amp; SEO</a></li>
+    <li><a class="doc-link" href="../SCHEMA_VALIDATION/">Schema Validation</a></li>
+    <li><a class="doc-link" href="../STORED_ENDPOINT/">Storage File Endpoint</a></li>
+    <li><a class="doc-link" href="../CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="../DECISIONS/">Decisions</a></li>
+  </ul>
+  </nav>
+  <ul class="doc-navbar">
+    <li><a href="https://tosijs.net" data-icon="tosi">tosijs</a></li>
+    <li><a href="https://ui.tosijs.net" data-icon="tosi">tosijs-ui</a></li>
+    <li><a href="https://github.com/tonioloewald/tosijs-platform" data-icon="github">github</a></li>
+    <li><a href="https://www.npmjs.com/package/service-compris" data-icon="npm">npmjs</a></li>
+  </ul>
+  </tosi-doc-system>
+  <script src="../iife.js?v=29ff81f2af7a"></script>
+</body>
+</html>

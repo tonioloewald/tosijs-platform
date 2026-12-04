@@ -70,3 +70,6 @@ src/*.js
 # The publish workflow clones tosijs-coding-practices here (release-doctor reads it).
 /.practices/
 /.local/
+
+# The doc site build copies tosijs-ui's 6 MB source map; pages run without it.
+/docs/iife.js.map

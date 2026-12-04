@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="../doc-system.css?v=29ff81f2af7a" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>Firestore REST API &amp; Security — service-compris</title>
+  <meta name="description" content="The /doc and /docs endpoints: reading, writing and listing documents, and how role-based access applies to each." />
+  <link rel="canonical" href="https://service-compris.tosijs.net/FIRESTORE_API/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="Firestore REST API &amp; Security — service-compris (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="service-compris" />
+  <meta property="og:title" content="Firestore REST API &amp; Security — service-compris" />
+  <meta property="og:description" content="The /doc and /docs endpoints: reading, writing and listing documents, and how role-based access applies to each." />
+  <meta property="og:url" content="https://service-compris.tosijs.net/FIRESTORE_API/" />
+  <meta name="twitter:card" content="summary" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Firestore REST API & Security","description":"The /doc and /docs endpoints: reading, writing and listing documents, and how role-based access applies to each.","url":"https://service-compris.tosijs.net/FIRESTORE_API/","inLanguage":"en","dateModified":"2026-12-04T22:17:34.400Z","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
+  <link rel="icon" href="../service-compris.png" />
+<script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="no-code"</script>
+</head>
+<body>
+  <tosi-doc-system docs="../docs.json?v=572709edc41c" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
+  <article class="doc-content" data-doc="FIRESTORE_API.md">
+<!--{"description": "The /doc and /docs endpoints: reading, writing and listing documents, and how role-based access applies to each."}-->
+
+<h1 id="firestore-rest-api--security">Firestore REST API &amp; Security</h1>
+<p>tosijs-platform provides a secure REST API for Firestore access through Cloud Functions. This approach keeps your client bundle small and centralizes security logic on the server.</p>
+<h2 id="why-rest-instead-of-firestore-sdk">Why REST Instead of Firestore SDK?</h2>
+<p><strong>Traditional Approach (Firestore SDK in browser):</strong></p>
+<ul>
+<li>❌ Large bundle size (~300KB+ for Firebase SDK)</li>
+<li>❌ Security rules in separate <code>.rules</code> file</li>
+<li>❌ Limited validation capabilities</li>
+<li>❌ Hard to implement field-level permissions</li>
+</ul>
+<p><strong>tosijs-platform Approach (REST API via Cloud Functions):</strong></p>
+<ul>
+<li>✅ Tiny client code (just fetch calls)</li>
+<li>✅ Server-side validation and transformation</li>
+<li>✅ Fine-grained access control (role-based, field-level)</li>
+<li>✅ TypeScript throughout</li>
+<li>✅ Easy to test and debug</li>
+</ul>
+<h2 id="endpoints">Endpoints</h2>
+<h3 id="doc---single-document-operations"><code>/doc</code> - Single Document Operations</h3>
+<p>CRUD operations for individual documents.</p>
+<h4 id="get---read-document">GET - Read Document</h4>
+<pre><code class="language-typescript" data-highlighted><span class="token comment">// Client code</span>
+<span class="token keyword">const</span> post <span class="token operator">=</span> <span class="token keyword">await</span> fb<span class="token punctuation">.</span>service<span class="token punctuation">.</span>post<span class="token punctuation">[</span><span class="token string">'post-id'</span><span class="token punctuation">]</span><span class="token punctuation">.</span><span class="token function">get</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+
+<span class="token comment">// Equivalent to</span>
+<span class="token constant">GET</span> <span class="token operator">/</span>doc<span class="token operator">/</span>post<span class="token operator">/</span>post<span class="token operator">-</span>id
+Authorization<span class="token operator">:</span> Bearer <span class="token operator">&lt;</span>firebase<span class="token operator">-</span>id<span class="token operator">-</span>token<span class="token operator">></span>
+</code></pre>
+<p><strong>Access Control:</strong></p>
+<ol>
+<li>Checks user roles</li>
+<li>Finds highest role with <code>read</code> permission</li>
+<li>Applies read filter (field masking, transformation)</li>
+<li>Returns filtered document or error</li>
+</ol>
+<h4 id="post---create-document">POST - Create Document</h4>
+<pre><code class="language-typescript" data-highlighted><span class="token comment">// Client code</span>
+<span class="token keyword">const</span> newPost <span class="token operator">=</span> <span class="token keyword">await</span> fb<span class="token punctuation">.</span>service<span class="token punctuation">.</span>post<span class="token punctuation">.</span><span class="token function">post</span><span class="token punctuation">(</span><span class="token punctuation">{</span>
+  title<span class="token operator">:</span> <span class="token string">'My Post'</span><span class="token punctuation">,</span>
+  content<span class="token operator">:</span> <span class="token string">'Hello world'</span><span class="token punctuation">,</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span>
+
+<span class="token comment">// Equivalent to</span>
+<span class="token constant">POST</span> <span class="token operator">/</span>doc<span class="token operator">/</span>post
+Authorization<span class="token operator">:</span> Bearer <span class="token operator">&lt;</span>firebase<span class="token operator">-</span>id<span class="token operator">-</span>token<span class="token operator">></span>
+Content<span class="token operator">-</span>Type<span class="token operator">:</span> application<span class="token operator">/</span>json
+
+<span class="token punctuation">{</span>
+  <span class="token string-property property">"title"</span><span class="token operator">:</span> <span class="token string">"My Post"</span><span class="token punctuation">,</span>
+  <span class="token string-property property">"content"</span><span class="token operator">:</span> <span class="token string">"Hello world"</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p><strong>Processing:</strong></p>
+<ol>
+<li>Validates data via collection&#39;s <code>validate()</code> function</li>
+<li>Checks unique field constraints</li>
+<li>Verifies user has <code>write</code> permission</li>
+<li>Creates document with auto-generated ID</li>
+<li>Returns created document</li>
+</ol>
+<h4 id="put---replace-document">PUT - Replace Document</h4>
+<pre><code class="language-typescript" data-highlighted><span class="token comment">// Client code</span>
+<span class="token keyword">await</span> fb<span class="token punctuation">.</span>service<span class="token punctuation">.</span>post<span class="token punctuation">[</span><span class="token string">'post-id'</span><span class="token punctuation">]</span><span class="token punctuation">.</span><span class="token function">put</span><span class="token punctuation">(</span><span class="token punctuation">{</span>
+  title<span class="token operator">:</span> <span class="token string">'Updated Title'</span><span class="token punctuation">,</span>
+  content<span class="token operator">:</span> <span class="token string">'New content'</span><span class="token punctuation">,</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span>
+
+<span class="token comment">// Equivalent to</span>
+<span class="token constant">PUT</span> <span class="token operator">/</span>doc<span class="token operator">/</span>post<span class="token operator">/</span>post<span class="token operator">-</span>id
+Authorization<span class="token operator">:</span> Bearer <span class="token operator">&lt;</span>firebase<span class="token operator">-</span>id<span class="token operator">-</span>token<span class="token operator">></span>
+Content<span class="token operator">-</span>Type<span class="token operator">:</span> application<span class="token operator">/</span>json
+
+<span class="token punctuation">{</span>
+  <span class="token string-property property">"title"</span><span class="token operator">:</span> <span class="token string">"Updated Title"</span><span class="token punctuation">,</span>
+  <span class="token string-property property">"content"</span><span class="token operator">:</span> <span class="token string">"New content"</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p><strong>Processing:</strong></p>
+<ol>
+<li>Validates new data</li>
+<li>Checks unique constraints (excluding current doc)</li>
+<li>Verifies write permission</li>
+<li>Replaces entire document</li>
+<li>Returns updated document</li>
+</ol>
+<h4 id="patch---update-document">PATCH - Update Document</h4>
+<pre><code class="language-typescript" data-highlighted><span class="token comment">// Client code</span>
+<span class="token keyword">await</span> fb<span class="token punctuation">.</span>service<span class="token punctuation">.</span>post<span class="token punctuation">[</span><span class="token string">'post-id'</span><span class="token punctuation">]</span><span class="token punctuation">.</span><span class="token function">patch</span><span class="token punctuation">(</span><span class="token punctuation">{</span>
+  title<span class="token operator">:</span> <span class="token string">'Just update the title'</span><span class="token punctuation">,</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span>
+
+<span class="token comment">// Equivalent to</span>
+<span class="token constant">PATCH</span> <span class="token operator">/</span>doc<span class="token operator">/</span>post<span class="token operator">/</span>post<span class="token operator">-</span>id
+Authorization<span class="token operator">:</span> Bearer <span class="token operator">&lt;</span>firebase<span class="token operator">-</span>id<span class="token operator">-</span>token<span class="token operator">></span>
+Content<span class="token operator">-</span>Type<span class="token operator">:</span> application<span class="token operator">/</span>json
+
+<span class="token punctuation">{</span>
+  <span class="token string-property property">"title"</span><span class="token operator">:</span> <span class="token string">"Just update the title"</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p><strong>Processing:</strong></p>
+<ol>
+<li>Fetches existing document</li>
+<li>Merges with provided fields</li>
+<li>Validates merged data</li>
+<li>Checks unique constraints</li>
+<li>Updates document</li>
+<li>Returns updated document</li>
+</ol>
+<h4 id="delete---delete-document">DELETE - Delete Document</h4>
+<pre><code class="language-typescript" data-highlighted><span class="token comment">// Client code</span>
+<span class="token keyword">await</span> fb<span class="token punctuation">.</span>service<span class="token punctuation">.</span>post<span class="token punctuation">[</span><span class="token string">'post-id'</span><span class="token punctuation">]</span><span class="token punctuation">.</span><span class="token function">delete</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+
+<span class="token comment">// Equivalent to</span>
+<span class="token constant">DELETE</span> <span class="token operator">/</span>doc<span class="token operator">/</span>post<span class="token operator">/</span>post<span class="token operator">-</span>id
+Authorization<span class="token operator">:</span> Bearer <span class="token operator">&lt;</span>firebase<span class="token operator">-</span>id<span class="token operator">-</span>token<span class="token operator">></span>
+</code></pre>
+<p><strong>Processing:</strong></p>
+<ol>
+<li>Verifies write permission</li>
+<li>Deletes document</li>
+<li>Returns success</li>
+</ol>
+<h3 id="docs---collection-queries"><code>/docs</code> - Collection Queries</h3>
+<p>Query and list documents from a collection.</p>
+<h4 id="get---list-documents">GET - List Documents</h4>
+<pre><code class="language-typescript" data-highlighted><span class="token comment">// Client code</span>
+<span class="token keyword">const</span> posts <span class="token operator">=</span> <span class="token keyword">await</span> fb<span class="token punctuation">.</span>service<span class="token punctuation">.</span>post<span class="token punctuation">.</span><span class="token function">get</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+
+<span class="token comment">// With limit</span>
+<span class="token keyword">const</span> latest <span class="token operator">=</span> <span class="token keyword">await</span> fb<span class="token punctuation">.</span>service<span class="token punctuation">.</span>post<span class="token punctuation">.</span><span class="token function">get</span><span class="token punctuation">(</span><span class="token number">10</span><span class="token punctuation">)</span>
+
+<span class="token comment">// With specific fields</span>
+<span class="token keyword">const</span> titles <span class="token operator">=</span> <span class="token keyword">await</span> fb<span class="token punctuation">.</span>service<span class="token punctuation">.</span>post<span class="token punctuation">.</span><span class="token function">get</span><span class="token punctuation">(</span><span class="token number">10</span><span class="token punctuation">,</span> <span class="token punctuation">[</span><span class="token string">'title'</span><span class="token punctuation">,</span> <span class="token string">'date'</span><span class="token punctuation">]</span><span class="token punctuation">)</span>
+
+<span class="token comment">// With sorting</span>
+<span class="token keyword">const</span> byDate <span class="token operator">=</span> <span class="token keyword">await</span> fb<span class="token punctuation">.</span>service<span class="token punctuation">.</span>post<span class="token punctuation">.</span><span class="token function">get</span><span class="token punctuation">(</span><span class="token number">10</span><span class="token punctuation">,</span> <span class="token boolean">false</span><span class="token punctuation">,</span> <span class="token string">'date(desc)'</span><span class="token punctuation">)</span>
+
+<span class="token comment">// Equivalent to</span>
+<span class="token constant">GET</span> <span class="token operator">/</span>docs<span class="token operator">/</span>post<span class="token operator">?</span>limit<span class="token operator">=</span><span class="token number">10</span><span class="token operator">&amp;</span>fields<span class="token operator">=</span>title<span class="token punctuation">,</span>date<span class="token operator">&amp;</span>sort<span class="token operator">=</span><span class="token function">date</span><span class="token punctuation">(</span>desc<span class="token punctuation">)</span>
+Authorization<span class="token operator">:</span> Bearer <span class="token operator">&lt;</span>firebase<span class="token operator">-</span>id<span class="token operator">-</span>token<span class="token operator">></span>
+</code></pre>
+<p><strong>Parameters:</strong></p>
+<ul>
+<li><code>limit</code> - Maximum number of documents (default: 100)</li>
+<li><code>fields</code> - Array of field names or <code>false</code> for all fields</li>
+<li><code>sort</code> - Sort expression: <code>field(asc)</code> or <code>field(desc)</code></li>
+</ul>
+<p><strong>Processing:</strong></p>
+<ol>
+<li>Checks <code>list</code> permission for user&#39;s role</li>
+<li>Applies list filter to each document</li>
+<li>Filters out documents that return errors</li>
+<li>Applies field filtering if specified</li>
+<li>Sorts results</li>
+<li>Returns array of documents</li>
+</ol>
+<h3 id="user---current-user-info"><code>/user</code> - Current User Info</h3>
+<p>Get current user&#39;s roles and permissions.</p>
+<pre><code class="language-typescript" data-highlighted><span class="token comment">// Client code</span>
+<span class="token keyword">const</span> user <span class="token operator">=</span> <span class="token keyword">await</span> fb<span class="token punctuation">.</span>service<span class="token punctuation">.</span>user<span class="token punctuation">.</span><span class="token function">get</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+
+<span class="token comment">// Returns</span>
+<span class="token punctuation">{</span>
+  uid<span class="token operator">:</span> <span class="token string">'user-id'</span><span class="token punctuation">,</span>
+  email<span class="token operator">:</span> <span class="token string">'user@example.com'</span><span class="token punctuation">,</span>
+  roles<span class="token operator">:</span> <span class="token punctuation">[</span><span class="token string">'author'</span><span class="token punctuation">,</span> <span class="token string">'editor'</span><span class="token punctuation">]</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<h2 id="security-model">Security Model</h2>
+<h3 id="collection-configuration">Collection Configuration</h3>
+<p>Collections are defined in <code>functions/src/</code> with security and validation rules:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> <span class="token constant">COLLECTIONS</span> <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'./collections'</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> <span class="token constant">ROLES</span> <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'./roles'</span>
+<span class="token keyword">import</span> <span class="token punctuation">{</span> <span class="token constant">ALL</span> <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'./access'</span>
+
+<span class="token constant">COLLECTIONS</span><span class="token punctuation">.</span>post <span class="token operator">=</span> <span class="token punctuation">{</span>
+  <span class="token comment">// Unique field constraints</span>
+  unique<span class="token operator">:</span> <span class="token punctuation">[</span><span class="token string">'path'</span><span class="token punctuation">,</span> <span class="token string">'title'</span><span class="token punctuation">]</span><span class="token punctuation">,</span>
+  
+  <span class="token comment">// Server-side validation</span>
+  <span class="token function-variable function">validate</span><span class="token operator">:</span> <span class="token keyword">async</span> <span class="token punctuation">(</span>data<span class="token punctuation">,</span> userRoles<span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token punctuation">{</span>
+    <span class="token keyword">if</span> <span class="token punctuation">(</span><span class="token operator">!</span>data<span class="token punctuation">.</span>title<span class="token operator">?.</span><span class="token function">trim</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+      <span class="token keyword">return</span> <span class="token keyword">new</span> <span class="token class-name">Error</span><span class="token punctuation">(</span><span class="token string">'Title is required'</span><span class="token punctuation">)</span>
+    <span class="token punctuation">}</span>
+    
+    <span class="token comment">// Transform data</span>
+    data<span class="token punctuation">.</span>slug <span class="token operator">=</span> data<span class="token punctuation">.</span>title<span class="token punctuation">.</span><span class="token function">toLowerCase</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">replace</span><span class="token punctuation">(</span><span class="token regex"><span class="token regex-delimiter">/</span><span class="token regex-source language-regex">\s+</span><span class="token regex-delimiter">/</span><span class="token regex-flags">g</span></span><span class="token punctuation">,</span> <span class="token string">'-'</span><span class="token punctuation">)</span>
+    
+    <span class="token keyword">return</span> data
+  <span class="token punctuation">}</span><span class="token punctuation">,</span>
+  
+  <span class="token comment">// Role-based access control</span>
+  access<span class="token operator">:</span> <span class="token punctuation">{</span>
+    <span class="token punctuation">[</span><span class="token constant">ROLES</span><span class="token punctuation">.</span>public<span class="token punctuation">]</span><span class="token operator">:</span> <span class="token punctuation">{</span>
+      <span class="token comment">// Public can read published posts only</span>
+      <span class="token function-variable function">read</span><span class="token operator">:</span> <span class="token keyword">async</span> <span class="token punctuation">(</span>post<span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token punctuation">{</span>
+        <span class="token keyword">if</span> <span class="token punctuation">(</span><span class="token operator">!</span>post<span class="token punctuation">.</span>date<span class="token punctuation">)</span> <span class="token punctuation">{</span>
+          <span class="token keyword">return</span> <span class="token keyword">new</span> <span class="token class-name">Error</span><span class="token punctuation">(</span><span class="token string">'Not published'</span><span class="token punctuation">)</span>
+        <span class="token punctuation">}</span>
+        <span class="token comment">// Hide author's email</span>
+        <span class="token keyword">delete</span> post<span class="token punctuation">.</span>authorEmail
+        <span class="token keyword">return</span> post
+      <span class="token punctuation">}</span><span class="token punctuation">,</span>
+      <span class="token comment">// Public can see published posts in lists</span>
+      <span class="token function-variable function">list</span><span class="token operator">:</span> <span class="token keyword">async</span> <span class="token punctuation">(</span>post<span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token punctuation">{</span>
+        <span class="token keyword">return</span> post<span class="token punctuation">.</span>date <span class="token operator">?</span> post <span class="token operator">:</span> <span class="token keyword">undefined</span>
+      <span class="token punctuation">}</span><span class="token punctuation">,</span>
+    <span class="token punctuation">}</span><span class="token punctuation">,</span>
+    
+    <span class="token punctuation">[</span><span class="token constant">ROLES</span><span class="token punctuation">.</span>author<span class="token punctuation">]</span><span class="token operator">:</span> <span class="token punctuation">{</span>
+      <span class="token comment">// Authors can read all posts</span>
+      read<span class="token operator">:</span> <span class="token constant">ALL</span><span class="token punctuation">,</span>
+      <span class="token comment">// Authors can see all posts</span>
+      list<span class="token operator">:</span> <span class="token constant">ALL</span><span class="token punctuation">,</span>
+      <span class="token comment">// Authors can create/edit their own posts</span>
+      <span class="token function-variable function">write</span><span class="token operator">:</span> <span class="token keyword">async</span> <span class="token punctuation">(</span>post<span class="token punctuation">,</span> userRoles<span class="token punctuation">,</span> userId<span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token punctuation">{</span>
+        <span class="token keyword">if</span> <span class="token punctuation">(</span>post<span class="token punctuation">.</span>author <span class="token operator">===</span> userId<span class="token punctuation">)</span> <span class="token punctuation">{</span>
+          <span class="token keyword">return</span> post
+        <span class="token punctuation">}</span>
+        <span class="token keyword">return</span> <span class="token keyword">new</span> <span class="token class-name">Error</span><span class="token punctuation">(</span><span class="token string">'Can only edit own posts'</span><span class="token punctuation">)</span>
+      <span class="token punctuation">}</span><span class="token punctuation">,</span>
+    <span class="token punctuation">}</span><span class="token punctuation">,</span>
+    
+    <span class="token punctuation">[</span><span class="token constant">ROLES</span><span class="token punctuation">.</span>admin<span class="token punctuation">]</span><span class="token operator">:</span> <span class="token punctuation">{</span>
+      <span class="token comment">// Admins have full access</span>
+      read<span class="token operator">:</span> <span class="token constant">ALL</span><span class="token punctuation">,</span>
+      write<span class="token operator">:</span> <span class="token constant">ALL</span><span class="token punctuation">,</span>
+      list<span class="token operator">:</span> <span class="token constant">ALL</span><span class="token punctuation">,</span>
+    <span class="token punctuation">}</span><span class="token punctuation">,</span>
+  <span class="token punctuation">}</span><span class="token punctuation">,</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<h3 id="built-in-roles">Built-in Roles</h3>
+<p>Defined in <code>functions/src/roles.ts</code>:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">export</span> <span class="token keyword">const</span> <span class="token constant">ROLES</span> <span class="token operator">=</span> <span class="token punctuation">{</span>
+  <span class="token keyword">public</span><span class="token operator">:</span> <span class="token string">'public'</span><span class="token punctuation">,</span>      <span class="token comment">// Unauthenticated users</span>
+  author<span class="token operator">:</span> <span class="token string">'author'</span><span class="token punctuation">,</span>      <span class="token comment">// Can create content</span>
+  editor<span class="token operator">:</span> <span class="token string">'editor'</span><span class="token punctuation">,</span>      <span class="token comment">// Can edit others' content</span>
+  admin<span class="token operator">:</span> <span class="token string">'admin'</span><span class="token punctuation">,</span>        <span class="token comment">// Can manage users and content</span>
+  developer<span class="token operator">:</span> <span class="token string">'developer'</span><span class="token punctuation">,</span> <span class="token comment">// Can access technical features</span>
+  owner<span class="token operator">:</span> <span class="token string">'owner'</span><span class="token punctuation">,</span>        <span class="token comment">// Full access</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>Roles are hierarchical - access rules are checked in order from most restrictive to least restrictive.</p>
+<h3 id="access-configuration-options">Access Configuration Options</h3>
+<h4 id="1-all---full-access">1. <code>ALL</code> - Full Access</h4>
+<pre><code class="language-typescript" data-highlighted>read<span class="token operator">:</span> <span class="token constant">ALL</span>  <span class="token comment">// Any user with this role can read</span>
+</code></pre>
+<h4 id="2-field-map---restrict-fields">2. Field Map - Restrict Fields</h4>
+<pre><code class="language-typescript" data-highlighted>read<span class="token operator">:</span> <span class="token punctuation">{</span>
+  title<span class="token operator">:</span> <span class="token boolean">true</span><span class="token punctuation">,</span>
+  content<span class="token operator">:</span> <span class="token boolean">true</span><span class="token punctuation">,</span>
+  author<span class="token operator">:</span> <span class="token boolean">true</span><span class="token punctuation">,</span>
+  <span class="token comment">// authorEmail is hidden</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<h4 id="3-function---dynamic-access">3. Function - Dynamic Access</h4>
+<pre><code class="language-typescript" data-highlighted><span class="token function-variable function">read</span><span class="token operator">:</span> <span class="token keyword">async</span> <span class="token punctuation">(</span>doc<span class="token punctuation">,</span> userRoles<span class="token punctuation">,</span> userId<span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token punctuation">{</span>
+  <span class="token comment">// Return modified doc</span>
+  <span class="token keyword">if</span> <span class="token punctuation">(</span>doc<span class="token punctuation">.</span>isPrivate <span class="token operator">&amp;&amp;</span> doc<span class="token punctuation">.</span>author <span class="token operator">!==</span> userId<span class="token punctuation">)</span> <span class="token punctuation">{</span>
+    <span class="token keyword">return</span> <span class="token keyword">new</span> <span class="token class-name">Error</span><span class="token punctuation">(</span><span class="token string">'Access denied'</span><span class="token punctuation">)</span>
+  <span class="token punctuation">}</span>
+  
+  <span class="token keyword">delete</span> doc<span class="token punctuation">.</span>internalNotes
+  <span class="token keyword">return</span> doc
+<span class="token punctuation">}</span>
+
+<span class="token comment">// For list operations</span>
+<span class="token function-variable function">list</span><span class="token operator">:</span> <span class="token keyword">async</span> <span class="token punctuation">(</span>doc<span class="token punctuation">,</span> userRoles<span class="token punctuation">,</span> userId<span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token punctuation">{</span>
+  <span class="token comment">// Return doc to include in list</span>
+  <span class="token comment">// Return undefined to exclude</span>
+  <span class="token comment">// Return Error to exclude silently</span>
+  
+  <span class="token keyword">if</span> <span class="token punctuation">(</span>doc<span class="token punctuation">.</span>isPublished<span class="token punctuation">)</span> <span class="token punctuation">{</span>
+    <span class="token keyword">return</span> doc
+  <span class="token punctuation">}</span>
+  <span class="token keyword">return</span> <span class="token keyword">undefined</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<h3 id="validation-function">Validation Function</h3>
+<p>The <code>validate</code> function runs before any write operation:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token function-variable function">validate</span><span class="token operator">:</span> <span class="token keyword">async</span> <span class="token punctuation">(</span>data<span class="token punctuation">,</span> userRoles<span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token punctuation">{</span>
+  <span class="token comment">// Check required fields</span>
+  <span class="token keyword">if</span> <span class="token punctuation">(</span><span class="token operator">!</span>data<span class="token punctuation">.</span>name<span class="token punctuation">)</span> <span class="token punctuation">{</span>
+    <span class="token keyword">return</span> <span class="token keyword">new</span> <span class="token class-name">Error</span><span class="token punctuation">(</span><span class="token string">'Name is required'</span><span class="token punctuation">)</span>
+  <span class="token punctuation">}</span>
+  
+  <span class="token comment">// Transform data</span>
+  data<span class="token punctuation">.</span>slug <span class="token operator">=</span> <span class="token function">slugify</span><span class="token punctuation">(</span>data<span class="token punctuation">.</span>name<span class="token punctuation">)</span>
+  data<span class="token punctuation">.</span>updatedAt <span class="token operator">=</span> <span class="token keyword">new</span> <span class="token class-name">Date</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">toISOString</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+  
+  <span class="token comment">// Prevent privilege escalation</span>
+  <span class="token keyword">if</span> <span class="token punctuation">(</span>data<span class="token punctuation">.</span>role <span class="token operator">===</span> <span class="token string">'owner'</span> <span class="token operator">&amp;&amp;</span> <span class="token operator">!</span>userRoles<span class="token punctuation">.</span><span class="token function">includes</span><span class="token punctuation">(</span><span class="token string">'owner'</span><span class="token punctuation">)</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+    <span class="token keyword">return</span> <span class="token keyword">new</span> <span class="token class-name">Error</span><span class="token punctuation">(</span><span class="token string">'Cannot create owner users'</span><span class="token punctuation">)</span>
+  <span class="token punctuation">}</span>
+  
+  <span class="token comment">// Return modified data</span>
+  <span class="token keyword">return</span> data
+<span class="token punctuation">}</span>
+</code></pre>
+<h3 id="unique-constraints">Unique Constraints</h3>
+<p>Enforce uniqueness across the collection:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token constant">COLLECTIONS</span><span class="token punctuation">.</span>user <span class="token operator">=</span> <span class="token punctuation">{</span>
+  unique<span class="token operator">:</span> <span class="token punctuation">[</span><span class="token string">'email'</span><span class="token punctuation">,</span> <span class="token string">'username'</span><span class="token punctuation">]</span><span class="token punctuation">,</span>
+  <span class="token comment">// ...</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>Unique checks:</p>
+<ul>
+<li>Run after validation</li>
+<li>Case-sensitive</li>
+<li>Checked on POST, PUT, PATCH</li>
+<li>Exclude current document on updates</li>
+</ul>
+<h3 id="document-caching">Document Caching</h3>
+<p>For frequently-read, rarely-changing documents (like configuration), enable TTL caching:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token constant">COLLECTIONS</span><span class="token punctuation">.</span>config <span class="token operator">=</span> <span class="token punctuation">{</span>
+  cacheLatencySeconds<span class="token operator">:</span> <span class="token number">300</span><span class="token punctuation">,</span> <span class="token comment">// Cache for 5 minutes</span>
+  access<span class="token operator">:</span> <span class="token punctuation">{</span>
+    <span class="token punctuation">[</span><span class="token constant">ROLES</span><span class="token punctuation">.</span>public<span class="token punctuation">]</span><span class="token operator">:</span> <span class="token punctuation">{</span>
+      read<span class="token operator">:</span> <span class="token constant">ALL</span><span class="token punctuation">,</span>
+      list<span class="token operator">:</span> <span class="token constant">ALL</span><span class="token punctuation">,</span>
+    <span class="token punctuation">}</span><span class="token punctuation">,</span>
+    <span class="token comment">// ...</span>
+  <span class="token punctuation">}</span><span class="token punctuation">,</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p><strong>How it works:</strong></p>
+<ul>
+<li>Documents are cached in memory after the first read</li>
+<li>Subsequent reads return cached data until TTL expires</li>
+<li>Cache is per Cloud Function instance</li>
+<li>Cache clears on cold starts (new instances)</li>
+</ul>
+<p><strong>When to use:</strong></p>
+<ul>
+<li>Configuration documents that change rarely</li>
+<li>Settings that can tolerate 1-5 minutes of staleness</li>
+<li>High-traffic reads where Firestore latency matters</li>
+</ul>
+<p><strong>When NOT to use:</strong></p>
+<ul>
+<li>User-specific data</li>
+<li>Frequently updated documents</li>
+<li>Data where freshness is critical</li>
+</ul>
+<p><strong>Example savings:</strong></p>
+<ul>
+<li>Without cache: 10K requests/day × 5ms = ~50 seconds latency, ~$0.06 Firestore costs</li>
+<li>With 5-minute cache: ~288 Firestore reads/day, negligible latency and costs</li>
+</ul>
+<h2 id="sub-collections">Sub-Collections</h2>
+<p>Define access for nested collections:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token comment">// Top-level posts</span>
+<span class="token constant">COLLECTIONS</span><span class="token punctuation">.</span>post <span class="token operator">=</span> <span class="token punctuation">{</span> <span class="token comment">/* ... */</span> <span class="token punctuation">}</span>
+
+<span class="token comment">// Comments on posts</span>
+<span class="token constant">COLLECTIONS</span><span class="token punctuation">[</span><span class="token string">'post/comment'</span><span class="token punctuation">]</span> <span class="token operator">=</span> <span class="token punctuation">{</span>
+  access<span class="token operator">:</span> <span class="token punctuation">{</span>
+    <span class="token punctuation">[</span><span class="token constant">ROLES</span><span class="token punctuation">.</span>public<span class="token punctuation">]</span><span class="token operator">:</span> <span class="token punctuation">{</span>
+      read<span class="token operator">:</span> <span class="token constant">ALL</span><span class="token punctuation">,</span>
+      list<span class="token operator">:</span> <span class="token constant">ALL</span><span class="token punctuation">,</span>
+    <span class="token punctuation">}</span><span class="token punctuation">,</span>
+    <span class="token punctuation">[</span><span class="token constant">ROLES</span><span class="token punctuation">.</span>author<span class="token punctuation">]</span><span class="token operator">:</span> <span class="token punctuation">{</span>
+      write<span class="token operator">:</span> <span class="token constant">ALL</span><span class="token punctuation">,</span>
+    <span class="token punctuation">}</span><span class="token punctuation">,</span>
+  <span class="token punctuation">}</span><span class="token punctuation">,</span>
+<span class="token punctuation">}</span>
+
+<span class="token comment">// Access as:</span>
+<span class="token comment">// /doc/post/{postId}/comment/{commentId}</span>
+<span class="token comment">// /docs/post/{postId}/comment</span>
+</code></pre>
+<h2 id="client-usage">Client Usage</h2>
+<p>The <code>firebase.ts</code> client creates a dynamic proxy:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token comment">// Auto-generates REST calls</span>
+fb<span class="token punctuation">.</span>service<span class="token punctuation">.</span>post<span class="token punctuation">.</span><span class="token function">get</span><span class="token punctuation">(</span><span class="token punctuation">)</span>                    <span class="token comment">// GET /docs/post</span>
+fb<span class="token punctuation">.</span>service<span class="token punctuation">.</span>post<span class="token punctuation">[</span><span class="token string">'123'</span><span class="token punctuation">]</span><span class="token punctuation">.</span><span class="token function">get</span><span class="token punctuation">(</span><span class="token punctuation">)</span>             <span class="token comment">// GET /doc/post/123</span>
+fb<span class="token punctuation">.</span>service<span class="token punctuation">.</span>post<span class="token punctuation">.</span><span class="token function">post</span><span class="token punctuation">(</span><span class="token punctuation">{</span> title<span class="token operator">:</span> <span class="token string">'Hi'</span> <span class="token punctuation">}</span><span class="token punctuation">)</span>   <span class="token comment">// POST /doc/post</span>
+fb<span class="token punctuation">.</span>service<span class="token punctuation">.</span>post<span class="token punctuation">[</span><span class="token string">'123'</span><span class="token punctuation">]</span><span class="token punctuation">.</span><span class="token function">put</span><span class="token punctuation">(</span><span class="token punctuation">{</span> <span class="token operator">...</span> <span class="token punctuation">}</span><span class="token punctuation">)</span>      <span class="token comment">// PUT /doc/post/123</span>
+fb<span class="token punctuation">.</span>service<span class="token punctuation">.</span>post<span class="token punctuation">[</span><span class="token string">'123'</span><span class="token punctuation">]</span><span class="token punctuation">.</span><span class="token function">patch</span><span class="token punctuation">(</span><span class="token punctuation">{</span> <span class="token operator">...</span> <span class="token punctuation">}</span><span class="token punctuation">)</span>    <span class="token comment">// PATCH /doc/post/123</span>
+fb<span class="token punctuation">.</span>service<span class="token punctuation">.</span>post<span class="token punctuation">[</span><span class="token string">'123'</span><span class="token punctuation">]</span><span class="token punctuation">.</span><span class="token function">delete</span><span class="token punctuation">(</span><span class="token punctuation">)</span>          <span class="token comment">// DELETE /doc/post/123</span>
+
+<span class="token comment">// Sub-collections</span>
+fb<span class="token punctuation">.</span>service<span class="token punctuation">.</span>post<span class="token punctuation">[</span><span class="token string">'123'</span><span class="token punctuation">]</span><span class="token punctuation">.</span>comment<span class="token punctuation">.</span><span class="token function">get</span><span class="token punctuation">(</span><span class="token punctuation">)</span>     <span class="token comment">// GET /docs/post/123/comment</span>
+</code></pre>
+<h2 id="error-handling">Error Handling</h2>
+<p>Errors share one shape. <code>error</code> is a <strong>stable code</strong>; <code>message</code> is prose that may be
+reworded:</p>
+<pre><code class="language-json" data-highlighted><span class="token punctuation">{</span> <span class="token property">"error"</span><span class="token operator">:</span> <span class="token string">"schema"</span><span class="token punctuation">,</span> <span class="token property">"message"</span><span class="token operator">:</span> <span class="token string">"schema validation failed"</span><span class="token punctuation">,</span>
+  <span class="token property">"details"</span><span class="token operator">:</span> <span class="token punctuation">[</span><span class="token punctuation">{</span> <span class="token property">"path"</span><span class="token operator">:</span> <span class="token string">"title"</span><span class="token punctuation">,</span> <span class="token property">"message"</span><span class="token operator">:</span> <span class="token string">"required"</span> <span class="token punctuation">}</span><span class="token punctuation">]</span> <span class="token punctuation">}</span>
+</code></pre>
+<p>Switch on <code>error</code>, never on <code>message</code>. The full list of codes, their HTTP statuses and when
+each fires is the <strong>Errors</strong> table in <a href="../BETA.md#errors">BETA.md</a>, which is the 0.2.x
+contract (a test keeps that table and the code set identical). A <code>404 not-found</code> also covers
+&quot;not visible to you&quot; for non-privileged callers, by design.</p>
+<h2 id="performance-considerations">Performance Considerations</h2>
+<h3 id="caching">Caching</h3>
+<p>Use the built-in cache system for expensive queries:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> cachedQuery <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'./cached-query'</span>
+
+<span class="token keyword">const</span> result <span class="token operator">=</span> <span class="token keyword">await</span> <span class="token function">cachedQuery</span><span class="token punctuation">(</span>
+  <span class="token string">'blog-latest'</span><span class="token punctuation">,</span>           <span class="token comment">// Cache key</span>
+  <span class="token number">60</span> <span class="token operator">*</span> <span class="token number">60</span> <span class="token operator">*</span> <span class="token number">1000</span><span class="token punctuation">,</span>         <span class="token comment">// TTL: 1 hour</span>
+  <span class="token keyword">async</span> <span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token punctuation">{</span>            <span class="token comment">// Query function</span>
+    <span class="token keyword">return</span> <span class="token keyword">await</span> <span class="token function">getDocs</span><span class="token punctuation">(</span>req<span class="token punctuation">,</span> res<span class="token punctuation">,</span> <span class="token string">'post'</span><span class="token punctuation">,</span> <span class="token number">10</span><span class="token punctuation">)</span>
+  <span class="token punctuation">}</span>
+<span class="token punctuation">)</span>
+</code></pre>
+<h3 id="pagination">Pagination</h3>
+<p>Limit queries to avoid timeouts:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token comment">// Good: limited query</span>
+<span class="token keyword">const</span> posts <span class="token operator">=</span> <span class="token keyword">await</span> fb<span class="token punctuation">.</span>service<span class="token punctuation">.</span>post<span class="token punctuation">.</span><span class="token function">get</span><span class="token punctuation">(</span><span class="token number">20</span><span class="token punctuation">)</span>
+
+<span class="token comment">// Bad: unlimited query (can timeout)</span>
+<span class="token keyword">const</span> allPosts <span class="token operator">=</span> <span class="token keyword">await</span> fb<span class="token punctuation">.</span>service<span class="token punctuation">.</span>post<span class="token punctuation">.</span><span class="token function">get</span><span class="token punctuation">(</span><span class="token boolean">false</span><span class="token punctuation">)</span>
+</code></pre>
+<h3 id="field-filtering">Field Filtering</h3>
+<p>Request only needed fields:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token comment">// Good: only get needed fields</span>
+<span class="token keyword">const</span> titles <span class="token operator">=</span> <span class="token keyword">await</span> fb<span class="token punctuation">.</span>service<span class="token punctuation">.</span>post<span class="token punctuation">.</span><span class="token function">get</span><span class="token punctuation">(</span><span class="token number">10</span><span class="token punctuation">,</span> <span class="token punctuation">[</span><span class="token string">'title'</span><span class="token punctuation">,</span> <span class="token string">'date'</span><span class="token punctuation">]</span><span class="token punctuation">)</span>
+
+<span class="token comment">// Less efficient: get all fields</span>
+<span class="token keyword">const</span> posts <span class="token operator">=</span> <span class="token keyword">await</span> fb<span class="token punctuation">.</span>service<span class="token punctuation">.</span>post<span class="token punctuation">.</span><span class="token function">get</span><span class="token punctuation">(</span><span class="token number">10</span><span class="token punctuation">)</span>
+</code></pre>
+<h2 id="security-best-practices">Security Best Practices</h2>
+<ol>
+<li><strong>Always validate server-side</strong> - Never trust client data</li>
+<li><strong>Use validation functions</strong> - Transform and sanitize before storage</li>
+<li><strong>Field-level filtering</strong> - Hide sensitive data from unauthorized users</li>
+<li><strong>Unique constraints</strong> - Prevent duplicate emails, usernames, etc.</li>
+<li><strong>Role hierarchy</strong> - Order access rules from restrictive to permissive</li>
+<li><strong>Error messages</strong> - Don&#39;t leak sensitive information</li>
+<li><strong>Rate limiting</strong> - Consider adding rate limits for production</li>
+</ol>
+<h2 id="testing-collections">Testing Collections</h2>
+<p>Test your collection configuration:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token comment">// In functions/src/collections.ts</span>
+<span class="token constant">COLLECTIONS</span><span class="token punctuation">.</span>test <span class="token operator">=</span> <span class="token punctuation">{</span>
+  <span class="token function-variable function">validate</span><span class="token operator">:</span> <span class="token keyword">async</span> <span class="token punctuation">(</span>data<span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token punctuation">{</span>
+    <span class="token keyword">if</span> <span class="token punctuation">(</span>data<span class="token punctuation">.</span>isInvalid<span class="token punctuation">)</span> <span class="token punctuation">{</span>
+      <span class="token keyword">return</span> <span class="token keyword">new</span> <span class="token class-name">Error</span><span class="token punctuation">(</span><span class="token string">'Invalid data'</span><span class="token punctuation">)</span>
+    <span class="token punctuation">}</span>
+    data<span class="token punctuation">.</span>processed <span class="token operator">=</span> <span class="token boolean">true</span>
+    <span class="token keyword">return</span> data
+  <span class="token punctuation">}</span><span class="token punctuation">,</span>
+  unique<span class="token operator">:</span> <span class="token punctuation">[</span><span class="token string">'uniqueField'</span><span class="token punctuation">]</span><span class="token punctuation">,</span>
+  access<span class="token operator">:</span> <span class="token punctuation">{</span>
+    <span class="token punctuation">[</span><span class="token constant">ROLES</span><span class="token punctuation">.</span>public<span class="token punctuation">]</span><span class="token operator">:</span> <span class="token punctuation">{</span>
+      <span class="token function-variable function">read</span><span class="token operator">:</span> <span class="token keyword">async</span> <span class="token punctuation">(</span>data<span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token punctuation">{</span>
+        <span class="token keyword">delete</span> data<span class="token punctuation">.</span>secret
+        <span class="token keyword">return</span> data
+      <span class="token punctuation">}</span><span class="token punctuation">,</span>
+      write<span class="token operator">:</span> <span class="token constant">ALL</span><span class="token punctuation">,</span>
+      list<span class="token operator">:</span> <span class="token constant">ALL</span><span class="token punctuation">,</span>
+    <span class="token punctuation">}</span><span class="token punctuation">,</span>
+  <span class="token punctuation">}</span><span class="token punctuation">,</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>Then test with your client or curl:</p>
+<pre><code class="language-bash" data-highlighted><span class="token comment"># Create test document</span>
+<span class="token function">curl</span> <span class="token parameter variable">-X</span> POST https://YOUR-PROJECT.cloudfunctions.net/doc/test <span class="token punctuation">\</span>
+  <span class="token parameter variable">-H</span> <span class="token string">"Authorization: Bearer YOUR_TOKEN"</span> <span class="token punctuation">\</span>
+  <span class="token parameter variable">-H</span> <span class="token string">"Content-Type: application/json"</span> <span class="token punctuation">\</span>
+  <span class="token parameter variable">-d</span> <span class="token string">'{"uniqueField": "test", "secret": "hidden"}'</span>
+
+<span class="token comment"># Read it back (secret should be removed)</span>
+<span class="token function">curl</span> https://YOUR-PROJECT.cloudfunctions.net/doc/test/DOCUMENT_ID <span class="token punctuation">\</span>
+  <span class="token parameter variable">-H</span> <span class="token string">"Authorization: Bearer YOUR_TOKEN"</span>
+</code></pre>
+<h2 id="further-reading">Further Reading</h2>
+<ul>
+<li><a href="../functions/src/access.ts">functions/src/access.ts</a> - Access control implementation</li>
+<li><a href="../functions/src/doc.ts">functions/src/doc.ts</a> - Document endpoint</li>
+<li><a href="../functions/src/docs.ts">functions/src/docs.ts</a> - Collection query endpoint</li>
+<li><a href="../functions/src/roles.ts">functions/src/roles.ts</a> - Role definitions</li>
+</ul>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="../">service-compris</a></li>
+    <li><a class="doc-link" href="../BETA/">Getting started</a></li>
+    <li><a class="doc-link" href="../BLOG_COMPONENT/">Blog Component</a></li>
+    <li><a class="doc-link" href="../CLOUD_FUNCTIONS/">Cloud Functions</a></li>
+    <li><a class="doc-link" href="../ESM_MODULES/">ES Modules Endpoint</a></li>
+    <li><a class="doc-link current" href="../FIRESTORE_API/" aria-current="page">Firestore REST API &amp; Security</a></li>
+    <li><a class="doc-link" href="../GEN_ENDPOINT/">LLM Generation Endpoint</a></li>
+    <li><a class="doc-link" href="../PAGE_COMPONENT/">Page Component</a></li>
+    <li><a class="doc-link" href="../PREFETCH/">Prefetch &amp; SEO</a></li>
+    <li><a class="doc-link" href="../SCHEMA_VALIDATION/">Schema Validation</a></li>
+    <li><a class="doc-link" href="../STORED_ENDPOINT/">Storage File Endpoint</a></li>
+    <li><a class="doc-link" href="../CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="../DECISIONS/">Decisions</a></li>
+  </ul>
+  </nav>
+  <ul class="doc-navbar">
+    <li><a href="https://tosijs.net" data-icon="tosi">tosijs</a></li>
+    <li><a href="https://ui.tosijs.net" data-icon="tosi">tosijs-ui</a></li>
+    <li><a href="https://github.com/tonioloewald/tosijs-platform" data-icon="github">github</a></li>
+    <li><a href="https://www.npmjs.com/package/service-compris" data-icon="npm">npmjs</a></li>
+  </ul>
+  </tosi-doc-system>
+  <script src="../iife.js?v=29ff81f2af7a"></script>
+</body>
+</html>

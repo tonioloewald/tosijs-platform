@@ -1,3 +1,5 @@
+<!--{"title": "Getting started", "pin": "top", "order": 1, "description": "Stand up a host on a blank Firebase project, claim it, write a manifest and install it."}-->
+
 # service-compris — standing up a host and installing onto it
 
 The walkthrough for the **repository**: take a blank Firebase project, deploy

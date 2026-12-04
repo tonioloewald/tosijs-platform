@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="../doc-system.css?v=29ff81f2af7a" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>Blog Component — service-compris</title>
+  <meta name="description" content="The built-in blog component (src/blog.ts) provides a complete blog system with editing, publishing, and SEO features." />
+  <link rel="canonical" href="https://service-compris.tosijs.net/BLOG_COMPONENT/" />
+  <link rel="alternate" type="text/markdown" href="index.md" title="Blog Component — service-compris (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="service-compris" />
+  <meta property="og:title" content="Blog Component — service-compris" />
+  <meta property="og:description" content="The built-in blog component (src/blog.ts) provides a complete blog system with editing, publishing, and SEO features." />
+  <meta property="og:url" content="https://service-compris.tosijs.net/BLOG_COMPONENT/" />
+  <meta name="twitter:card" content="summary" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Blog Component","description":"The built-in blog component (src/blog.ts) provides a complete blog system with editing, publishing, and SEO features.","url":"https://service-compris.tosijs.net/BLOG_COMPONENT/","inLanguage":"en","dateModified":"2026-12-04T22:15:16.627Z","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
+  <link rel="icon" href="../service-compris.png" />
+<script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="no-code"</script>
+</head>
+<body>
+  <tosi-doc-system docs="../docs.json?v=572709edc41c" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
+  <article class="doc-content" data-doc="BLOG_COMPONENT.md">
+<h1 id="blog-component">Blog Component</h1>
+<p>The built-in blog component (<code>src/blog.ts</code>) provides a complete blog system with editing, publishing, and SEO features.</p>
+<h2 id="features">Features</h2>
+<ul>
+<li>📝 Markdown and HTML editing</li>
+<li>🖼️ Image uploads via asset manager</li>
+<li>🔗 SEO-friendly URLs with date-based paths</li>
+<li>📱 Responsive layout</li>
+<li>🌙 Dark mode support</li>
+<li>🔒 Role-based editing permissions</li>
+<li>⚡ Prefetch for fast loading</li>
+<li>🔍 Featured image extraction</li>
+</ul>
+<h2 id="collection-definition">Collection Definition</h2>
+<p>The blog uses a <code>post</code> collection defined in <code>functions/src/blog.ts</code>:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token constant">COLLECTIONS</span><span class="token punctuation">.</span>post <span class="token operator">=</span> <span class="token punctuation">{</span>
+  unique<span class="token operator">:</span> <span class="token punctuation">[</span><span class="token string">'path'</span><span class="token punctuation">]</span><span class="token punctuation">,</span>
+  <span class="token function-variable function">validate</span><span class="token operator">:</span> <span class="token keyword">async</span> <span class="token punctuation">(</span>post<span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token punctuation">{</span>
+    <span class="token comment">// Validation logic</span>
+    <span class="token keyword">if</span> <span class="token punctuation">(</span><span class="token operator">!</span>post<span class="token punctuation">.</span>content<span class="token operator">?.</span><span class="token function">trim</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+      <span class="token keyword">return</span> <span class="token keyword">new</span> <span class="token class-name">Error</span><span class="token punctuation">(</span><span class="token string">'Post content is required'</span><span class="token punctuation">)</span>
+    <span class="token punctuation">}</span>
+    <span class="token keyword">return</span> post
+  <span class="token punctuation">}</span><span class="token punctuation">,</span>
+  access<span class="token operator">:</span> <span class="token punctuation">{</span>
+    <span class="token punctuation">[</span><span class="token constant">ROLES</span><span class="token punctuation">.</span>public<span class="token punctuation">]</span><span class="token operator">:</span> <span class="token punctuation">{</span>
+      <span class="token function-variable function">read</span><span class="token operator">:</span> <span class="token keyword">async</span> <span class="token punctuation">(</span>post<span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token punctuation">{</span>
+        <span class="token comment">// Only show published posts (those with a date)</span>
+        <span class="token keyword">if</span> <span class="token punctuation">(</span><span class="token operator">!</span>post<span class="token punctuation">.</span>date<span class="token punctuation">)</span> <span class="token punctuation">{</span>
+          <span class="token keyword">return</span> <span class="token keyword">new</span> <span class="token class-name">Error</span><span class="token punctuation">(</span><span class="token string">'Post not published'</span><span class="token punctuation">)</span>
+        <span class="token punctuation">}</span>
+        <span class="token keyword">return</span> post
+      <span class="token punctuation">}</span><span class="token punctuation">,</span>
+      <span class="token function-variable function">list</span><span class="token operator">:</span> <span class="token keyword">async</span> <span class="token punctuation">(</span>post<span class="token punctuation">)</span> <span class="token operator">=></span> post<span class="token punctuation">.</span>date <span class="token operator">?</span> post <span class="token operator">:</span> <span class="token keyword">undefined</span><span class="token punctuation">,</span>
+    <span class="token punctuation">}</span><span class="token punctuation">,</span>
+    <span class="token punctuation">[</span><span class="token constant">ROLES</span><span class="token punctuation">.</span>author<span class="token punctuation">]</span><span class="token operator">:</span> <span class="token punctuation">{</span>
+      read<span class="token operator">:</span> <span class="token constant">ALL</span><span class="token punctuation">,</span>
+      write<span class="token operator">:</span> <span class="token constant">ALL</span><span class="token punctuation">,</span>
+      list<span class="token operator">:</span> <span class="token constant">ALL</span><span class="token punctuation">,</span>
+    <span class="token punctuation">}</span><span class="token punctuation">,</span>
+  <span class="token punctuation">}</span><span class="token punctuation">,</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<h3 id="post-document-structure">Post Document Structure</h3>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">interface</span> <span class="token class-name">Post</span> <span class="token punctuation">{</span>
+  id<span class="token operator">:</span> <span class="token builtin">string</span>              <span class="token comment">// Auto-generated document ID</span>
+  title<span class="token operator">:</span> <span class="token builtin">string</span>           <span class="token comment">// Post title</span>
+  path<span class="token operator">:</span> <span class="token builtin">string</span>            <span class="token comment">// URL path (e.g., "my-first-post")</span>
+  content<span class="token operator">:</span> <span class="token builtin">string</span>         <span class="token comment">// Markdown or HTML content</span>
+  format<span class="token operator">:</span> <span class="token string">'markdown'</span> <span class="token operator">|</span> <span class="token string">'html'</span>  <span class="token comment">// Content format</span>
+  date<span class="token operator">?</span><span class="token operator">:</span> <span class="token builtin">string</span>           <span class="token comment">// ISO date (presence = published)</span>
+  author<span class="token operator">:</span> <span class="token builtin">string</span>          <span class="token comment">// User ID of author</span>
+  summary<span class="token operator">?</span><span class="token operator">:</span> <span class="token builtin">string</span>        <span class="token comment">// Short description</span>
+  keywords<span class="token operator">?</span><span class="token operator">:</span> <span class="token builtin">string</span><span class="token punctuation">[</span><span class="token punctuation">]</span>     <span class="token comment">// Tags/keywords</span>
+  imageUrl<span class="token operator">?</span><span class="token operator">:</span> <span class="token builtin">string</span>       <span class="token comment">// Featured image URL</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<h2 id="url-structure">URL Structure</h2>
+<p>Posts are accessible via date-based URLs:</p>
+<pre><code>/blog/2025/12/25/my-post-title
+</code></pre>
+<p>Or via query parameter:</p>
+<pre><code>/?p=post/path=my-post-title
+</code></pre>
+<p>The <code>postPathFromLocation()</code> function extracts the post path from the current URL.</p>
+<h2 id="component-usage">Component Usage</h2>
+<p>The blog component is a web component registered as <code>&lt;xin-blog&gt;</code>:</p>
+<pre><code class="language-html">&lt;xin-blog&gt;&lt;/xin-blog&gt;
+</code></pre>
+<p>It&#39;s typically loaded via the page component:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token function">xinPage</span><span class="token punctuation">(</span><span class="token punctuation">{</span> page<span class="token operator">:</span> <span class="token punctuation">{</span> source<span class="token operator">:</span> <span class="token string">'&lt;xin-blog>&lt;/xin-blog>'</span> <span class="token punctuation">}</span> <span class="token punctuation">}</span><span class="token punctuation">)</span>
+</code></pre>
+<h2 id="component-parts">Component Parts</h2>
+<p>The blog component has several interactive parts accessible via <code>this.parts</code>:</p>
+<h3 id="content---post-display"><code>content</code> - Post Display</h3>
+<p>The main content area showing the current post or post list.</p>
+<h3 id="editor---edit-dialog"><code>editor</code> - Edit Dialog</h3>
+<p>Dialog for creating/editing posts. Includes:</p>
+<ul>
+<li>Title input</li>
+<li>Path input (auto-generated from title)</li>
+<li>Content textarea (Markdown/HTML)</li>
+<li>Format selector</li>
+<li>Asset manager for uploads</li>
+<li>Preview button</li>
+<li>Publish/Save buttons</li>
+</ul>
+<h3 id="assetmanager---file-uploads"><code>assetManager</code> - File Uploads</h3>
+<p>Embedded asset manager for uploading images to Cloud Storage.</p>
+<h2 id="state-management">State Management</h2>
+<p>The component uses tosijs for reactive state:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">const</span> <span class="token punctuation">{</span> blog <span class="token punctuation">}</span> <span class="token operator">=</span> <span class="token function">tosi</span><span class="token punctuation">(</span><span class="token punctuation">{</span>
+  blog<span class="token operator">:</span> <span class="token punctuation">{</span>
+    currentPost<span class="token operator">:</span> <span class="token punctuation">{</span>
+      id<span class="token operator">:</span> <span class="token keyword">null</span><span class="token punctuation">,</span>
+      title<span class="token operator">:</span> <span class="token string">''</span><span class="token punctuation">,</span>
+      content<span class="token operator">:</span> <span class="token string">''</span><span class="token punctuation">,</span>
+      <span class="token comment">// ...</span>
+    <span class="token punctuation">}</span><span class="token punctuation">,</span>
+    latestPosts<span class="token operator">:</span> <span class="token punctuation">[</span><span class="token punctuation">]</span><span class="token punctuation">,</span>
+    recentPosts<span class="token operator">:</span> <span class="token punctuation">[</span><span class="token punctuation">]</span><span class="token punctuation">,</span>
+  <span class="token punctuation">}</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span>
+</code></pre>
+<p>State updates automatically trigger UI re-renders.</p>
+<h2 id="key-methods">Key Methods</h2>
+<h3 id="loadpostpath-string"><code>loadPost(path: string)</code></h3>
+<p>Load a post by path:</p>
+<pre><code class="language-typescript" data-highlighted>blog<span class="token punctuation">.</span><span class="token function">loadPost</span><span class="token punctuation">(</span><span class="token string">'post/path=my-post'</span><span class="token punctuation">)</span>
+</code></pre>
+<h3 id="editpostpost-post"><code>editPost(post?: Post)</code></h3>
+<p>Open the editor:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token comment">// Create new post</span>
+blog<span class="token punctuation">.</span><span class="token function">editPost</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+
+<span class="token comment">// Edit existing post</span>
+blog<span class="token punctuation">.</span><span class="token function">editPost</span><span class="token punctuation">(</span>currentPost<span class="token punctuation">)</span>
+</code></pre>
+<h3 id="savepost"><code>savePost()</code></h3>
+<p>Save the current post:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">await</span> blog<span class="token punctuation">.</span><span class="token function">savePost</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+</code></pre>
+<p>If <code>post.date</code> is set, the post is published.</p>
+<h3 id="deletepostid-string"><code>deletePost(id: string)</code></h3>
+<p>Delete a post:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">await</span> blog<span class="token punctuation">.</span><span class="token function">deletePost</span><span class="token punctuation">(</span>postId<span class="token punctuation">)</span>
+</code></pre>
+<h3 id="onlinkclickevent-mouseevent"><code>onLinkClick(event: MouseEvent)</code></h3>
+<p>Handle internal link clicks for SPA navigation:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token comment">// Attached to click events on post content</span>
+blog<span class="token punctuation">.</span><span class="token function">onLinkClick</span><span class="token punctuation">(</span>event<span class="token punctuation">)</span>
+</code></pre>
+<h2 id="prefetch-integration">Prefetch Integration</h2>
+<p>The blog uses server-side prefetch to improve performance and SEO.</p>
+<p>In <code>functions/src/blog.ts</code>:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token function">onPrefetch</span><span class="token punctuation">(</span><span class="token keyword">async</span> <span class="token punctuation">(</span>req<span class="token punctuation">,</span> res<span class="token punctuation">,</span> url<span class="token punctuation">,</span> options<span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token punctuation">{</span>
+  <span class="token comment">// Fetch latest posts for homepage</span>
+  <span class="token keyword">const</span> latestPosts <span class="token operator">=</span> <span class="token keyword">await</span> <span class="token function">getDocs</span><span class="token punctuation">(</span>req<span class="token punctuation">,</span> res<span class="token punctuation">,</span> <span class="token string">'post'</span><span class="token punctuation">,</span> <span class="token number">6</span><span class="token punctuation">,</span> <span class="token boolean">false</span><span class="token punctuation">,</span> <span class="token string">'date(desc)'</span><span class="token punctuation">)</span>
+  
+  <span class="token comment">// Fetch recent posts for sidebar</span>
+  <span class="token keyword">const</span> recentPosts <span class="token operator">=</span> <span class="token keyword">await</span> <span class="token function">getDocs</span><span class="token punctuation">(</span>
+    req<span class="token punctuation">,</span> res<span class="token punctuation">,</span> 
+    <span class="token string">'post'</span><span class="token punctuation">,</span> 
+    <span class="token number">30</span><span class="token punctuation">,</span> 
+    <span class="token punctuation">[</span><span class="token string">'title'</span><span class="token punctuation">,</span> <span class="token string">'date'</span><span class="token punctuation">,</span> <span class="token string">'path'</span><span class="token punctuation">]</span><span class="token punctuation">,</span> 
+    <span class="token string">'date(desc)'</span>
+  <span class="token punctuation">)</span>
+  
+  <span class="token comment">// If viewing a specific post, fetch it</span>
+  <span class="token keyword">let</span> currentPost <span class="token operator">=</span> <span class="token keyword">null</span>
+  <span class="token keyword">const</span> match <span class="token operator">=</span> url<span class="token punctuation">.</span>pathname<span class="token punctuation">.</span><span class="token function">match</span><span class="token punctuation">(</span><span class="token regex"><span class="token regex-delimiter">/</span><span class="token regex-source language-regex">\/blog\/(\d{4})\/(\d{2})\/(\d{2})\/(.+)</span><span class="token regex-delimiter">/</span></span><span class="token punctuation">)</span>
+  <span class="token keyword">if</span> <span class="token punctuation">(</span>match<span class="token punctuation">)</span> <span class="token punctuation">{</span>
+    <span class="token keyword">const</span> path <span class="token operator">=</span> match<span class="token punctuation">[</span><span class="token number">4</span><span class="token punctuation">]</span>
+    currentPost <span class="token operator">=</span> <span class="token keyword">await</span> <span class="token function">getDoc</span><span class="token punctuation">(</span>req<span class="token punctuation">,</span> res<span class="token punctuation">,</span> <span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">post/path=</span><span class="token interpolation"><span class="token interpolation-punctuation punctuation">${</span>path<span class="token interpolation-punctuation punctuation">}</span></span><span class="token template-punctuation string">`</span></span><span class="token punctuation">)</span>
+  <span class="token punctuation">}</span>
+  
+  <span class="token keyword">return</span> <span class="token punctuation">{</span>
+    latestPosts<span class="token punctuation">,</span>
+    recentPosts<span class="token punctuation">,</span>
+    currentPost<span class="token punctuation">,</span>
+  <span class="token punctuation">}</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span>
+</code></pre>
+<p>Client accesses prefetched data:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> prefetched <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'./prefetched'</span>
+
+blog<span class="token punctuation">.</span>latestPosts <span class="token operator">=</span> prefetched<span class="token punctuation">.</span>latestPosts <span class="token operator">||</span> <span class="token punctuation">[</span><span class="token punctuation">]</span>
+blog<span class="token punctuation">.</span>currentPost <span class="token operator">=</span> prefetched<span class="token punctuation">.</span>currentPost <span class="token operator">||</span> <span class="token punctuation">{</span><span class="token punctuation">}</span>
+</code></pre>
+<h2 id="caching">Caching</h2>
+<p>Blog data is cached on the server for 1 hour:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">const</span> <span class="token constant">BLOG_CACHE_DURATION</span> <span class="token operator">=</span> <span class="token number">3600</span> <span class="token operator">*</span> <span class="token number">1000</span> <span class="token comment">// 1 hour</span>
+
+<span class="token keyword">if</span> <span class="token punctuation">(</span>
+  blogData<span class="token punctuation">.</span>latestPosts<span class="token punctuation">.</span>length <span class="token operator">===</span> <span class="token number">0</span> <span class="token operator">||</span>
+  Date<span class="token punctuation">.</span><span class="token function">now</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">-</span> blogData<span class="token punctuation">.</span>blogDataTimestamp <span class="token operator">></span> <span class="token constant">BLOG_CACHE_DURATION</span>
+<span class="token punctuation">)</span> <span class="token punctuation">{</span>
+  <span class="token comment">// Refresh cache</span>
+  blogData <span class="token operator">=</span> <span class="token keyword">await</span> <span class="token function">fetchLatestPosts</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<h2 id="seo-features">SEO Features</h2>
+<h3 id="meta-tags">Meta Tags</h3>
+<p>The prefetch function updates meta tags for each post:</p>
+<pre><code class="language-typescript" data-highlighted>options<span class="token punctuation">.</span>title <span class="token operator">=</span> <span class="token template-string"><span class="token template-punctuation string">`</span><span class="token interpolation"><span class="token interpolation-punctuation punctuation">${</span>post<span class="token punctuation">.</span>title<span class="token interpolation-punctuation punctuation">}</span></span><span class="token string"> | </span><span class="token interpolation"><span class="token interpolation-punctuation punctuation">${</span>project<span class="token punctuation">.</span>name<span class="token interpolation-punctuation punctuation">}</span></span><span class="token template-punctuation string">`</span></span>
+options<span class="token punctuation">.</span>description <span class="token operator">=</span> post<span class="token punctuation">.</span>summary <span class="token operator">||</span> <span class="token function">extractSummary</span><span class="token punctuation">(</span>post<span class="token punctuation">.</span>content<span class="token punctuation">)</span>
+options<span class="token punctuation">.</span>image <span class="token operator">=</span> post<span class="token punctuation">.</span>imageUrl <span class="token operator">||</span> <span class="token function">extractFirstImage</span><span class="token punctuation">(</span>post<span class="token punctuation">.</span>content<span class="token punctuation">)</span>
+</code></pre>
+<h3 id="sitemap">Sitemap</h3>
+<p>Posts are included in the generated sitemap:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token comment">// In functions/src/sitemap.ts</span>
+<span class="token keyword">const</span> posts <span class="token operator">=</span> <span class="token keyword">await</span> <span class="token function">getDocs</span><span class="token punctuation">(</span>req<span class="token punctuation">,</span> res<span class="token punctuation">,</span> <span class="token string">'post'</span><span class="token punctuation">,</span> <span class="token boolean">false</span><span class="token punctuation">,</span> <span class="token punctuation">[</span><span class="token string">'path'</span><span class="token punctuation">,</span> <span class="token string">'date'</span><span class="token punctuation">]</span><span class="token punctuation">)</span>
+posts<span class="token punctuation">.</span><span class="token function">forEach</span><span class="token punctuation">(</span>post <span class="token operator">=></span> <span class="token punctuation">{</span>
+  sitemap<span class="token punctuation">.</span><span class="token function">push</span><span class="token punctuation">(</span><span class="token punctuation">{</span>
+    url<span class="token operator">:</span> <span class="token template-string"><span class="token template-punctuation string">`</span><span class="token interpolation"><span class="token interpolation-punctuation punctuation">${</span>baseUrl<span class="token interpolation-punctuation punctuation">}</span></span><span class="token string">/blog/</span><span class="token interpolation"><span class="token interpolation-punctuation punctuation">${</span><span class="token function">formatDate</span><span class="token punctuation">(</span>post<span class="token punctuation">.</span>date<span class="token punctuation">)</span><span class="token interpolation-punctuation punctuation">}</span></span><span class="token string">/</span><span class="token interpolation"><span class="token interpolation-punctuation punctuation">${</span>post<span class="token punctuation">.</span>path<span class="token interpolation-punctuation punctuation">}</span></span><span class="token template-punctuation string">`</span></span><span class="token punctuation">,</span>
+    lastmod<span class="token operator">:</span> post<span class="token punctuation">.</span>date<span class="token punctuation">,</span>
+    changefreq<span class="token operator">:</span> <span class="token string">'monthly'</span><span class="token punctuation">,</span>
+  <span class="token punctuation">}</span><span class="token punctuation">)</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span>
+</code></pre>
+<h2 id="featured-images">Featured Images</h2>
+<p>The blog automatically extracts the first image from post content:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">function</span> <span class="token function">extractFirstImage</span><span class="token punctuation">(</span>content<span class="token operator">:</span> <span class="token builtin">string</span><span class="token punctuation">)</span><span class="token operator">:</span> <span class="token builtin">string</span> <span class="token operator">|</span> <span class="token keyword">null</span> <span class="token punctuation">{</span>
+  <span class="token keyword">const</span> imgMatch <span class="token operator">=</span> content<span class="token punctuation">.</span><span class="token function">match</span><span class="token punctuation">(</span><span class="token regex"><span class="token regex-delimiter">/</span><span class="token regex-source language-regex">&lt;img[^>]+src="([^"]+)"</span><span class="token regex-delimiter">/</span></span><span class="token punctuation">)</span>
+  <span class="token keyword">if</span> <span class="token punctuation">(</span>imgMatch<span class="token punctuation">)</span> <span class="token keyword">return</span> imgMatch<span class="token punctuation">[</span><span class="token number">1</span><span class="token punctuation">]</span>
+  
+  <span class="token keyword">const</span> mdMatch <span class="token operator">=</span> content<span class="token punctuation">.</span><span class="token function">match</span><span class="token punctuation">(</span><span class="token regex"><span class="token regex-delimiter">/</span><span class="token regex-source language-regex">!\[.*?\]\((.*?)\)</span><span class="token regex-delimiter">/</span></span><span class="token punctuation">)</span>
+  <span class="token keyword">if</span> <span class="token punctuation">(</span>mdMatch<span class="token punctuation">)</span> <span class="token keyword">return</span> mdMatch<span class="token punctuation">[</span><span class="token number">1</span><span class="token punctuation">]</span>
+  
+  <span class="token keyword">return</span> <span class="token keyword">null</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<h2 id="editing-flow">Editing Flow</h2>
+<ol>
+<li>User clicks &quot;New Post&quot; or &quot;Edit&quot; button</li>
+<li><code>editPost()</code> opens dialog with asset manager</li>
+<li>User writes content in Markdown or HTML</li>
+<li>User uploads images via asset manager</li>
+<li>Asset URLs are inserted into content</li>
+<li>User clicks &quot;Publish&quot; (sets date) or &quot;Save Draft&quot;</li>
+<li><code>savePost()</code> validates and saves via REST API</li>
+<li>Post appears immediately (or on refresh for new posts)</li>
+</ol>
+<h2 id="customization">Customization</h2>
+<h3 id="change-url-pattern">Change URL Pattern</h3>
+<p>Edit <code>postPathFromLocation()</code> to use different URL structure:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token comment">// Current: /blog/YYYY/MM/DD/slug</span>
+<span class="token comment">// Custom: /posts/slug</span>
+
+<span class="token function">postPathFromLocation</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+  <span class="token keyword">const</span> match <span class="token operator">=</span> location<span class="token punctuation">.</span>pathname<span class="token punctuation">.</span><span class="token function">match</span><span class="token punctuation">(</span><span class="token regex"><span class="token regex-delimiter">/</span><span class="token regex-source language-regex">^\/posts\/(.+)$</span><span class="token regex-delimiter">/</span></span><span class="token punctuation">)</span>
+  <span class="token keyword">return</span> match <span class="token operator">?</span> <span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">post/path=</span><span class="token interpolation"><span class="token interpolation-punctuation punctuation">${</span>match<span class="token punctuation">[</span><span class="token number">1</span><span class="token punctuation">]</span><span class="token interpolation-punctuation punctuation">}</span></span><span class="token template-punctuation string">`</span></span> <span class="token operator">:</span> <span class="token keyword">null</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>Update prefetch and sitemap accordingly.</p>
+<h3 id="change-post-collection">Change Post Collection</h3>
+<ol>
+<li>Update collection name in <code>COLLECTIONS</code></li>
+<li>Update client code references to <code>fb.service.post</code></li>
+<li>Update prefetch queries</li>
+</ol>
+<h3 id="custom-fields">Custom Fields</h3>
+<p>Add fields to the post interface:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token comment">// In validation</span>
+<span class="token function-variable function">validate</span><span class="token operator">:</span> <span class="token keyword">async</span> <span class="token punctuation">(</span>post<span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token punctuation">{</span>
+  post<span class="token punctuation">.</span>readingTime <span class="token operator">=</span> <span class="token function">calculateReadingTime</span><span class="token punctuation">(</span>post<span class="token punctuation">.</span>content<span class="token punctuation">)</span>
+  post<span class="token punctuation">.</span>category <span class="token operator">=</span> post<span class="token punctuation">.</span>category <span class="token operator">||</span> <span class="token string">'uncategorized'</span>
+  <span class="token keyword">return</span> post
+<span class="token punctuation">}</span>
+</code></pre>
+<p>Update editor UI to include new fields.</p>
+<h3 id="styling">Styling</h3>
+<p>The blog inherits from the global theme in <code>src/style.ts</code>.</p>
+<p>Override specific styles:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">const</span> blogStyles <span class="token operator">=</span> css<span class="token template-string"><span class="token template-punctuation string">`</span><span class="token string">
+  .blog-post {
+    max-width: 800px;
+    margin: 0 auto;
+  }
+  
+  .blog-post h1 {
+    font-size: 2.5rem;
+    color: var(--text-color);
+  }
+</span><span class="token template-punctuation string">`</span></span>
+</code></pre>
+<h2 id="markdown-rendering">Markdown Rendering</h2>
+<p>Posts use the <code>marked</code> library for Markdown:</p>
+<pre><code class="language-typescript" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> marked <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'marked'</span>
+
+<span class="token keyword">const</span> html <span class="token operator">=</span> <span class="token function">marked</span><span class="token punctuation">(</span>post<span class="token punctuation">.</span>content<span class="token punctuation">)</span>
+</code></pre>
+<p>Configure marked options in <code>functions/package.json</code> dependencies or create a custom renderer.</p>
+<h2 id="asset-management">Asset Management</h2>
+<p>Images are uploaded to Firebase Cloud Storage:</p>
+<pre><code>/blog/{filename}
+</code></pre>
+<p>Storage rules (in <code>storage.rules</code>):</p>
+<pre><code>match /blog/{filename} {
+  allow read: if true;
+  allow write: if request.auth != null;
+}
+</code></pre>
+<p>The asset manager component handles:</p>
+<ul>
+<li>File selection</li>
+<li>Upload progress</li>
+<li>URL generation</li>
+<li>Insertion into content</li>
+</ul>
+<h2 id="performance-tips">Performance Tips</h2>
+<ol>
+<li><strong>Limit post queries</strong> - Don&#39;t load all posts at once</li>
+<li><strong>Use field filtering</strong> - Only fetch needed fields for lists</li>
+<li><strong>Enable caching</strong> - Server-side cache reduces Firestore reads</li>
+<li><strong>Lazy load images</strong> - Use loading=&quot;lazy&quot; on images</li>
+<li><strong>Prefetch data</strong> - SSR prefetch reduces client queries</li>
+</ol>
+<h2 id="example-adding-categories">Example: Adding Categories</h2>
+<ol>
+<li><strong>Update collection:</strong></li>
+</ol>
+<pre><code class="language-typescript" data-highlighted><span class="token comment">// functions/src/blog.ts</span>
+<span class="token constant">COLLECTIONS</span><span class="token punctuation">.</span>post <span class="token operator">=</span> <span class="token punctuation">{</span>
+  <span class="token function-variable function">validate</span><span class="token operator">:</span> <span class="token keyword">async</span> <span class="token punctuation">(</span>post<span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token punctuation">{</span>
+    post<span class="token punctuation">.</span>category <span class="token operator">=</span> post<span class="token punctuation">.</span>category <span class="token operator">||</span> <span class="token string">'general'</span>
+    <span class="token keyword">return</span> post
+  <span class="token punctuation">}</span><span class="token punctuation">,</span>
+  <span class="token comment">// ... rest of config</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<ol start="2">
+<li><strong>Update editor:</strong></li>
+</ol>
+<pre><code class="language-typescript" data-highlighted><span class="token comment">// src/blog.ts</span>
+<span class="token function">content</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+  <span class="token keyword">return</span> <span class="token function">div</span><span class="token punctuation">(</span>
+    <span class="token function">label</span><span class="token punctuation">(</span><span class="token string">'Category'</span><span class="token punctuation">)</span><span class="token punctuation">,</span>
+    <span class="token function">select</span><span class="token punctuation">(</span>
+      <span class="token punctuation">{</span> bindValue<span class="token operator">:</span> <span class="token string">'blog.currentPost.category'</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+      <span class="token function">option</span><span class="token punctuation">(</span><span class="token punctuation">{</span> value<span class="token operator">:</span> <span class="token string">'general'</span> <span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token string">'General'</span><span class="token punctuation">)</span><span class="token punctuation">,</span>
+      <span class="token function">option</span><span class="token punctuation">(</span><span class="token punctuation">{</span> value<span class="token operator">:</span> <span class="token string">'tech'</span> <span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token string">'Technology'</span><span class="token punctuation">)</span><span class="token punctuation">,</span>
+      <span class="token function">option</span><span class="token punctuation">(</span><span class="token punctuation">{</span> value<span class="token operator">:</span> <span class="token string">'design'</span> <span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token string">'Design'</span><span class="token punctuation">)</span><span class="token punctuation">,</span>
+    <span class="token punctuation">)</span><span class="token punctuation">,</span>
+    <span class="token comment">// ... rest of editor</span>
+  <span class="token punctuation">)</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<ol start="3">
+<li><strong>Add category pages:</strong></li>
+</ol>
+<pre><code class="language-typescript" data-highlighted><span class="token function">loadCategory</span><span class="token punctuation">(</span>category<span class="token operator">:</span> <span class="token builtin">string</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+  <span class="token keyword">const</span> categoryPosts <span class="token operator">=</span> prefetched<span class="token punctuation">.</span>latestPosts<span class="token punctuation">.</span><span class="token function">filter</span><span class="token punctuation">(</span>
+    p <span class="token operator">=></span> p<span class="token punctuation">.</span>category <span class="token operator">===</span> category
+  <span class="token punctuation">)</span>
+  blog<span class="token punctuation">.</span>currentPosts <span class="token operator">=</span> categoryPosts
+<span class="token punctuation">}</span>
+</code></pre>
+<h2 id="further-reading">Further Reading</h2>
+<ul>
+<li><a href="../functions/src/blog.ts">functions/src/blog.ts</a> - Server-side blog logic</li>
+<li><a href="../src/blog.ts">src/blog.ts</a> - Client-side blog component</li>
+<li><a href="./FIRESTORE_API.md">FIRESTORE_API.md</a> - REST API documentation</li>
+<li><a href="./PREFETCH.md">PREFETCH.md</a> - Prefetch and SEO</li>
+</ul>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link" href="../">service-compris</a></li>
+    <li><a class="doc-link" href="../BETA/">Getting started</a></li>
+    <li><a class="doc-link current" href="../BLOG_COMPONENT/" aria-current="page">Blog Component</a></li>
+    <li><a class="doc-link" href="../CLOUD_FUNCTIONS/">Cloud Functions</a></li>
+    <li><a class="doc-link" href="../ESM_MODULES/">ES Modules Endpoint</a></li>
+    <li><a class="doc-link" href="../FIRESTORE_API/">Firestore REST API &amp; Security</a></li>
+    <li><a class="doc-link" href="../GEN_ENDPOINT/">LLM Generation Endpoint</a></li>
+    <li><a class="doc-link" href="../PAGE_COMPONENT/">Page Component</a></li>
+    <li><a class="doc-link" href="../PREFETCH/">Prefetch &amp; SEO</a></li>
+    <li><a class="doc-link" href="../SCHEMA_VALIDATION/">Schema Validation</a></li>
+    <li><a class="doc-link" href="../STORED_ENDPOINT/">Storage File Endpoint</a></li>
+    <li><a class="doc-link" href="../CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="../DECISIONS/">Decisions</a></li>
+  </ul>
+  </nav>
+  <ul class="doc-navbar">
+    <li><a href="https://tosijs.net" data-icon="tosi">tosijs</a></li>
+    <li><a href="https://ui.tosijs.net" data-icon="tosi">tosijs-ui</a></li>
+    <li><a href="https://github.com/tonioloewald/tosijs-platform" data-icon="github">github</a></li>
+    <li><a href="https://www.npmjs.com/package/service-compris" data-icon="npm">npmjs</a></li>
+  </ul>
+  </tosi-doc-system>
+  <script src="../iife.js?v=29ff81f2af7a"></script>
+</body>
+</html>

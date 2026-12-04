@@ -75,7 +75,7 @@ loewald.com. Verified against a real deployed host by seven acceptance scripts
   Functions cannot hold a socket). The rooms host serves them alone, with guest tokens;
   the client is `tosijs-rooms`.
 - `/esm`, `/stored`, `/gen`, `/prefetch`, `/cachedQuery` (for a caller with a
-  role; fetches public addresses only), `/user`, `/sitemap` — the older surface. See `docs/`, but trust the code over
+  role; fetches public addresses only), `/user`, `/sitemap` — the older surface. See `reference/`, but trust the code over
   the file paths in it: they predate the `collections/` reorganisation.
 
 ## Rules a manifest lives by

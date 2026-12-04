@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <base href="/" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    document.documentElement.classList.add('tosi-js')
+    document.addEventListener('click', function (e) {
+      if (customElements.get('tosi-doc-system')) return
+      var b = e.target.closest && e.target.closest('.doc-nav .nav-toggle')
+      if (!b) return
+      var open = b.closest('.nav-branch').classList.toggle('-open')
+      b.setAttribute('aria-expanded', String(open))
+    })
+    try {
+      var p = JSON.parse(localStorage.getItem('tosi-doc-system-prefs') || '{}')
+      var t = p.theme || 'system'
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('darkmode')
+      if (p.highContrast) document.documentElement.classList.add('high-contrast')
+      if (p.style && /^[a-z-]+$/.test(p.style))
+        document.documentElement.classList.add('tosi-style-' + p.style)
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="doc-system.css?v=29ff81f2af7a" data-tosi-doc-system />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
+  <title>Page not found — service-compris</title>
+  <meta name="robots" content="noindex" />
+  <meta name="description" content="A JSON manifest becomes collections, schemas and access rules on a running host: Firebase, or one Bun process on SQLite." />
+  <link rel="alternate" type="text/markdown" href="index.md" title="service-compris: a host from a JSON manifest (markdown)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="service-compris" />
+  <meta property="og:title" content="service-compris: a host from a JSON manifest" />
+  <meta property="og:description" content="A JSON manifest becomes collections, schemas and access rules on a running host: Firebase, or one Bun process on SQLite." />
+  <meta property="og:url" content="https://service-compris.tosijs.net/" />
+  <meta name="twitter:card" content="summary" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/","description":"A JSON manifest becomes collections, schemas and access rules on a running host: Firebase, or one Bun process on SQLite.","inLanguage":"en","dateModified":"2026-12-04T22:19:04.346Z"}</script>
+  <link rel="icon" href="service-compris.png" />
+<script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="no-code"</script>
+</head>
+<body>
+  <tosi-doc-system docs="docs.json?v=572709edc41c" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
+  <article class="doc-content" data-doc="README.md">
+<p class="doc-not-found" role="status">404: there's nothing at <code id="not-found-path">this address</code>.<span id="not-found-closest"></span> Here's the home page instead.</p>
+<!--{"title": "service-compris", "pin": "top", "order": 0, "headTitle": "service-compris: a host from a JSON manifest", "description": "A JSON manifest becomes collections, schemas and access rules on a running host: Firebase, or one Bun process on SQLite."}-->
+
+<h1 id="service-compris"><img src="https://raw.githubusercontent.com/tonioloewald/tosijs-platform/main/assets/service-compris.png" width="48" height="48" alt="" align="top"> service-compris</h1>
+<p><em>Service compris</em> — service included. Also, <strong>understood</strong>, which is the reading that matters: this
+is the part of a backend that <strong>decides</strong> things, small enough to read and pure enough to test
+without a cloud.</p>
+<pre><code>npm install service-compris
+</code></pre>
+<blockquote>
+<p><strong>0.4.0.</strong> Two things live here. The <strong>npm package</strong>&#39;s root import is the pure decision kernel:
+RBAC, a write pipeline, role resolution and file-storage decisions, with no I/O and no vendor
+(<code>service-compris/assets</code>, the asset manager, is the one part with a DOM). The <strong>repository</strong> is a
+host you can deploy onto a blank Firebase project, claim without anyone handing you a secret,
+install a library onto from a JSON manifest, store files in, and give an agent its own scoped identity. Two
+production hosts run it: tosijs-virta&#39;s and loewald.com. Start at <strong><a href="BETA.md">BETA.md</a></strong> (the
+host walkthrough, including what is deliberately not ready yet). Upgrading a host from 0.3.0:
+see &quot;Upgrading a host&quot; in the <a href="CHANGELOG.md">CHANGELOG</a>&#39;s 0.4.0 entry. Orientation for agents:
+<a href="llms.txt">llms.txt</a>.</p>
+</blockquote>
+<h2 id="what-the-npm-package-actually-is">What the npm package actually is</h2>
+<p><strong>The decision kernel of a backend, not a server.</strong> It does not talk to a database, serve HTTP, or
+authenticate anyone. Given a principal, a collection config, and a proposed write, it tells you what
+should happen — and nothing else.</p>
+<p>It is pure, dependency-injected, and has no vendor in it: the same code runs in a unit test, in a
+Firebase function, or in front of Postgres, because it does no I/O at all. This repository&#39;s own
+host runs its writes and access decisions through exactly this package.</p>
+<pre><code class="language-ts" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> runWritePipeline<span class="token punctuation">,</span> getMethodAccess<span class="token punctuation">,</span> <span class="token constant">ROLES</span><span class="token punctuation">,</span> <span class="token constant">ALL</span><span class="token punctuation">,</span> <span class="token keyword">type</span> <span class="token class-name">CollectionMap</span> <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'service-compris'</span>
+
+<span class="token keyword">const</span> collections<span class="token operator">:</span> CollectionMap <span class="token operator">=</span> <span class="token punctuation">{</span>
+  note<span class="token operator">:</span> <span class="token punctuation">{</span>
+    access<span class="token operator">:</span> <span class="token punctuation">{</span>
+      <span class="token punctuation">[</span><span class="token constant">ROLES</span><span class="token punctuation">.</span>public<span class="token punctuation">]</span><span class="token operator">:</span> <span class="token punctuation">{</span> read<span class="token operator">:</span> <span class="token constant">ALL</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+      <span class="token punctuation">[</span><span class="token constant">ROLES</span><span class="token punctuation">.</span>author<span class="token punctuation">]</span><span class="token operator">:</span> <span class="token punctuation">{</span> write<span class="token operator">:</span> <span class="token constant">ALL</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+    <span class="token punctuation">}</span><span class="token punctuation">,</span>
+  <span class="token punctuation">}</span><span class="token punctuation">,</span>
+<span class="token punctuation">}</span>
+
+<span class="token keyword">const</span> author <span class="token operator">=</span> <span class="token punctuation">{</span> name<span class="token operator">:</span> <span class="token string">'ada'</span><span class="token punctuation">,</span> contacts<span class="token operator">:</span> <span class="token punctuation">[</span><span class="token punctuation">]</span><span class="token punctuation">,</span> roles<span class="token operator">:</span> <span class="token punctuation">[</span><span class="token constant">ROLES</span><span class="token punctuation">.</span>author<span class="token punctuation">]</span><span class="token punctuation">,</span> userIds<span class="token operator">:</span> <span class="token punctuation">[</span><span class="token string">'u1'</span><span class="token punctuation">]</span> <span class="token punctuation">}</span>
+
+<span class="token comment">// An authorization decision — no I/O.</span>
+<span class="token function">getMethodAccess</span><span class="token punctuation">(</span>collections<span class="token punctuation">,</span> <span class="token string">'note'</span><span class="token punctuation">,</span> <span class="token string">'PUT'</span><span class="token punctuation">,</span> author<span class="token punctuation">,</span> <span class="token boolean">false</span><span class="token punctuation">)</span> <span class="token comment">// → ALL</span>
+
+<span class="token comment">// A write decision — no database, no ambient clock.</span>
+<span class="token keyword">const</span> outcome <span class="token operator">=</span> <span class="token keyword">await</span> <span class="token function">runWritePipeline</span><span class="token punctuation">(</span>
+  <span class="token punctuation">{</span> method<span class="token operator">:</span> <span class="token string">'POST'</span><span class="token punctuation">,</span> body<span class="token operator">:</span> <span class="token punctuation">{</span> title<span class="token operator">:</span> <span class="token string">'hello'</span> <span class="token punctuation">}</span><span class="token punctuation">,</span> existing<span class="token operator">:</span> <span class="token keyword">null</span><span class="token punctuation">,</span> config<span class="token operator">:</span> collections<span class="token punctuation">.</span>note<span class="token punctuation">,</span> userRoles<span class="token operator">:</span> author <span class="token punctuation">}</span><span class="token punctuation">,</span>
+  <span class="token punctuation">{</span> <span class="token function-variable function">now</span><span class="token operator">:</span> <span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token keyword">new</span> <span class="token class-name">Date</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">toISOString</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">,</span> <span class="token function-variable function">isUnique</span><span class="token operator">:</span> <span class="token keyword">async</span> <span class="token punctuation">(</span>field<span class="token punctuation">,</span> value<span class="token punctuation">)</span> <span class="token operator">=></span> <span class="token boolean">true</span> <span class="token punctuation">}</span>
+<span class="token punctuation">)</span>
+<span class="token comment">// → { status: 'write', data: { title: 'hello', _created: …, _modified: …, _by: { uid: 'u1', name: 'ada' } } }</span>
+</code></pre>
+<p><code>outcome.status</code> is <code>&#39;write&#39;</code>, <code>&#39;noop&#39;</code>, or <code>&#39;rejected&#39;</code>. <strong>The caller commits</strong> — this library never
+writes anything. Provenance (<code>_by</code>) is stamped from <code>userRoles</code>, never taken from the body.</p>
+<h2 id="what-it-gives-you">What it gives you</h2>
+<ul>
+<li><strong>A write pipeline</strong> — existence guards, <code>PUT</code>-replaces vs <code>PATCH</code>-merges, provenance stamping
+through an <strong>injected clock</strong>, envelope stripping, a no-op check (an unchanged body neither writes
+nor re-stamps), and uniqueness through an <strong>injected privileged read</strong>.</li>
+<li><strong>An access model</strong> — grants across a collection&#39;s access map <strong>joined as a lattice</strong> (holding
+more roles never grants less, and key order is irrelevant), field-map straining, capability-token
+caveats that narrow every grant (methods use REST names, with <code>LIST</code> distinct from <code>GET</code>), and
+opaque denials so a protected resource does not confirm its own existence.</li>
+<li><strong>Roles</strong> — the role vocabulary and the <code>UserRoles</code> shape.</li>
+</ul>
+<p>Every dependency is injected, which is the whole point: the decisions are the part you want to be
+able to reason about, and reasoning about them should not require standing anything up.</p>
+<h2 id="extensions">Extensions</h2>
+<p>Content management is part of almost any web app, so its pieces ship from here as <strong>installable
+extensions</strong> (D28): a manifest a host installs, plus components for the browser. They are separate
+imports, so the root import stays pure and DOM-free.</p>
+<ul>
+<li><strong><code>service-compris/assets</code></strong> — the asset manager. <code>&lt;asset-manager&gt;</code> lists, uploads, renames and
+deletes files and inserts them into an editor; <code>blobFiles()</code> connects it to a host&#39;s storage areas;
+<code>service-compris/assets/manifest.json</code> installs two of them (<code>assets:public</code>, <code>assets:private</code>).
+Needs <code>tosijs</code> and <code>tosijs-ui</code> (optional peer dependencies).</li>
+</ul>
+<pre><code class="language-ts" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> assetManager<span class="token punctuation">,</span> blobFiles <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'service-compris/assets'</span>
+
+document<span class="token punctuation">.</span>body<span class="token punctuation">.</span><span class="token function">append</span><span class="token punctuation">(</span>
+  <span class="token function">assetManager</span><span class="token punctuation">(</span><span class="token punctuation">{</span>
+    files<span class="token operator">:</span> <span class="token function">blobFiles</span><span class="token punctuation">(</span><span class="token punctuation">{</span> serviceUrl<span class="token operator">:</span> <span class="token string">'https://example.com/'</span><span class="token punctuation">,</span> <span class="token function-variable function">getToken</span><span class="token operator">:</span> <span class="token punctuation">(</span>refresh<span class="token punctuation">)</span> <span class="token operator">=></span> user<span class="token operator">?.</span><span class="token function">getIdToken</span><span class="token punctuation">(</span>refresh<span class="token punctuation">)</span> <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">,</span>
+    folders<span class="token operator">:</span> <span class="token punctuation">[</span><span class="token string">'assets:public'</span><span class="token punctuation">,</span> <span class="token string">'assets:private'</span><span class="token punctuation">]</span><span class="token punctuation">,</span>
+  <span class="token punctuation">}</span><span class="token punctuation">)</span>
+<span class="token punctuation">)</span>
+</code></pre>
+<p>The blog follows the same way.</p>
+<h2 id="what-it-does-not-give-you">What it does <em>not</em> give you</h2>
+<p>The root import has no storage, no HTTP, no auth, no realtime. Those belong to the deployable platform in this
+repository (not published to npm): clone it and follow <a href="BETA.md">BETA.md</a> to stand up a host. The
+npm package is the piece of that backend that can be audited on its own.</p>
+<h2 id="stability">Stability</h2>
+<p><strong>0.2.x.</strong> Settled, and changed within 0.2.x only to fix bugs: the exports, the <code>WriteOutcome</code>
+shape and its rejection reasons, the lattice-join semantics of <code>getMethodAccess</code>, and the role
+vocabulary. A new rejection reason ships in a minor release and is announced, because it breaks an
+exhaustive <code>switch</code>. Still provisional, and each will change the API when it lands: <code>isWriteAllowed</code>
+(the monotonicity property depends on it) and schema-valued field permissions.</p>
+<p><strong>Upgrading from 0.1.0</strong> changes authorization results: the access map is now a lattice join (0.1.0
+let the last matching role win), token caveats deny, and <code>WriteOutcome</code> has new reasons. 0.1.0 also
+could not be imported under Node ESM at all. The CHANGELOG&#39;s 0.2.0 entry lists every change.</p>
+<p>One current limitation worth knowing: a <code>write</code> permission that is not <code>ALL</code> is <strong>denied</strong>, not
+strained. The write path cannot yet enforce a field-level write restriction, and refusing is the
+honest answer — silently dropping fields an author submitted is data loss wearing a permission&#39;s
+clothes. Schema-valued write permissions replace this.</p>
+<h2 id="design">Design</h2>
+<p>The reasoning behind this is written down rather than folklore — see <a href="DECISIONS.md"><code>DECISIONS.md</code></a>,
+a dated, append-only ledger, including the mistakes and retractions. <a href="PLATFORM.md"><code>PLATFORM.md</code></a> is
+the wider vision this is the first piece of, and <a href="SOVEREIGN.md"><code>SOVEREIGN.md</code></a> is what it would take
+to run the whole thing on a commodity server.</p>
+<p>This repository also runs <a href="https://loewald.com">loewald.com</a>, which is where the code gets its
+bruises.</p>
+<h2 id="licence">Licence</h2>
+<p>Code is <a href="LICENSE">Apache-2.0</a>. Documentation, images, icons and other content, including the code
+samples in the docs, are <a href="LICENSE-CONTENT">CC0 1.0</a>: public domain, no attribution needed.
+The exception is the logos (inconsequence, service-compris, tosijs): they are
+<a href="LICENSE-LOGOS">CC BY 4.0</a>, so use them freely, but credit them. No licence here covers the names
+or marks, so don&#39;t use them to pass something off as ours. Third-party material keeps its own
+licence. What you make with it is yours.</p>
+<p>Releases up to and including 0.3.0 were published under MIT and stay under it.</p>
+
+  </article>
+  <nav class="doc-nav" aria-label="Documentation">
+  <ul>
+    <li><a class="doc-link current" href="./" aria-current="page">service-compris</a></li>
+    <li><a class="doc-link" href="BETA/">Getting started</a></li>
+    <li><a class="doc-link" href="BLOG_COMPONENT/">Blog Component</a></li>
+    <li><a class="doc-link" href="CLOUD_FUNCTIONS/">Cloud Functions</a></li>
+    <li><a class="doc-link" href="ESM_MODULES/">ES Modules Endpoint</a></li>
+    <li><a class="doc-link" href="FIRESTORE_API/">Firestore REST API &amp; Security</a></li>
+    <li><a class="doc-link" href="GEN_ENDPOINT/">LLM Generation Endpoint</a></li>
+    <li><a class="doc-link" href="PAGE_COMPONENT/">Page Component</a></li>
+    <li><a class="doc-link" href="PREFETCH/">Prefetch &amp; SEO</a></li>
+    <li><a class="doc-link" href="SCHEMA_VALIDATION/">Schema Validation</a></li>
+    <li><a class="doc-link" href="STORED_ENDPOINT/">Storage File Endpoint</a></li>
+    <li><a class="doc-link" href="CHANGELOG/">Changelog</a></li>
+    <li><a class="doc-link" href="DECISIONS/">Decisions</a></li>
+  </ul>
+  </nav>
+  <ul class="doc-navbar">
+    <li><a href="https://tosijs.net" data-icon="tosi">tosijs</a></li>
+    <li><a href="https://ui.tosijs.net" data-icon="tosi">tosijs-ui</a></li>
+    <li><a href="https://github.com/tonioloewald/tosijs-platform" data-icon="github">github</a></li>
+    <li><a href="https://www.npmjs.com/package/service-compris" data-icon="npm">npmjs</a></li>
+  </ul>
+  </tosi-doc-system>
+  <script src="iife.js?v=29ff81f2af7a"></script>
+<script>
+    ;(() => {
+      const slugs = ["BETA","BLOG_COMPONENT","CLOUD_FUNCTIONS","ESM_MODULES","FIRESTORE_API","GEN_ENDPOINT","PAGE_COMPONENT","PREFETCH","SCHEMA_VALIDATION","STORED_ENDPOINT","CHANGELOG","DECISIONS"]
+      const base = "/"
+      const asked = decodeURIComponent(location.pathname)
+      document.getElementById('not-found-path').textContent = asked
+      const want = asked.slice(base.length - 1).replace(/^\/+|\/+$/g, '').toLowerCase()
+      if (!want) return
+      const distance = (a, b) => {
+        const row = Array.from({ length: b.length + 1 }, (_, i) => i)
+        for (let i = 1; i <= a.length; i++) {
+          let prev = row[0]++
+          for (let j = 1; j <= b.length; j++) {
+            const next = Math.min(row[j] + 1, row[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1))
+            prev = row[j]
+            row[j] = next
+          }
+        }
+        return row[b.length]
+      }
+      let best = '', score = Infinity
+      for (const slug of slugs) {
+        const prefix = Math.min(want.length, slug.length) >= 3 && (slug.startsWith(want) || want.startsWith(slug))
+        const d = prefix ? 0.5 : distance(want, slug)
+        if (d < score) [best, score] = [slug, d]
+      }
+      if (score > Math.max(2, want.length / 3)) return
+      const link = document.createElement('a')
+      link.href = base + best + '/'
+      link.textContent = base + best + '/'
+      document.getElementById('not-found-closest').append(' Did you mean ', link, '?')
+    })()
+  </script>
+</body>
+</html>

@@ -65,6 +65,8 @@ bun seed-clear         # Clear emulators and reseed
 bun run serve:local    # The whole platform in one Bun process: SQLite + a files dir, no Firebase (port 5001)
 bun run import:local -- <backup dir> [--data .local]  # Load a `bun run backup` snapshot for serve:local
 bun run test           # Client + scripts tests, then functions tests
+bun run site           # The doc site (service-compris.tosijs.net) at https://localhost:8789, with test checklists
+bun run build:site     # Build the doc site into docs/ (GitHub Pages serves main's docs/); commit the result
 bun build              # Build client to dist/
 bun format             # Format code with Prettier
 bun run deploy         # THE deploy: whole host in order (indexes → functions+rules+hosting), then checks it
@@ -253,11 +255,12 @@ functions/
   shared/             # Shared TypeScript types
 initial_state/        # Seed data for Firestore emulators
 public/               # Static assets copied to dist/
-docs/                 # Endpoint/component reference (see caveat below)
+reference/            # Endpoint/component reference (see caveat below)
+docs/                 # GENERATED doc site (service-compris.tosijs.net): never edit, wiped on build
 dev.ts                # HTTPS dev server with hot reload
 ```
 
-`docs/` holds the long-form reference for each subsystem — `FIRESTORE_API.md` (`/doc`, `/docs`,
+`reference/` holds the long-form reference for each subsystem — `FIRESTORE_API.md` (`/doc`, `/docs`,
 roles), `CLOUD_FUNCTIONS.md`, `ESM_MODULES.md`, `PREFETCH.md`, `GEN_ENDPOINT.md`,
 `STORED_ENDPOINT.md`, `SCHEMA_VALIDATION.md`, `BLOG_COMPONENT.md`, `PAGE_COMPONENT.md`. Useful for
 intent, but **the file paths in them predate the `collections/` reorg** — `access.ts`, `roles.ts`,
