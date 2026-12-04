@@ -119,10 +119,13 @@ describe('rooms on the Bun host', () => {
   })
 
   test('the whole flow: make a room, share its code, play, be removed', async () => {
+    const CLIENT = '198.51.100.44'
     const room = (method: string, token: string | null, body?: unknown, query = '') =>
       fetch(`${host.url}/demo-local/us-central1/room${query}`, {
         method,
-        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        // Its own address: rate limits are process-wide, and in another file
+        // order (Linux CI) the suites before this one spend loopback's budget.
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': CLIENT, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         ...(body ? { body: JSON.stringify(body) } : {}),
       })
     expect((await room('POST', null, {})).status).toBe(401)
@@ -134,7 +137,7 @@ describe('rooms on the Bun host', () => {
     expect((await room('PUT', bob, { id: made.id, code: 'WRONGCOD' })).status).toBe(404)
     expect((await room('PUT', bob, { id: made.id, code: made.code })).status).toBe(200)
     // Room documents are closed to /doc: no config, deny by default.
-    expect((await fetch(`${host.url}/demo-local/us-central1/doc?p=room/${made.id}`, { headers: { Authorization: `Bearer ${ada}` } })).status).toBe(404)
+    expect((await fetch(`${host.url}/demo-local/us-central1/doc?p=room/${made.id}`, { headers: { Authorization: `Bearer ${ada}`, 'X-Forwarded-For': CLIENT } })).status).toBe(404)
 
     const a = await open(ada, made.id)
     await a.next('joined')
