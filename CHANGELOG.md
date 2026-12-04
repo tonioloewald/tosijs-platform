@@ -100,6 +100,9 @@
   connections in a room and 16 in all; and one address may keep at most 20
   sockets waiting to join. One member on 200 sockets delivered 6000 messages
   in one tick (0.4.0 review S1). **Action:** redeploy the rooms host.
+- A rooms join whose membership check was still running when its member was
+  removed, or its room closed, completed anyway; it is now refused (0.4.0
+  review C1).
 - `bun run deploy` refuses when it cannot read where a host's posts are. Its
   D28 check counted an unreadable answer (a network error, a 5xx) as no posts,
   so it passed exactly when it could not see.

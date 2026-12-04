@@ -209,3 +209,55 @@ describe('one member cannot multiply their allowance with sockets (0.4.0 review 
     expect(connect('198.51.100.70').closes).toEqual([])
   })
 })
+
+describe('a join in flight when its member is removed does not complete (0.4.0 review C1)', () => {
+  const deferred = () => {
+    const pending: Array<() => void> = []
+    const authorize: AuthorizeJoin = (room, token) =>
+      new Promise((done) => pending.push(() => done({ ok: true, uid: token })))
+    return { authorize, release: () => pending.splice(0).forEach((f) => f()) }
+  }
+  const settle = async () => {
+    for (let i = 0; i < 4; i++) await Promise.resolve()
+  }
+
+  test('removed while the membership check runs: refused, not joined', async () => {
+    const d = deferred()
+    const { connect, relay } = setup(d.authorize)
+    const ada = connect()
+    ada.say({ type: 'join', room: 'ROOM', token: 'ada' })
+    relay.revoke('ROOM', 'ada')
+    d.release()
+    await settle()
+    expect(relay.members('ROOM')).toEqual([])
+    expect(ada.closes).toEqual([[CLOSE.revoked, 'removed from the room']])
+  })
+
+  test('the room closed while the check runs: refused too', async () => {
+    const d = deferred()
+    const { connect, relay } = setup(d.authorize)
+    const bob = connect()
+    bob.say({ type: 'join', room: 'ROOM', token: 'bob' })
+    relay.revoke('ROOM')
+    d.release()
+    await settle()
+    expect(relay.members('ROOM')).toEqual([])
+    expect(bob.closes[0]?.[0]).toBe(CLOSE.revoked)
+  })
+
+  test('someone else removed does not stop a join, and a join after the removal works', async () => {
+    const d = deferred()
+    const { connect, relay } = setup(d.authorize)
+    const cy = connect()
+    cy.say({ type: 'join', room: 'ROOM', token: 'cy' })
+    relay.revoke('ROOM', 'ada')
+    d.release()
+    await settle()
+    expect(relay.members('ROOM')).toEqual(['cy'])
+    const ada = connect()
+    ada.say({ type: 'join', room: 'ROOM', token: 'ada' })
+    d.release()
+    await settle()
+    expect(relay.members('ROOM').sort()).toEqual(['ada', 'cy'])
+  })
+})

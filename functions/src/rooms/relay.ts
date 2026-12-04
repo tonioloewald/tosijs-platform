@@ -145,6 +145,23 @@ export function createRelay(options: RelayOptions): Relay {
   const pending = new Map<string, number>()
   const connectionsIn = (room: string, uid: string) => [...(rooms.get(room) ?? [])].filter((m) => m.uid === uid).length
 
+  // A join whose membership check was in flight when its member was removed,
+  // or its room closed, must not complete (0.4.0 review C1). Joins and revokes
+  // take tickets from one counter; a join is refused if its room or member was
+  // revoked after it started. A record needs to outlive only a join in flight,
+  // and none outlives JOIN_TIMEOUT_MS, so each is dropped after that.
+  let ticket = 0
+  const revokedAt = new Map<string, number>()
+  const noteRevoked = (key: string) => {
+    const at = ++ticket
+    revokedAt.set(key, at)
+    setTimer(() => {
+      if (revokedAt.get(key) === at) revokedAt.delete(key)
+    }, JOIN_TIMEOUT_MS * 2)
+  }
+  const revokedSince = (started: number, room: string, uid: string) =>
+    (revokedAt.get(room) ?? 0) > started || (revokedAt.get(bucketKey(room, uid)) ?? 0) > started
+
   const json = (conn: Connection, message: Record<string, unknown>) => conn.send(JSON.stringify(message))
 
   const broadcast = (member: Member, message: Record<string, unknown>) => {
@@ -214,6 +231,7 @@ export function createRelay(options: RelayOptions): Relay {
 
       const join = async (room: string, token: string) => {
         joining = true
+        const started = ++ticket
         let decision: JoinDecision
         try {
           decision = await options.authorizeJoin(room, token)
@@ -227,6 +245,12 @@ export function createRelay(options: RelayOptions): Relay {
           return
         }
         const uid = decision.uid
+        if (revokedSince(started, room, uid)) {
+          const reason = 'removed from the room'
+          json(conn, { type: 'refused', reason })
+          conn.close(CLOSE.revoked, reason)
+          return
+        }
         if (connectionsIn(room, uid) >= caps.perMemberInRoom || (perUid.get(uid) ?? 0) >= caps.perUid) {
           const reason = 'too many connections'
           json(conn, { type: 'refused', reason })
@@ -298,6 +322,7 @@ export function createRelay(options: RelayOptions): Relay {
     },
 
     revoke(room, uid) {
+      noteRevoked(uid === undefined ? room : bucketKey(room, uid))
       for (const member of [...(rooms.get(room) ?? [])]) {
         if (uid !== undefined && member.uid !== uid) continue
         // Out of the room now, not when the socket finishes closing.
