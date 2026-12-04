@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- The site's tjs-lang, which tosijs-ui's live examples load, moves from 0.13.13
+  to 0.14.3 (GHSA-q4jm-6mqc-w3g2 affects it through 0.14.1). Those chunks load
+  only when a live example renders; they grow 76 KB gzipped, and the entry is
+  unchanged.
+
 ## 0.4.0 — 2026-12-04
 
 The platform runs without Firebase, posts and pages become the blog's, and
