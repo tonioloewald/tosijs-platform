@@ -43,7 +43,8 @@ as cached SSR HTML. Consequences for any work here:
   the auth atom (`user.ts`), and hardened `gen`/`stored` are the trusted core (TCB); the backend
   half of tjs-lang's reference universal endpoint consolidates *here*.
 - **The ajs/security design is NOT frozen.** It is grounded on **tjs-lang**, pinned exactly at
-  **0.14.0** in `functions/package.json` (2026-11-19), and is *provisional*: re-validate against the
+  **0.14.2** in `functions/package.json` (2026-12-04, from 0.14.0; GHSA-q4jm-6mqc-w3g2
+  affects tjs-lang through 0.14.1), and is *provisional*: re-validate against the
   pinned version's primitives before building backend internals. The VM spike is a test,
   `functions/src/collections/tjs-lang.baseline.test.ts`, so re-validating is `bun test` on it. The
   silent-value bugs (#52, #54 and #59, and bare bindings) are fixed upstream and kept there as

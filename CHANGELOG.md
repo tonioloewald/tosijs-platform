@@ -172,9 +172,11 @@ served from the same machine).
   Firebase is one set of adapters, SQLite and Bun another. Nothing changes for
   a Firebase host.
 - Dependencies: functions adds `express`, `linkedom` and `tosijs-kilpi`, and
-  `marked` (now 16) moves to `dependencies`; tjs-lang is pinned at 0.14.0. The
-  client moves to tosijs-ui 1.20 and tosijs 1.10, which make the site's entry
-  about 44 KB larger gzipped.
+  `marked` (now 16) moves to `dependencies`; tjs-lang is pinned at 0.14.2.
+  GHSA-q4jm-6mqc-w3g2 affects tjs-lang through 0.14.1, but not the platform:
+  nothing deployed loads tjs-lang, and a manifest's `$predicate` is refused.
+  The client moves to tosijs-ui 1.20 and tosijs 1.10, which make the site's
+  entry about 44 KB larger gzipped.
 - Size: the package is 204.6 KB in 45 files (0.3.0: 112.6 KB in 21), 59 KB of
   it the asset manager. The site's JavaScript is 1359 KB gzipped, 412 KB of it
   the entry. `bun run sizes` prints these against `dist-sizes.json`, recorded
