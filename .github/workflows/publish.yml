@@ -67,6 +67,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read # reads the CI runs on the commit being published; nothing else
     outputs:
       name: ${{ steps.meta.outputs.name }}
       version: ${{ steps.meta.outputs.version }}
@@ -236,6 +239,42 @@ jobs:
         env:
           DRY_RUN: ${{ inputs.dry_run }}
         run: bun .practices/tools/attest.ts --verify-shipped "${{ steps.pack.outputs.tarball }}"
+
+      # An attestation stands in for the lanes CI can't run; it doesn't overrule a CI run that
+      # failed on this very commit. tjs-lang 91877dc2 was red in CI (green locally only through
+      # a bunfig preload) while a local attestation could have covered it (practices #4636).
+      # Refuses on a failed push run; warns when CI is still running or never ran here.
+      - name: CI on this commit is not red
+        if: ${{ !inputs.verify_only }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          SHA=$(git rev-parse HEAD)
+          RUNS=$(gh api "repos/$REPO/actions/runs?head_sha=$SHA&event=push&per_page=100" --jq '
+            [.workflow_runs[] | select(.path != ".github/workflows/publish.yml")]
+            | group_by(.workflow_id) | map(sort_by(.created_at) | last) | .[]
+            | [.name, .status, (.conclusion // ""), .html_url] | @tsv')
+          if [ -z "$RUNS" ]; then
+            echo "::warning::no push-triggered CI run on $SHA: nothing here vouches for it but the attestation"
+            exit 0
+          fi
+          RED=0
+          while IFS=$'\t' read -r NAME STATUS CONCLUSION URL; do
+            if [ "$STATUS" != "completed" ]; then
+              echo "::warning::$NAME is still $STATUS on $SHA: $URL"
+            elif [ "$CONCLUSION" = "failure" ] || [ "$CONCLUSION" = "timed_out" ]; then
+              echo "::error::$NAME failed on $SHA: $URL"
+              RED=1
+            else
+              echo "$NAME: $CONCLUSION"
+            fi
+          done <<< "$RUNS"
+          if [ "$RED" = 1 ]; then
+            echo "::error::CI is red on the commit being published. Fix it and tag a new version; an attestation doesn't overrule it"
+            exit 1
+          fi
 
       # What an adopter's install exercises, against the exact bytes about to ship. Uses the
       # repo's own `test-consumer` if it has one (it must print the tarball path), else a

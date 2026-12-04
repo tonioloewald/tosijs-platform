@@ -50,6 +50,7 @@
     "test": "bun test ./src ./scripts ./extensions && cd functions && bun test",
     "typecheck": "tsc --noEmit",
     "build:lib": "tsc -p tsconfig.lib.json",
+    "sizes": "bun scripts/dist-sizes.ts",
     "install:ci": "cd functions && npm install --ignore-scripts --no-audit --no-fund",
     "prepublishOnly": "bun scripts/preflight.js",
     "deploy:sandbox": "bun scripts/deploy.js --alias sandbox",
