@@ -24,6 +24,43 @@ describe('renderMarkdown', () => {
     expect(html).toContain('<img src="x.png">')
   })
 
+  test('a scheme hidden by whitespace, entities or case is still refused (0.4.0 review S4)', () => {
+    // What a browser would actually follow: entities decoded, then tabs,
+    // newlines and other control characters dropped, then leading spaces.
+    const followed = (html: string) =>
+      [...html.matchAll(/\s(?:href|src)="([^"]*)"/gi)].map(([, v]) =>
+        v
+          .replace(/&#x([0-9a-f]+);?/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))
+          .replace(/&#(\d+);?/g, (_, d) => String.fromCharCode(Number(d)))
+          .replace(/&(tab|newline|colon);/gi, (_, n) => ({ tab: '\t', newline: '\n', colon: ':' })[n.toLowerCase() as 'tab'])
+          .split('')
+          .filter((c) => c.charCodeAt(0) > 0x20)
+          .join('')
+          .toLowerCase()
+      )
+    const tries = [
+      '[a](java\tscript:alert(1))',
+      '<a href="java\tscript:alert(1)">b</a>',
+      '<a href="java\nscript:alert(1)">c</a>',
+      '<a href="  javascript:alert(1)">d</a>',
+      '<a href="JaVaScRiPt:alert(1)">e</a>',
+      '<a href="java&#x09;script:alert(1)">f</a>',
+      '<a href="&#106;avascript:alert(1)">g</a>',
+      '<a href="javascript&colon;alert(1)">h</a>',
+      '<a href="&#x6A;&#x61;&#x76;&#x61;&#x73;&#x63;&#x72;&#x69;&#x70;&#x74;:alert(1)">i</a>',
+      '<a href="vb&#x09;script:x">j</a>',
+      '<img src="java\tscript:alert(1)">',
+    ]
+    // The decoder itself sees through each trick, so a pass means the sanitizer refused it.
+    expect(followed(' href="java&#x09;script:x"')).toEqual(['javascript:x'])
+    expect(followed(' href="&#106;ava\tscript&colon;x"')).toEqual(['javascript:x'])
+    for (const attempt of tries) {
+      for (const url of followed(renderMarkdown(attempt))) {
+        expect(url.startsWith('javascript:') || url.startsWith('vbscript:')).toBe(false)
+      }
+    }
+  })
+
   test('a link never carries a data: URL; an image may', () => {
     const html = renderMarkdown('<a href="data:image/png;base64,AA">d</a> <img src="data:image/png;base64,AA">')
     expect(html).toContain('<a>d</a>')

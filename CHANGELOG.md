@@ -88,6 +88,11 @@
   installed manifest keeps running; the next install or upgrade of one that
   breaks a rule is refused, naming it.
 
+- `functions/` pins `tosijs-kilpi`, `linkedom` and `marked` exactly. There is
+  no lockfile there, and all three sit on the path that sanitizes a post's
+  server-rendered HTML; a test now tries schemes hidden by tabs, newlines,
+  entities and case.
+
 ### Fixed
 
 - `getDoc`'s read cache (a collection with `cacheLatencySeconds`, read by SSR

@@ -22,9 +22,9 @@
     "express": "^4.22.3",
     "firebase-admin": "^12.7.0",
     "firebase-functions": "^7.0.2",
-    "linkedom": "^0.18.15",
-    "marked": "^16.4.2",
-    "tosijs-kilpi": "^1.0.1",
+    "linkedom": "0.18.15",
+    "marked": "16.4.2",
+    "tosijs-kilpi": "1.0.1",
     "tosijs-schema": "^1.0.3"
   },
   "devDependencies": {
