@@ -19,11 +19,19 @@
  *
  * Registered via bunfig.toml `preload`; pinned by adapters/firebase/app.test.ts.
  */
-import { writeFileSync } from 'fs'
+import { afterAll } from 'bun:test'
+import { mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 
-const credentials = join(tmpdir(), 'tosijs-platform-test-credentials.json')
+// A folder of this run's own, removed when the run ends (0.4.0 review B1). A
+// fixed name in the shared temp folder was one file for every checkout and
+// every user on the machine: another user could plant it first, and two runs
+// wrote it at once.
+const credentialsDir = mkdtempSync(join(tmpdir(), 'tosijs-platform-test-'))
+// A preload's afterAll runs once, after every file; process 'exit' never fires under bun test.
+afterAll(() => rmSync(credentialsDir, { recursive: true, force: true }))
+const credentials = join(credentialsDir, 'credentials.json')
 writeFileSync(
   credentials,
   JSON.stringify({
@@ -32,7 +40,8 @@ writeFileSync(
     client_id: 'tests.demo-test.invalid',
     client_secret: 'none',
     refresh_token: 'none: tests never authenticate to Google',
-  })
+  }),
+  { mode: 0o600 }
 )
 
 // Another loopback port when something else holds 8080
