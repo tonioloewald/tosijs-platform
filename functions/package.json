@@ -25,7 +25,7 @@
     "linkedom": "0.18.15",
     "marked": "16.4.2",
     "tosijs-kilpi": "1.0.1",
-    "tosijs-schema": "^1.0.3"
+    "tosijs-schema": "1.14.0"
   },
   "devDependencies": {
     "@google-cloud/firestore": "^7.11.6",

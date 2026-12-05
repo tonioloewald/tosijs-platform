@@ -6,6 +6,11 @@
 
 ### Security
 
+All four are in the platform's host code (`functions/`), not in the npm
+package, which has no endpoints; a host is fixed by deploying its functions.
+Advisories: GHSA-48x5-j74w-4rv8, GHSA-cj73-mm2v-qwg6, GHSA-f95p-p9g8-rj9p and
+GHSA-wp6r-3hfq-c5h3.
+
 - **`GET /doc` confirmed that a document existed when its read rule refused
   the caller** (every published version, through 0.4.0). The handler spread
   the refusal into the response and answered 200 with just `{_path}` instead
@@ -84,10 +89,22 @@
 
 ### Changed
 
-- The site's tjs-lang, which tosijs-ui's live examples load, moves from 0.13.13
-  to 0.14.3 (GHSA-q4jm-6mqc-w3g2 affects it through 0.14.1). Those chunks load
-  only when a live example renders; they grow 76 KB gzipped, and the entry is
-  unchanged.
+- loewald.com's client: tjs-lang, which tosijs-ui's live examples load, moves
+  from 0.13.13 to 0.14.3 (GHSA-q4jm-6mqc-w3g2 affects it through 0.14.1).
+  Those chunks load only when a live example renders. Shipped sizes against
+  0.4.0: the package 76.0 KB gzipped (+2.0, the write guards), the client's
+  JavaScript 934 KB (+77.7, of which 76 is those lazy chunks), its entry
+  413.5 KB (+1.8, tosijs 1.10.14 and tosijs-ui 1.20.3).
+- Dependencies: websocket-driver 0.8.3 (GHSA-mxfr-rg9v-vp3c and
+  GHSA-pgmr-8h6h-x8vv; it comes in through firebase, and nothing here uses it
+  as a server, the side both are about), tosijs 1.10.14, tosijs-ui 1.20.3.
+  `functions/` pins `tosijs-schema` exactly (1.14.0): with no lockfile there,
+  and `accept` and install safety resting on its `validate`, a new release
+  should be a decision.
+- Repository: the docs have a site, https://service-compris.tosijs.net
+  (tosijs-ui's site build, served by GitHub Pages from `docs/`, which is now
+  generated; the long-form reference moved from `docs/` to `reference/`), and
+  the package's homepage points there.
 
 - **A grant that would fail open is refused at install, and admits nothing
   if it is already installed** (0.5.0 review B2). Each level of a rule is a

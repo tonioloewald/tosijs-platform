@@ -10,7 +10,8 @@
 - `c` (count) limits the number of records returned (default is 10)
 - `f` (fields) comma-delimited list of fields to be returned
 - `o` (order) is the sort field, e.g. `date` or `date(desc)`
-- `modifiedAfter` an ISO time: only documents edited after it, newest edit
+- `modifiedAfter` an ISO time with `Z` or an offset (a date alone is UTC; a
+  bare time is refused): only documents edited after it, newest edit
   first (or `o=_modified(asc)`). Plain collection paths only, and no other
   order (Firestore would need a composite index). A convenience for polling;
   replication uses `since` (#4050)
