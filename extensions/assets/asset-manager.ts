@@ -541,6 +541,14 @@ export class AssetManager extends Component<AssetManagerParts> {
 
     this.getFiles()
   }
+
+  // A closed manager leaves no file listing behind (0.4.0 review C8). Its
+  // assetManagerN key stays in the global state, holding an empty list and the
+  // filter; a manager put back in the page lists again (connectedCallback).
+  disconnectedCallback() {
+    super.disconnectedCallback()
+    this.list.files.value = []
+  }
 }
 
 export const assetManager =

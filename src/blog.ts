@@ -20,6 +20,8 @@ import {
   resolvePostPath,
   computeProofNotes,
   inferResolutions,
+  nextWatermark,
+  watermarkOfListing,
   type ProofNote,
 } from './blog-pure'
 import {
@@ -47,6 +49,17 @@ import { getPrefetchedDoc } from './prefetched'
 import { app } from './app'
 import { randomID } from './random-id'
 import { assetManager } from './asset-manager'
+
+/** How many posts the full index download asks for. */
+const FULL_INDEX = 2000
+/** localStorage key of the drafts refresh watermark, kept beside `blog-index-cache`. */
+const EDITED_THROUGH = 'blog-index-edited-through'
+/** The index holds every post as it was at this time (blog-pure nextWatermark), or nothing is promised. */
+let editedThrough: string | undefined
+const saveEditedThrough = () => {
+  if (editedThrough) localStorage.setItem(EDITED_THROUGH, editedThrough)
+  else localStorage.removeItem(EDITED_THROUGH)
+}
 
 export interface BlogRef {
   _path?: string
@@ -183,20 +196,25 @@ export const { blog } = tosi({
      * elsewhere (or since the index was cached) show up when switching to drafts.
      */
     async refreshRecentlyEdited(count = 30) {
-      // Only what was edited after the newest edit the index already has (#4050).
-      const newest = blog.index.value.reduce(
-        (max, ref) =>
-          ref._modified && ref._modified > max ? ref._modified : max,
-        ''
-      )
-      const recent = (await service.docs.get({
-        p: POST_COLLECTION,
-        f: INDEX_FIELDS,
-        o: '_modified(desc)',
-        c: count,
-        ...(newest ? { modifiedAfter: newest } : {}),
-      })) as BlogRef[] | Error
+      // Only what was edited after the watermark, when there is one (#4050):
+      // see nextWatermark for when there is (0.4.0 review C2).
+      const ask = async (c: number) =>
+        (await service.docs.get({
+          p: POST_COLLECTION,
+          f: INDEX_FIELDS,
+          o: '_modified(desc)',
+          c,
+          ...(editedThrough ? { modifiedAfter: editedThrough } : {}),
+        })) as BlogRef[] | Error
+      let limit = count
+      let recent = await ask(limit)
+      // A full page since the watermark may have left out older edits: ask for them all.
+      if (editedThrough && Array.isArray(recent) && recent.length >= limit) {
+        limit = FULL_INDEX
+        recent = await ask(limit)
+      }
       if (!Array.isArray(recent)) return
+      editedThrough = nextWatermark(editedThrough, recent, limit)
       const byPath = new Map(recent.map((ref) => [ref._path, ref]))
       // A new array, assigned whole: the index's own array is live state (#3747).
       const merged = [
@@ -206,6 +224,7 @@ export const { blog } = tosi({
       blog.index.value = merged
       if (localStorage.getItem('blog-index-cache')) {
         localStorage.setItem('blog-index-cache', JSON.stringify(merged))
+        saveEditedThrough()
       }
       blog.filterIndex()
     },
@@ -235,6 +254,10 @@ export const { blog } = tosi({
       const cached = JSON.parse(
         localStorage.getItem('blog-index-cache') || '[]'
       )
+      // The cache's watermark comes with it, and only with it.
+      editedThrough = cached.length
+        ? localStorage.getItem(EDITED_THROUGH) ?? undefined
+        : undefined
       for (const item of cached) {
         if (!blog.index.find((entry) => entry.path === item.path)) {
           // Cached before posts moved to blog:post (D28).
@@ -762,12 +785,20 @@ export class XinBlogSearch extends Component {
       message: `downloading full index`,
       type: 'progress',
     })
+    const full = await blog.getIndex(FULL_INDEX, true)
     // @ts-ignore-error
-    blog.index = await blog.getIndex(2000, true)
+    blog.index = full
+    // Every post, drafts included, only for an author or editor (getIndex).
+    const roles = app.user.roles.value || []
+    editedThrough =
+      roles.includes('author') || roles.includes('editor')
+        ? watermarkOfListing(full, FULL_INDEX)
+        : undefined
     localStorage.setItem(
       'blog-index-cache',
       JSON.stringify(blog.index.valueOf())
     )
+    saveEditedThrough()
     blog.filterIndex()
     closeNotification()
     ;(this.parts.searchField as HTMLInputElement).placeholder =
@@ -980,6 +1011,13 @@ export class XinPostEditor extends Component<PostEditorParts> {
   connectedCallback() {
     super.connectedCallback()
     this.#installCaret()
+    // Back in the page after leaving it: watch again (#installCaret runs once).
+    if (this.#editorExtended) this.#watchBodyClass()
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback()
+    this.#bodyClassObserver?.disconnect()
   }
 
   // ── Margin annotations (no @codemirror import) ───────────────────────────
@@ -1091,13 +1129,23 @@ export class XinPostEditor extends Component<PostEditorParts> {
       '.cm-cursor, .cm-cursor-primary { border-left-color: var(--text-color, #fbfbfb) !important; border-left-width: 2px !important; }'
     sr.appendChild(st)
     this.#lightenTokens()
-    new MutationObserver(() => setTimeout(this.#lightenTokens, 100)).observe(
-      document.body,
-      {
-        attributes: true,
-        attributeFilter: ['class'],
-      }
+    this.#watchBodyClass()
+  }
+
+  // A dark-mode toggle remounts the light style, so the tokens are lightened
+  // again on every <body> class change, while this editor is in the page. The
+  // observer is disconnected when it leaves (0.4.0 review C8): it used to live
+  // forever, holding each closed editor and its CodeMirror, and re-lightening
+  // all of them on every toggle.
+  #bodyClassObserver: MutationObserver | null = null
+  #watchBodyClass = () => {
+    this.#bodyClassObserver ??= new MutationObserver(() =>
+      setTimeout(this.#lightenTokens, 100)
     )
+    this.#bodyClassObserver.observe(document.body, {
+      attributes: true,
+      attributeFilter: ['class'],
+    })
   }
 
   // Our editor is dark in both page modes, but tosijs-ui picks CodeMirror's

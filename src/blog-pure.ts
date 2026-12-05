@@ -162,3 +162,43 @@ export function inferResolutions(
   }
   return out
 }
+
+// ── the drafts list's refresh watermark (#4050, 0.4.0 review C2) ─────────────
+
+/** The newest `_modified` among `rows`, or `since` when none is newer. ISO strings compare as times. */
+export function newestEdit(rows: ReadonlyArray<{ _modified?: unknown }>, since = ''): string {
+  return rows.reduce<string>((max, row) => {
+    const modified = typeof row._modified === 'string' ? row._modified : ''
+    return modified > max ? modified : max
+  }, since)
+}
+
+/**
+ * The drafts refresh asks only for posts edited after a watermark, and the
+ * watermark's promise is that the index already holds every post as it was
+ * at that time. So only a complete answer may set or move it:
+ *
+ * - none yet (the index came from partial sources: a page of recent posts, an
+ *   old cache) stays none, and the refresh asks for the newest edits instead;
+ * - an answer that filled its limit may have left out edits older than its
+ *   last row, so the watermark stays where it was;
+ * - an answer short of its limit holds every edit after the watermark, so it
+ *   moves to the newest of them.
+ *
+ * It used to be the newest `_modified` in the index itself, which mixes a
+ * fresh page of published posts with an old cache: a draft edited elsewhere
+ * before that page's newest edit was never fetched.
+ */
+export function nextWatermark(
+  watermark: string | undefined,
+  rows: ReadonlyArray<{ _modified?: unknown }>,
+  limit: number
+): string | undefined {
+  if (!watermark || rows.length >= limit) return watermark
+  return newestEdit(rows, watermark)
+}
+
+/** A complete listing of every post (the full index download) sets the watermark; a partial one cannot. */
+export function watermarkOfListing(rows: ReadonlyArray<{ _modified?: unknown }>, limit: number): string | undefined {
+  return rows.length < limit ? newestEdit(rows) || undefined : undefined
+}

@@ -17,6 +17,9 @@ import {
   resolvePostPath,
   computeProofNotes,
   inferResolutions,
+  newestEdit,
+  nextWatermark,
+  watermarkOfListing,
 } from './blog-pure'
 
 describe('formatBlogDate', () => {
@@ -192,5 +195,39 @@ describe('slugify agrees with the server derive for new posts (D19 accepted dive
     expect(slugify('Hello, World!')).toBe('hello-world')
     expect(slugify('What’s in a name?')).toBe('what-s-in-a-name')
     expect(slugify('snake_case title')).toBe('snake-case-title')
+  })
+})
+
+describe('the drafts refresh watermark (0.4.0 review C2)', () => {
+  const T = (h: number) => `2026-12-05T${String(h).padStart(2, '0')}:00:00.000Z`
+  const rows = (...hours: number[]) => hours.map((h) => ({ _modified: T(h) }))
+
+  test('newestEdit takes the latest time, ignoring rows without one', () => {
+    expect(newestEdit(rows(3, 9, 5))).toBe(T(9))
+    expect(newestEdit([{}, { _modified: 12 }], T(1))).toBe(T(1))
+    expect(newestEdit([])).toBe('')
+  })
+
+  test('a partial index never sets one: the refresh asks for the newest edits instead', () => {
+    // The review's case: a fresh page of published posts (newest edit 09:00)
+    // over an old cache, and a draft edited elsewhere at 08:00. No watermark,
+    // so the 08:00 draft is not skipped.
+    expect(nextWatermark(undefined, rows(9, 8), 30)).toBeUndefined()
+    expect(nextWatermark(undefined, rows(9), 30)).toBeUndefined()
+  })
+
+  test('a full page keeps it where it was: older edits may be missing', () => {
+    expect(nextWatermark(T(1), rows(9, 8, 7), 3)).toBe(T(1))
+  })
+
+  test('a short page holds every edit since, so it moves to the newest', () => {
+    expect(nextWatermark(T(1), rows(9, 8), 3)).toBe(T(9))
+    expect(nextWatermark(T(1), [], 3)).toBe(T(1))
+  })
+
+  test('only a complete full listing sets one', () => {
+    expect(watermarkOfListing(rows(2, 6, 4), 2000)).toBe(T(6))
+    expect(watermarkOfListing(rows(2, 6, 4), 3)).toBeUndefined()
+    expect(watermarkOfListing([], 2000)).toBeUndefined()
   })
 })

@@ -69,6 +69,20 @@ describe('<asset-manager>', () => {
     expect(el.parts.pathSelector.value).toBe('blog:public')
   })
 
+  test('a closed manager drops its listing, and lists again when put back (0.4.0 review C8)', async () => {
+    const { files, calls } = fakeFiles({ 'blog:public': ['b.png', 'a.pdf'] })
+    const el = await mount({ files, folders: ['blog:public'] })
+    const listed = () =>
+      (el as unknown as { list: { files: { value: Asset[] } } }).list.files.value
+    expect(listed().length).toBe(2)
+    el.remove()
+    expect(listed()).toEqual([])
+    document.body.append(el)
+    await tick()
+    expect(calls).toEqual(['list blog:public', 'list blog:public'])
+    expect(rows(el)).toEqual(['b.png', 'a.pdf'])
+  })
+
   test('by default it offers the areas the assets manifest installs', async () => {
     const { files, calls } = fakeFiles({})
     await mount({ files })
