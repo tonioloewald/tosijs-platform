@@ -96,6 +96,24 @@
   no lockfile there, and all three sit on the path that sanitizes a post's
   server-rendered HTML; a test now tries schemes hidden by tabs, newlines,
   entities and case.
+- **A `derive` op takes only its own keys, and each key only a value it can
+  mean** (0.4.0 review D5). A key nothing read used to install silently, so
+  `"requried": true` gave a byline rule that refused nothing. An installed
+  manifest keeps running; the next install or upgrade of one with an unknown
+  key, a missing one (`to`, `from`, `field`, `value`) or a value out of range
+  is refused, naming it. **Action:** check your manifests' `derive` before
+  upgrading them.
+- **`WriteOutcome` has a new rejection reason, `forbidden`** (npm package):
+  `runWritePipeline` returns it when a restricted write's guard refuses the
+  stored or the new row. A host answers it with the same opaque 404 as a
+  missing document. An exhaustive `switch` over `reason` needs the case.
+- `serve:local`'s dev identity tokens are signed with a key the host makes at
+  start (0.4.0 review S7). A token made up elsewhere, or kept from an earlier
+  start, is refused and its caller is anonymous: after restarting serve:local,
+  sign in again at `/__dev/login`.
+- Listing a storage area that answers 404 says what to check: whether the
+  area is installed on the host, and readable by the caller (`blobFiles`,
+  0.4.0 review D2).
 
 ### Fixed
 
@@ -122,6 +140,23 @@
 - Replacing the datastore empties the registry and document caches, which
   are keyed without it. A test starting another host in the same process was
   served the previous host's collections for up to 5 s.
+- The blog's drafts list missed drafts edited elsewhere (0.4.0 review C2).
+  It asked only for edits newer than the newest in its index, which mixes a
+  fresh page of published posts with an old cache. The watermark is now set
+  only by a complete download of the index, kept beside its cache, and moved
+  only by a refresh that came back complete.
+- A closed post editor stopped watching the page for dark-mode changes: each
+  one, and its CodeMirror, used to stay alive and be re-coloured on every
+  toggle. A closed asset manager drops its file list (0.4.0 review C8).
+- A blog URL naming a post that does not exist no longer reads the blog
+  page's stored render before answering 404 (0.4.0 review E3).
+- `scripts/deploy-rooms-host.ts` stages the executable in a private folder on
+  the preview box, checks its sha256 and installs it as root. It used fixed
+  names in the box's shared `/tmp`, and the executable kept the uploader's
+  ownership (0.4.0 review S5).
+- The README's links to docs the npm package leaves out (BETA, CHANGELOG,
+  DECISIONS, llms.txt) go to the doc site, so they work in `node_modules`
+  (0.4.0 review D6).
 
 ## 0.4.0 — 2026-12-04
 
