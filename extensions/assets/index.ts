@@ -4,10 +4,14 @@
  *
  * A host gets it in two parts:
  *
- * 1. **Storage.** Install `service-compris/assets/manifest.json`
- *    (`bun scripts/install-manifest.js …`) for two general storage areas,
- *    `assets:public` and `assets:private`, or use areas another manifest
- *    already declares (loewald.com uses the blog's).
+ * 1. **Storage.** Install `service-compris/assets/manifest.json` for two
+ *    general storage areas, `assets:public` and `assets:private`, or use areas
+ *    another manifest already declares (loewald.com uses the blog's). From a
+ *    checkout of the platform repository:
+ *    `bun scripts/install-manifest.js extensions/assets/manifest.json --production`
+ *    (`--alias <sandbox>` for a sandbox); from anywhere, POST the manifest to
+ *    the host's `/install` as a configurator (BETA.md, "Install it"). Until
+ *    it is installed, listing an area answers 404.
  * 2. **The component.** In the browser, with tosijs and tosijs-ui installed
  *    (optional peer dependencies of this package):
  *

@@ -76,8 +76,17 @@ export function blobFiles(options: BlobFilesOptions): AssetFiles {
         f: 'path,contentType',
       })
       const res = await send(`${serviceUrl}docs?${query}`)
-      if (!res.ok)
-        throw new Error(`could not list ${where.area}: ${await failure(res)}`)
+      if (!res.ok) {
+        // A 404 is the host's opaque answer for "no such collection" and "not
+        // yours to read" alike (0.4.0 review D2), so say what to check.
+        const hint =
+          res.status === 404
+            ? ` (is ${where.area} installed on this host, and readable by you?)`
+            : ''
+        throw new Error(
+          `could not list ${where.area}: ${await failure(res)}${hint}`
+        )
+      }
       const docs = (await res.json()) as Array<{
         path: string
         contentType?: string

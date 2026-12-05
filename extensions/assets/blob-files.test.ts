@@ -74,6 +74,17 @@ describe('blobFiles', () => {
     )
   })
 
+  test('a 404 says what to check: installed, and readable (0.4.0 review D2)', async () => {
+    const missing = host(() => json({ message: 'not found' }, 404))
+    await expect(files(missing.fetch).list('assets:public')).rejects.toThrow(
+      'could not list assets:public: not found (is assets:public installed on this host, and readable by you?)'
+    )
+    const failing = host(() => json({ message: 'boom' }, 500))
+    await expect(files(failing.fetch).list('assets:public')).rejects.toThrow(
+      /^could not list assets:public: boom$/
+    )
+  })
+
   test('a folder that is not a storage area is refused, and nothing is sent', async () => {
     const h = host(() => json([]))
     await expect(files(h.fetch).list('public')).rejects.toThrow(
