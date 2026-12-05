@@ -589,6 +589,8 @@ export async function ensureSignedUrlCors(projectId, { dryRun = false, bucket: n
     if (!bucket) throw new Error(`cannot find the default bucket of ${projectId}: ${def.status}`)
   }
   const meta = await api('GET', `https://storage.googleapis.com/storage/v1/b/${bucket}?fields=cors`)
+  // A dry run provisioning a shared host has not made its bucket yet.
+  if (meta.status === 404 && dryRun) return { bucket, changed: true }
   if (!meta.ok) throw new Error(`cannot read CORS of ${bucket}: ${meta.status}`)
   const cors = meta.json?.cors ?? []
   const covered = cors.some(

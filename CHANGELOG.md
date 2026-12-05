@@ -17,6 +17,18 @@
     change.
   - A test fails if running code names us-central1 anywhere but the one
     default.
+- A host can share a Firebase project with an app (#4845).
+  `provision-sandbox.js --shared <name>` gives it its own named Firestore
+  database, bucket and functions codebase, and no Hosting (or a second site).
+  - `deploy.js` deploys it from a generated config that names only those, so
+    it never replaces the app's rules or, with `--force`, deletes the app's
+    functions or indexes.
+  - The adapters reach Firestore and Storage only through accessors that know
+    which database and bucket are the host's.
+  - Scripts go by alias, so one project can hold two hosts.
+  - Checked on the sandbox, which now also holds a shared host in europe-west1
+    beside its own. Each host's deploys left the other's functions, rules,
+    indexes and data untouched.
 
 ### Fixed
 
