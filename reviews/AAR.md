@@ -2,6 +2,27 @@
 
 Newest first. Facts, not analysis (tosijs-coding-practices releasing.md step 10).
 
+## 0.5.0 — 2026-12-05
+
+- Went well: the pre-tag review earned its cost. It found a regression the 0.4.0 remediation
+  had just shipped to production (a482ff4's shared ceiling per Hosting edge), two fail-open
+  shapes in the headline feature's grants and an existence oracle; each was fixed as a class
+  with a test that fails on revert, and the re-review cleared all three. The interim limiter
+  fix went to loewald.com within the hour, at the owner's go. Firestore conformance ran on an
+  emulator at another port (39/39) after three reviews in a row skipped it.
+- Didn't: the limiter fix was deployed before the review that found its flaw; a bystander test
+  stopped at 5 requests of a 60 ceiling. A merged main once failed preflight and was pushed,
+  because `preflight | tail` hid the exit status (fixed within minutes).
+- Surprised: Firebase Hosting reaches a function from Google's own addresses, not Fastly's,
+  though Fastly serves its front. The owner's choice ("check the edge's own address") held;
+  the range list followed the measurement (1873 hosted requests, all in goog.json less
+  cloud.json). A test's addresses collided with another file's through the process-wide limiter.
+- Friction: four reviews of one release (pre-tag, re-review, plus 0.4.0's two follow-up passes)
+  and a long follow-up list; the second-range items were done in a worktree while the review
+  ran, so HEAD never moved under it.
+- Cycle: B1 in a remediation → STOP flag → measured first, then a class fix (trust anchor, not
+  a shared limit) → re-review GO_WITH_FOLLOWUPS with one major (the refresh never ran) → fixed.
+
 ## 0.4.0 — 2026-12-04
 
 - Went well: staged by the OIDC workflow on the first real run after a green dry run, approved,

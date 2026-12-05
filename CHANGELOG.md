@@ -2,7 +2,32 @@
 
 # Changelog
 
-## Unreleased
+## 0.5.0 — 2026-12-05
+
+Rows relative to the caller: a visibility or write rule can compare a row to
+who is asking, so each account reads and writes its own rows, enforced on
+`/doc`, `/docs` and the transactional path alike (#4449). Every level of a
+rule is now a closed set, refused at install and refused again when an
+installed manifest is compiled. Four holes in published versions are closed
+(below), the rate limit can no longer be dodged by naming another address,
+and the rooms host gets per-member rates and connection caps.
+
+### Upgrading a host
+
+Run `bun run deploy` (functions changed; rules and hosting did not, but the
+whole set is the safe path), after `bun run backup`.
+
+- **Check installed manifests first.** A restricted `write` grant (any that is
+  not `"ALL"`) used to refuse every write; it now governs writes, with no
+  reinstall. And a grant, visibility rule or derive op that breaks this
+  release's closed sets now admits nothing (a grant) or refuses every write
+  (a derive op), and logs `install: …` naming the collection and role. List
+  them with `GET /install` and read each manifest's `access` and `derive`
+  against BETA.md "Write a manifest".
+- `/docs?modifiedAfter=` needs `Z` or an offset on a time (a date alone is UTC).
+- `serve:local` users sign in again at `/__dev/login` after a restart.
+- The rooms host: redeploy it (`bun scripts/deploy-rooms-host.ts --go`) for
+  the per-member rates, connection caps and room budgets.
 
 ### Security
 
