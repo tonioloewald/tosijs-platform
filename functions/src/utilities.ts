@@ -9,6 +9,8 @@ import { UserRoles } from './collections/roles'
 import { resolvePrincipal } from './collections/principal'
 import { dataStore } from './datastore'
 import { newDocId, type QueryOptions } from './collections/store'
+import { isHostingEdge } from './hosting-edges'
+import { clientKey } from './ip-ranges'
 
 // Re-export types for use in other modules
 export type { Request, Response }
@@ -109,17 +111,17 @@ function cleanupRateLimitMap(windowMs: number): void {
  *   caller's own value is set aside. The rightmost is then an edge shared by
  *   every visitor behind it, and the leftmost is the client.
  *
- * The limit counts `claimed`. `connecting`, the rightmost entry nobody can
- * forge, is the edge for hosted traffic; the rooms socket caps waiting sockets
- * by it. Behind Caddy (the rooms host) the rightmost is Caddy's.
+ * A direct caller can send the hosted shape too, so it counts as hosted only
+ * when the rightmost entry, which Google appends and nobody can forge, is a
+ * real Hosting edge (hosting-edges.ts: Google's own addresses, not Google
+ * Cloud's). Anything else is a direct call, counted by its real address.
+ * (A shared ceiling per connecting address used to bound imitators instead,
+ * and let one client flooding through an edge get every visitor behind it
+ * refused: 0.5.0 review B1.)
  *
- * A direct caller can still imitate the hosted shape and so choose `claimed`.
- * A second, shared ceiling per `connecting` address used to bound that, but
- * every visitor behind a Hosting edge shares its address, and refused
- * requests counted against it: one client flooding through an edge got every
- * other visitor behind it refused (0.5.0 review B1). Telling a real edge
- * from an imitation needs the edge's own address checked (#3795), not a limit
- * that innocent visitors share.
+ * The limit counts `claimed`; the rooms socket caps waiting sockets by
+ * `connecting`. Both are per client (ip-ranges.ts clientKey): an IPv6 address
+ * counts as its /64, which one subscriber holds whole.
  */
 export function rateLimitKeys(
   headers: Record<string, unknown>,
@@ -127,10 +129,14 @@ export function rateLimitKeys(
 ): { claimed: string; connecting: string } {
   const raw = headers['x-forwarded-for']
   const hops = (typeof raw === 'string' ? raw : '').split(',').map((h) => h.trim()).filter(Boolean)
-  if (!hops.length) return { claimed: ip || 'unknown', connecting: ip || 'unknown' }
+  if (!hops.length) {
+    const key = ip ? clientKey(ip) : 'unknown'
+    return { claimed: key, connecting: key }
+  }
   const connecting = hops[hops.length - 1]
-  const hosted = /\bFirebase Hosting\b/i.test(String(headers.via ?? '')) && hops.length === 2
-  return { claimed: hosted ? hops[0] : connecting, connecting }
+  const hosted =
+    hops.length === 2 && /\bFirebase Hosting\b/i.test(String(headers.via ?? '')) && isHostingEdge(connecting)
+  return { claimed: clientKey(hosted ? hops[0] : connecting), connecting: clientKey(connecting) }
 }
 
 /** Counts one request against `key`; true when it is over `max` in the window. */

@@ -28,14 +28,17 @@
   keyed on the leftmost `X-Forwarded-For` entry, which on a direct
   `cloudfunctions.net` call is whatever the caller sent, so a new made-up
   address per request bypassed the 100-a-minute limit on every endpoint
-  (verified on the sandbox). It now counts the entry Google appends, and, for
-  a request through a Hosting rewrite (whose header Firebase Hosting rewrites
-  to client then edge), the client. A caller who forges Hosting's headers on
-  a direct call can still choose the address counted; checking the edge's own
-  address closes that next (#3795). (For part of 2026-12-05, loewald.com ran a
-  shared ceiling per Hosting edge instead, which let one client get every
-  visitor behind its edge refused; 0.5.0 review B1.) **Action:** deploy
-  functions.
+  (verified on the sandbox). It now counts the entry Google appends. A
+  request counts as coming through a Hosting rewrite (whose header Firebase
+  Hosting rewrites to client then edge, so the client is counted) only when
+  that entry is a Hosting edge: one of Google's own addresses, not Google
+  Cloud's, which is where every hosted request to loewald.com came from
+  (`functions/src/hosting-edges.ts`; the list is vendored and refreshed from
+  Google daily). Forging Hosting's headers from anywhere else counts the real
+  address. An IPv6 client counts as its /64. (For part of 2026-12-05,
+  loewald.com ran a shared ceiling per Hosting edge instead, which let one
+  client get every visitor behind its edge refused; 0.5.0 review B1.)
+  **Action:** deploy functions.
 
 ### Added
 

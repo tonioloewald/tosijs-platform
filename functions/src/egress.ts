@@ -23,7 +23,7 @@ import { isIP } from 'net'
 
 type Range = [base: number, bits: number]
 
-const ipv4ToInt = (ip: string): number =>
+export const ipv4ToInt = (ip: string): number =>
   ip.split('.').reduce((n, part) => n * 256 + Number(part), 0)
 
 const cidr = (base: string, bits: number): Range => [ipv4ToInt(base), bits]
@@ -60,7 +60,7 @@ function isPublicV4(ip: string): boolean {
 }
 
 /** The eight 16-bit groups of an IPv6 address, or null if it is not one. */
-function ipv6Groups(ip: string): number[] | null {
+export function ipv6Groups(ip: string): number[] | null {
   let text = ip.split('%')[0].toLowerCase() // drop a zone id
   // A trailing dotted quad (::ffff:1.2.3.4) is the last two groups.
   const quad = /(\d+\.\d+\.\d+\.\d+)$/.exec(text)
