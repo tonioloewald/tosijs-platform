@@ -42,6 +42,12 @@ and stops rather than pretending. Until you click it, nobody can sign in.
 (`bun run initial-deploy` is the older path. It predates the invoker-binding
 step below, so prefer the provisioner.)
 
+**To try it on your machine first,** with no Firebase project: `bun run
+serve:local` runs the whole platform in one Bun process, on SQLite and a files
+folder, at port 5001. Sign in as anyone at `/__dev/login` (this machine only).
+`bun run import:local -- <backup dir> [--data .local]` loads a `bun run backup`
+snapshot into it.
+
 Two operational things that will bite you otherwise, both learned the hard way:
 
 **Deploying afterwards: `bun run deploy`** (or `bun scripts/deploy.js --alias
@@ -244,6 +250,18 @@ under the same version is a `409`.
 
 **Revoking never drops rows.** The collections become unreachable; the documents
 stay. A re-install restores the same library to the same data.
+
+**The blog and the asset manager install the same way** (D28). They ship as
+manifests in this repo, and a host has them only once installed:
+
+```bash
+bun scripts/install-manifest.js manifests/blog.json --production
+# → blog:post, blog:page, and the storage areas blog:public and blog:private
+bun scripts/install-manifest.js extensions/assets/manifest.json --production
+# → the asset manager's storage areas, assets:public and assets:private
+```
+
+On a sandbox, use `--alias <yours>` in place of `--production`.
 
 ---
 
@@ -545,7 +563,6 @@ Said plainly, because a release that oversells itself wastes your time:
 | **Large files** | Uploads pass through a Cloud Function, so 25 MB is the ceiling. Signed direct uploads to Cloud Storage for larger files do not exist yet. |
 | **Sub-collections in manifests** | A manifest declares one segment. `virta:task/comment` works at runtime but cannot be declared. |
 | **Composite (tuple) uniqueness** | Not supported. `unique: ["a", "b"]` makes each field unique **on its own**; there is no "the pair is unique" constraint. That would need a composite index, which is a deployment. |
-| **`docs.ts` query port** | `/docs` still queries Firestore directly; the substrate port (#7) covers writes only. |
 | **Stored ajs** | Install v2. Grounded on tjs-lang, re-validated per ROADMAP before anything is built on it. |
 | **10 of the 12 universal-endpoint invariants** | Still `test.todo` (`isWriteAllowed`, procedures, capability VM enforcement, observability). They are acceptance criteria, not passing tests, so don't read a green suite as covering them. The no-op and server-written envelope invariants are real tests now. |
 | **The platform's own rules as data** | A host can serve `role`, `module`, `config` and the platform's other collections from stored configs (`PLATFORM_CONFIGS_FROM_REGISTRY=true`; loewald.com does). It is **off by default**. Before turning it on, run `scripts/seed-registry.js --alias <a> --apply` and then `--check`: with the switch on and the registry unseeded, those collections are inaccessible. |
