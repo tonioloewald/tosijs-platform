@@ -39,7 +39,11 @@ export function edgesFrom(goog: Published, cloud: Published): RangeSet {
 }
 
 let edges: RangeSet = rangeSetFromText(HOSTING_EDGES)
-let refreshedAt = Date.now()
+// Never, at first: each new instance refreshes on its first use, in the
+// background, and the vendored list answers until then. Starting the clock at
+// load meant a refresh only in an instance older than a day, which no
+// instance lives to be between deploys (0.5.0 re-review M-1).
+let refreshedAt = 0
 let refreshing = false
 const DAY_MS = 24 * 3600 * 1000
 
