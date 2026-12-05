@@ -16,13 +16,15 @@
  *
  * Other projects share that Caddy, so the fragment is validated before the
  * reload and removed again (the previous one restored) if the config does not
- * parse: one bad fragment would fail every project's reload. A new binary
+ * parse: one bad fragment would fail every project's reload. The upload goes
+ * through a private staging folder, checked by sha256 (rooms-host-remote.ts). A new binary
  * that does not answer /health with this commit is rolled back to .prev.
  * The commit is built into the executable, so a stale binary or another
  * service on the port cannot pass for it; a dirty tree is refused, since its
  * commit would not describe what was built.
  */
 import { $ } from 'bun'
+import { MAKE_STAGE, STAGE_PATTERN, STAGED_BINARY, remoteScript } from './rooms-host-remote'
 
 const HOSTNAME = 'rooms.dev.tosijs.net'
 const PORT = 5101
@@ -85,47 +87,6 @@ ${HOSTNAME} {
 }
 `
 
-const REMOTE = `set -eu
-id tosijs-rooms >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin tosijs-rooms
-install -d -m 755 -o root -g root /opt/tosijs-rooms
-install -d -m 700 -o tosijs-rooms -g tosijs-rooms /var/lib/tosijs-rooms
-chmod 755 /tmp/tosijs-rooms-host.upload
-[ -f /opt/tosijs-rooms/tosijs-rooms-host ] && cp -p /opt/tosijs-rooms/tosijs-rooms-host /opt/tosijs-rooms/tosijs-rooms-host.prev
-mv /tmp/tosijs-rooms-host.upload /opt/tosijs-rooms/tosijs-rooms-host
-cat > /etc/systemd/system/tosijs-rooms.service <<'UNIT'
-${UNIT}UNIT
-systemctl daemon-reload
-systemctl enable --quiet tosijs-rooms
-systemctl restart tosijs-rooms
-ok=
-for i in 1 2 3 4 5 6 7 8 9 10; do
-  if curl -fsS http://127.0.0.1:${PORT}/health 2>/dev/null | grep -qF '${HEALTH_MARK}'; then ok=1; break; fi
-  sleep 1
-done
-if [ -z "$ok" ]; then
-  echo "the new host did not answer /health as commit ${commit}" >&2
-  journalctl -u tosijs-rooms -n 20 --no-pager >&2 || true
-  if [ -f /opt/tosijs-rooms/tosijs-rooms-host.prev ]; then
-    mv /opt/tosijs-rooms/tosijs-rooms-host.prev /opt/tosijs-rooms/tosijs-rooms-host
-    systemctl restart tosijs-rooms
-    echo "rolled back to the previous executable" >&2
-  fi
-  exit 1
-fi
-FRAG=/srv/preview/_sites/tosijs-rooms.caddy
-[ -f "$FRAG" ] && cp -p "$FRAG" /tmp/tosijs-rooms.caddy.prev || rm -f /tmp/tosijs-rooms.caddy.prev
-cat > "$FRAG" <<'CADDY'
-${FRAGMENT}CADDY
-if ! (set -a; . /etc/caddy/preview.env 2>/dev/null; set +a; caddy validate --config /etc/caddy/Caddyfile >/tmp/tosijs-rooms.validate 2>&1); then
-  tail -4 /tmp/tosijs-rooms.validate >&2
-  if [ -f /tmp/tosijs-rooms.caddy.prev ]; then mv /tmp/tosijs-rooms.caddy.prev "$FRAG"; else rm -f "$FRAG"; fi
-  echo "Caddy config invalid with the fragment: removed it, NOT reloading" >&2
-  exit 1
-fi
-systemctl reload caddy
-echo "deployed: $(systemctl is-active tosijs-rooms)"
-`
-
 console.log('building the executable…')
 await $`bun run build:rooms-host --define ${`ROOMS_HOST_COMMIT=${JSON.stringify(commit)}`}`.quiet()
 const size = (Bun.file(BINARY).size / 1e6).toFixed(0)
@@ -139,8 +100,23 @@ if (!go) {
   process.exit(0)
 }
 
-await $`scp -q ${BINARY} ${`${target}:/tmp/tosijs-rooms-host.upload`}`
-const result = await $`ssh ${target} bash -s < ${new Response(REMOTE)}`.nothrow()
+// A private folder of its own on the box, never a fixed name in its shared
+// /tmp (0.4.0 review S5; rooms-host-remote.ts says why). The remote script
+// checks the upload against this sha256 before installing it, and removes the
+// folder when it is done.
+const sha256 = new Bun.CryptoHasher('sha256').update(await Bun.file(BINARY).arrayBuffer()).digest('hex')
+const stage = (await $`ssh ${target} ${MAKE_STAGE}`.text()).trim()
+if (!STAGE_PATTERN.test(stage)) {
+  console.error('the box did not make a staging folder')
+  process.exit(1)
+}
+const upload = await $`scp -q ${BINARY} ${`${target}:${stage}/${STAGED_BINARY}`}`.nothrow()
+if (upload.exitCode !== 0) {
+  await $`ssh ${target} rm -rf ${stage}`.nothrow()
+  process.exit(upload.exitCode)
+}
+const remote = remoteScript({ unit: UNIT, fragment: FRAGMENT, port: PORT, healthMark: HEALTH_MARK, commit })
+const result = await $`ssh ${target} bash -s ${stage} ${sha256} < ${new Response(remote)}`.nothrow()
 if (result.exitCode !== 0) process.exit(result.exitCode)
 
 let healthy = false
