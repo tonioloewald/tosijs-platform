@@ -672,3 +672,71 @@ describe('a storage area compiles with its limits and the metadata schema (#1136
     expect(c.schema).toBe(BLOB_META_SCHEMA as never)
   })
 })
+
+describe('a grant the validator would refuse compiles to one that admits nothing (0.5.0 review B2)', () => {
+  // These reach the compiler from storage: installed before the validator
+  // closed them, so nothing re-validated them. Each used to admit.
+  const pub = { field: 'tags', op: 'includes', value: 'public' }
+  const mine = { field: 'owner', op: 'eq', principal: 'uid' }
+  const accept = { type: 'object' }
+  const ada: UserRoles = { name: 'ada', contacts: [], roles: [], userIds: [], principal: { uid: 'ada' } }
+  const configFor = (access: unknown[]) =>
+    Object.values(
+      compileManifest({
+        manifest: 1,
+        name: 'zz',
+        version: '1.0.0',
+        collections: { 'zz:row': { schema: { type: 'object' }, access } },
+      } as unknown as Manifest)
+    )[0]
+  const collections = (access: unknown[]): CollectionMap => ({ 'zz:row': configFor(access) })
+  const ROWS = [{ owner: 'ada', tags: ['public'] }, { owner: 'bob', tags: ['public'] }, { owner: 'bob', secret: true }]
+
+  const reads = async (grant: unknown) => {
+    const read = getMethodAccess(collections([{ role: ROLES.public, read: grant }]), 'zz:row', 'GET', ada)
+    if (read === ALL) return ROWS
+    if (typeof read !== 'function') return []
+    const out = []
+    for (const row of ROWS) {
+      const seen = await (read as (r: unknown, w: UserRoles) => Promise<unknown>)(row, ada)
+      if (!(seen instanceof Error)) out.push(seen)
+    }
+    return out
+  }
+  const writableRows = (grant: unknown) => {
+    const guards = getWriteAccess(collections([{ role: ROLES.public, write: grant }]), 'zz:row', 'PUT', ada)
+    if (!Array.isArray(guards)) return guards === ALL ? ROWS : []
+    return ROWS.filter((row) => guards.some((g) => g.visible(row, ada)))
+  }
+
+  test('a write grant with only accept sees no row: nothing replaced, nothing deleted', () => {
+    expect(writableRows({ accept })).toEqual([])
+  })
+
+  test('a misspelled or misplaced grant key admits nothing, on read, list and write', async () => {
+    for (const grant of [{ visble: mine }, { principal: 'uid' }, { visibility: mine }]) {
+      expect(await reads(grant)).toEqual([])
+      expect(writableRows({ ...grant, accept })).toEqual([])
+    }
+    const list = getMethodAccess(collections([{ role: ROLES.public, list: { visble: mine } }]), 'zz:row', 'LIST', ada)
+    expect(await (list as (r: unknown, w: UserRoles) => Promise<unknown>)(ROWS[0], ada)).toBeInstanceOf(Error)
+  })
+
+  test('a schema arm, never evaluated, matches nothing', async () => {
+    expect(await reads({ visible: { schema: { properties: { secret: { enum: [false] } } } } })).toEqual([])
+    expect(compileVisibility({ schema: {} } as never)(ROWS[0], ada)).toBe(false)
+  })
+
+  test('a combinator with a second key matches nothing', async () => {
+    for (const visible of [{ all: [pub], ...mine }, { all: [pub], any: [mine] }, { any: [pub], alll: [mine] }]) {
+      expect(await reads({ visible })).toEqual([])
+      expect(writableRows({ visible, accept })).toEqual([])
+    }
+  })
+
+  test('well-formed grants still work', async () => {
+    expect(await reads({ visible: pub })).toEqual([ROWS[0], ROWS[1]])
+    expect(writableRows({ visible: mine, accept })).toEqual([ROWS[0]])
+    expect(await reads({ visible: { any: [pub, mine] } })).toEqual([ROWS[0], ROWS[1]])
+  })
+})

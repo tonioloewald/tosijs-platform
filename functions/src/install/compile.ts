@@ -12,10 +12,13 @@
  *
  * ## Only ever compiles what the validator accepted
  *
- * `validateManifest` is the gate; this assumes its output. The two are kept
- * apart on purpose — a compiler that also validates ends up doing neither job
- * completely, and the security-relevant decisions belong in one auditable place.
- * `compileManifest` re-checks nothing and therefore cannot disagree.
+ * `validateManifest` is the gate. One part of it runs here too, and on
+ * purpose: the SHAPE of every grant and visibility rule (`grantShapeProblems`,
+ * `validateVisibility`). A manifest installed earlier is compiled from storage
+ * without passing today's validator, so a grant it would now refuse must not
+ * compile to something that admits: it compiles to a grant that refuses every
+ * row (0.5.0 review B2). It is the same check, called from both places, so the
+ * two cannot disagree.
  */
 
 import {
@@ -26,6 +29,8 @@ import {
   type WriteGuard,
 } from '../collections/access'
 import { principalIdentity, type UserRoles } from '../collections/roles'
+import { grantShapeProblems, validateVisibility } from './manifest'
+import { log } from '../log'
 import { BLOB_META_SCHEMA } from '../collections/blob'
 import type {
   InstalledCollection,
@@ -46,18 +51,22 @@ import type {
 export function compileVisibility(
   v: Visibility
 ): (row: Record<string, unknown>, who?: UserRoles | null) => boolean {
-  if ('schema' in v) {
-    // A schema arm is legitimate for shape-based visibility; the manifest
-    // validator has already refused schemas whose keywords are unenforced, so a
-    // schema that reaches here means what it says.
-    return () => true
+  // A rule the validator would refuse matches nothing (see the header).
+  const problems = validateVisibility(v, 'visible')
+  if (problems.length) {
+    log.warn(`install: a visibility rule matches nothing until fixed: ${problems[0].message}`)
+    return () => false
   }
+  return compileNode(v)
+}
+
+function compileNode(v: Visibility): (row: Record<string, unknown>, who?: UserRoles | null) => boolean {
   if ('all' in v) {
-    const parts = v.all.map(compileVisibility)
+    const parts = v.all.map(compileNode)
     return (row, who) => parts.every((p) => p(row, who))
   }
   if ('any' in v) {
-    const parts = v.any.map(compileVisibility)
+    const parts = v.any.map(compileNode)
     return (row, who) => parts.some((p) => p(row, who))
   }
   if ('principal' in v) {
@@ -126,8 +135,16 @@ export function compileVisibility(
  * `required` would HIDE rows that lack it instead of projecting them, turning a
  * field restriction into a row restriction.
  */
-export function compileGrant(grant: AccessGrant): typeof ALL | ((row: any) => Promise<any>) {
+export function compileGrant(
+  grant: AccessGrant,
+  method: 'read' | 'list' = 'read'
+): typeof ALL | ((row: any) => Promise<any>) {
   if (grant === 'ALL') return ALL
+  const problems = grantShapeProblems(grant, method, method)
+  if (problems.length) {
+    log.warn(`install: a ${method} grant refuses every row until fixed: ${problems[0].message}`)
+    return async () => new Error('a grant the manifest validator refuses admits nothing')
+  }
 
   const visible = grant.visible ? compileVisibility(grant.visible) : () => true
   const project = grant.project
@@ -157,7 +174,11 @@ export function compileGrant(grant: AccessGrant): typeof ALL | ((row: any) => Pr
  * refuses (for anything that only knows `getMethodAccess`), carrying the guard.
  */
 export function compileWriteGuard(grant: { visible?: Visibility; accept: Record<string, unknown> }) {
-  const visible = grant.visible ? compileVisibility(grant.visible) : () => true
+  // No `visible`, a key nothing reads, or a malformed rule: a guard that sees
+  // no row, so nothing is written or deleted (it used to see every row).
+  const problems = grantShapeProblems(grant, 'write', 'write')
+  if (problems.length) log.warn(`install: a write grant refuses every write until fixed: ${problems[0].message}`)
+  const visible = problems.length || !grant.visible ? () => false : compileVisibility(grant.visible)
   const guard: WriteGuard = { visible: (row, who) => visible(row, who), accept: grant.accept }
   const refuse = async () => new Error('a restricted write is enforced by the write pipeline')
   return Object.assign(refuse, { [WRITE_GUARD]: guard })
@@ -328,8 +349,8 @@ export function compileCollection(
   const access: Record<string, AccessConfig> = {}
   for (const rule of collection.access) {
     const entry: AccessConfig = access[rule.role] ?? {}
-    if (rule.read !== undefined) entry.read = compileGrant(rule.read) as never
-    if (rule.list !== undefined) entry.list = compileGrant(rule.list) as never
+    if (rule.read !== undefined) entry.read = compileGrant(rule.read, 'read') as never
+    if (rule.list !== undefined) entry.list = compileGrant(rule.list, 'list') as never
     if (rule.write !== undefined) {
       // A restricted write is a GUARD the write pipeline enforces (#4449):
       // `visible` on the stored row and on the new one, `accept` on the

@@ -17,6 +17,7 @@ import { serveLocal, type LocalHost } from './serve'
 import { dataStore } from '../../datastore'
 import { devToken } from '../local/identity'
 import { installAsOperator } from '../../install/operator'
+import { installedRegistry } from '../../install/installed'
 import type { Manifest } from '../../install/manifest'
 import { getDoc } from '../../doc'
 
@@ -337,6 +338,39 @@ describe('row visibility relative to the caller (#4449)', () => {
       expect(await stored('ll:diary/planted')).toBeUndefined()
       expect((await stored('ll:diary/ada'))?.owner).toBe('ada')
     })
+  })
+
+  test('a grant installed before the validator closed it (accept alone) writes and deletes nothing (0.5.0 review B2)', async () => {
+    // Installed well formed, then the stored manifest rewritten to the shape
+    // 0.4.0 accepted: a restricted write with no `visible`. It is compiled
+    // from storage without the validator, so the compiler must refuse it.
+    const legacy = {
+      manifest: 1,
+      name: 'lg',
+      version: '1.0.0',
+      collections: {
+        'lg:book': {
+          schema: { type: 'object' },
+          access: [
+            { role: 'public', read: 'ALL', write: { ...own, accept: { type: 'object' } } },
+            { role: 'developer', write: 'ALL', read: 'ALL' },
+          ],
+        },
+      },
+    } as unknown as Manifest
+    await installAsOperator(dataStore, legacy)
+    installedRegistry.invalidate()
+    await write('lg:book/b1', { title: 'kept', owner: 'row-dev' })
+    const stored = await dataStore.get('manifest/lg@1.0.0')
+    const data = structuredClone(stored.data) as { collections: Record<string, { access: Array<Record<string, unknown>> }> }
+    data.collections['lg:book'].access[0].write = { accept: { type: 'object' } }
+    await dataStore.set('manifest/lg@1.0.0', data)
+    installedRegistry.invalidate()
+
+    expect((await call('doc', 'DELETE', null, '?p=lg:book/b1')).status).toBe(404)
+    expect((await call('doc', 'PUT', null, '', { p: 'lg:book/b1', data: { title: 'replaced' } })).status).toBe(404)
+    expect((await call('doc', 'DELETE', bob, '?p=lg:book/b1')).status).toBe(404)
+    expect((await dataStore.get('lg:book/b1')).data).toMatchObject({ title: 'kept' })
   })
 
   test('nobody without a write grant can write, uid or not', async () => {

@@ -185,6 +185,11 @@ Rules worth knowing before you write one:
   grant with that rule is enough for per-account data; anonymous matches
   nothing. A rule with a key the platform doesn't know, or a comparison with
   nothing to compare to, is refused at install.
+- **Every level of a rule takes only its own keys**: a rule `role`, `read`,
+  `list`, `write`; a read or list grant `visible` and `project`; a write grant
+  `visible` and `accept`; a visibility node is one leaf, one `all` or one
+  `any`. Anything else is refused at install, and a grant installed before
+  that check refuses every row.
 - **Who may write which rows is a restricted `write` grant**: `{"visible":
   <rule>, "accept": <schema>}`. A write passes when the rule holds on the
   stored row (if any) and on the row being stored, and the schema accepts the

@@ -111,7 +111,10 @@ loewald.com. Verified against a real deployed host by seven acceptance scripts
   `{"field": "owner", "op": "eq", "principal": "uid"}` is "your own rows". A
   signed-in caller with no role document has a uid and no roles, so a `public`
   rule like that one is all an app with per-account data needs. Anonymous
-  matches no principal rule. Writes take the same rule: `write: {"visible":
+  matches no principal rule. Each level takes only its own keys (a node is
+  one leaf, one `all` or one `any`; a write grant needs both `visible` and
+  `accept`), and a grant that breaks that admits nothing. Writes take the
+  same rule: `write: {"visible":
   <rule>, "accept": <schema>}` admits a write when the rule holds on the stored
   row (if any) and on the new row, and the schema takes the content; someone
   else's row is a 404. Not `public` `write: "ALL"` plus `derive: principal`:

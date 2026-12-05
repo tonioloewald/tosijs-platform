@@ -86,12 +86,23 @@
   only when a live example renders; they grow 76 KB gzipped, and the entry is
   unchanged.
 
-- **A visibility rule that would fail open is refused at install**: an
-  unknown key (a misspelled `principle` compiled to `owner === undefined`), a
-  comparison with neither `value` nor `principal`, a `value` that is not a
-  string, number or boolean, and a `value` on `nonEmpty` or `absent`. An
-  installed manifest keeps running; the next install or upgrade of one that
-  breaks a rule is refused, naming it.
+- **A grant that would fail open is refused at install, and admits nothing
+  if it is already installed** (0.5.0 review B2). Each level of a rule is a
+  closed set: a rule takes `role`, `read`, `list` and `write`; a read or list
+  grant takes `visible` and `project`; a restricted write takes `visible` AND
+  `accept`, both required; a visibility node is one leaf, one `all` or one
+  `any`, never two; and a leaf takes `field`, `op`, `value` or `principal`.
+  Refused: an unknown key at any level (`visble`, a misspelled `principle`,
+  `principal` on the grant), a comparison with neither `value` nor
+  `principal`, a `value` that is not a string, number or boolean or one on
+  `nonEmpty` or `absent`, and the `schema` arm, which was never evaluated and
+  so granted every row. A restricted write with only `accept` saw every row,
+  so anyone, anonymous included, could replace or delete every row. A
+  manifest installed earlier is compiled without the validator, so the
+  compiler runs the same checks: a grant that fails them refuses every row
+  and logs why. **Action:** before deploying, check every installed manifest's
+  restricted write grants (any `write` that is not `"ALL"`) and visibility
+  rules against these rules; one that breaks them stops admitting on deploy.
 
 - `/docs?modifiedAfter=` refuses a time without a zone (400): it was read in
   the server's own zone, so hosts in different zones answered differently. A

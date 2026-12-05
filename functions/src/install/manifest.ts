@@ -121,7 +121,6 @@ export function deriveOpProblems(op: unknown, where: string): string[] {
  * predicate vocabulary rather than an expression language.
  */
 export type Visibility =
-  | { schema: JsonSchema }
   | {
       field: string
       op: 'includes' | 'eq' | 'neq' | 'nonEmpty' | 'absent' | 'lte' | 'gte'
@@ -402,8 +401,27 @@ export function validateVisibility(v: unknown, where: string): Error[] {
     return [new Error(`${where}: visibility must be an object`)]
   }
   const node = v as Record<string, unknown>
-  if ('schema' in node) return []
+  // Every node is exactly one thing: a leaf, an `all` or an `any` (0.5.0
+  // review B2). A second key beside a combinator was never read, so
+  // `{all: [public], field: 'owner', op: 'eq', principal: 'uid'}` granted
+  // every public row.
+  if ('schema' in node) {
+    return [
+      new Error(
+        `${where}: a "schema" visibility rule is not supported — it was never evaluated, ` +
+          'so it granted every row. Use field/op rules under all/any.'
+      ),
+    ]
+  }
   if ('all' in node || 'any' in node) {
+    const keys = Object.keys(node)
+    if (keys.length !== 1) {
+      return [
+        new Error(
+          `${where}: an "all" or "any" node takes that one key alone, not ${keys.map((k) => `"${k}"`).join(', ')}`
+        ),
+      ]
+    }
     const list = (node.all ?? node.any) as unknown
     if (!Array.isArray(list) || list.length === 0) {
       return [new Error(`${where}: all/any must be a non-empty array`)]
@@ -469,6 +487,67 @@ export function validateVisibility(v: unknown, where: string): Error[] {
     }
   }
   return []
+}
+
+/**
+ * The keys each kind of grant takes (0.5.0 review B2). A key nothing reads is
+ * a rule nothing enforces: `write: {visble: …, accept}` installed and let
+ * anyone write any row.
+ */
+export const GRANT_KEYS = {
+  read: ['visible', 'project'],
+  list: ['visible', 'project'],
+  write: ['visible', 'accept'],
+} as const satisfies Record<string, readonly string[]>
+
+/**
+ * What is wrong with one grant's SHAPE: its keys, the parts it needs, its
+ * visibility rule. The validator reports these at install, and the compiler
+ * (compile.ts) turns a grant with any of them into one that refuses every
+ * row, because a manifest installed earlier is compiled without passing this
+ * validator again. One check, two places that act on it.
+ *
+ * A restricted write needs `visible`: without it the guard saw every row, so
+ * `{accept: …}` alone let anyone, anonymous included, replace and delete
+ * every row. `write: "ALL"` says that plainly when it is meant.
+ */
+export function grantShapeProblems(grant: unknown, method: keyof typeof GRANT_KEYS, where: string): Error[] {
+  if (grant === 'ALL') return []
+  if (grant === null || typeof grant !== 'object' || Array.isArray(grant)) {
+    return [new Error(`${where}: must be "ALL" or an object`)]
+  }
+  const g = grant as Record<string, unknown>
+  const allowed: readonly string[] = GRANT_KEYS[method]
+  const problems: Error[] = []
+  const unknown = Object.keys(g).filter((k) => !allowed.includes(k))
+  if (unknown.length) {
+    problems.push(
+      new Error(
+        `${where}: unknown key${unknown.length > 1 ? 's' : ''} ${unknown.map((k) => `"${k}"`).join(', ')} — ` +
+          `a ${method} grant takes ${allowed.join(' and ')}`
+      )
+    )
+  }
+  if (method === 'write') {
+    if (g.visible === undefined) {
+      problems.push(
+        new Error(
+          `${where}: a restricted write must declare "visible", the rows it may write — ` +
+            'without it, it could replace and delete every row (say write: "ALL" if that is meant)'
+        )
+      )
+    }
+    if (g.accept === undefined) {
+      problems.push(new Error(`${where}: a restricted write must declare "accept"`))
+    }
+  }
+  for (const key of ['project', 'accept'] as const) {
+    if (g[key] !== undefined && (g[key] === null || typeof g[key] !== 'object' || Array.isArray(g[key]))) {
+      problems.push(new Error(`${where}.${key}: must be a schema object`))
+    }
+  }
+  if (g.visible !== undefined) problems.push(...validateVisibility(g.visible, `${where}.visible`))
+  return problems
 }
 
 export interface ValidateManifestOptions {
@@ -625,22 +704,22 @@ export function validateManifest(
       if (typeof r?.role !== 'string' || !knownRoles.includes(r.role)) {
         fail(`${rw}.role: "${String(r?.role)}" is not a role this host defines`)
       }
+      const ruleKeys = Object.keys(r ?? {}).filter((k) => !['role', 'read', 'list', 'write'].includes(k))
+      if (ruleKeys.length) {
+        fail(`${rw}: unknown key${ruleKeys.length > 1 ? 's' : ''} ${ruleKeys.map((k) => `"${k}"`).join(', ')} — a rule takes role, read, list and write`)
+      }
       for (const method of ['read', 'list', 'write'] as const) {
         const grant = r?.[method]
         if (grant === undefined || grant === 'ALL') continue
-        if (grant === null || typeof grant !== 'object') {
-          fail(`${rw}.${method}: must be "ALL" or an object`)
-          continue
-        }
+        const shape = grantShapeProblems(grant, method, `${rw}.${method}`)
+        problems.push(...shape)
+        if (grant === null || typeof grant !== 'object') continue
         const g = grant as Record<string, unknown>
-        if (g.visible !== undefined) {
-          problems.push(...validateVisibility(g.visible, `${rw}.${method}.visible`))
-        }
         for (const [key, label] of [
           ['project', 'project'],
           ['accept', 'accept'],
         ] as const) {
-          if (g[key] !== undefined) {
+          if (g[key] && typeof g[key] === 'object') {
             problems.push(
               ...assertSafeSchema(
                 g[key] as JsonSchema,
@@ -649,9 +728,6 @@ export function validateManifest(
               )
             )
           }
-        }
-        if (method === 'write' && g.accept === undefined) {
-          fail(`${rw}.write: a restricted write must declare "accept"`)
         }
       }
     })

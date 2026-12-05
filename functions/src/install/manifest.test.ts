@@ -664,3 +664,69 @@ describe('derive ops take a closed set of keys (0.4.0 review D5)', () => {
     expect(withDerive(['slug'])).toContain('derive[0]: must be an object')
   })
 })
+
+describe('a grant is closed at every level: rule, grant, node, leaf (0.5.0 review B2)', () => {
+  const pub = { field: 'tags', op: 'includes', value: 'public' }
+  const mine = { field: 'owner', op: 'eq', principal: 'uid' }
+  const accept = { type: 'object' }
+  const withRule = (rule: Record<string, unknown>) => {
+    const m = ok()
+    ;(m.collections['virta:task'] as Record<string, unknown>).access = [{ role: ROLES.public, ...rule }]
+    return messages(validateManifest(m, opts))
+  }
+
+  test('a restricted write needs visible: accept alone is refused', () => {
+    expect(withRule({ write: { accept } })).toContain('a restricted write must declare "visible"')
+    expect(withRule({ write: { visible: mine } })).toContain('a restricted write must declare "accept"')
+    expect(withRule({ write: { visible: mine, accept } })).toBe('')
+  })
+
+  test('a misspelled or misplaced grant key is refused, on read, list and write', () => {
+    for (const method of ['read', 'list', 'write'] as const) {
+      for (const stray of [{ visble: mine }, { principal: 'uid' }, { visibility: mine }]) {
+        const grant = method === 'write' ? { visible: mine, accept, ...stray } : { ...stray }
+        expect(withRule({ [method]: grant })).toMatch(new RegExp(`access\\[0\\]\\.${method}: unknown key`))
+      }
+    }
+    expect(withRule({ write: { visible: mine, accept, project: accept } })).toContain('a write grant takes visible and accept')
+    expect(withRule({ read: { visible: pub, accept } })).toContain('a read grant takes visible and project')
+  })
+
+  test('a rule with a key that is not a method is refused', () => {
+    expect(withRule({ rad: 'ALL' })).toContain('access[0]: unknown key "rad"')
+  })
+
+  test('a schema visibility arm is refused: it was never evaluated', () => {
+    expect(withRule({ read: { visible: { schema: { properties: { secret: { enum: [false] } } } } } })).toContain(
+      'a "schema" visibility rule is not supported'
+    )
+  })
+
+  test('a combinator node carries its one key alone', () => {
+    for (const visible of [{ all: [pub], ...mine }, { all: [pub], any: [mine] }, { any: [pub], alll: [mine] }]) {
+      expect(withRule({ read: { visible } })).toContain('an "all" or "any" node takes that one key alone')
+    }
+    expect(withRule({ read: { visible: { all: [pub, { any: [mine] }] } } })).toBe('')
+  })
+
+  test('every node and grant kind, with a key outside its set, is refused', () => {
+    const STRAY = { zzz: 1 }
+    const nodes: Record<string, unknown> = {
+      leaf: { ...pub, ...STRAY },
+      principalLeaf: { ...mine, ...STRAY },
+      all: { all: [pub], ...STRAY },
+      any: { any: [pub], ...STRAY },
+      nestedLeaf: { all: [{ any: [{ ...pub, ...STRAY }] }] },
+    }
+    for (const [kind, visible] of Object.entries(nodes)) {
+      for (const method of ['read', 'list', 'write'] as const) {
+        const grant = method === 'write' ? { visible, accept } : { visible }
+        expect({ kind, method, refused: withRule({ [method]: grant }) !== '' }).toEqual({ kind, method, refused: true })
+      }
+    }
+    for (const method of ['read', 'list', 'write'] as const) {
+      const grant = method === 'write' ? { visible: pub, accept, ...STRAY } : { visible: pub, ...STRAY }
+      expect({ method, refused: withRule({ [method]: grant }) !== '' }).toEqual({ method, refused: true })
+    }
+  })
+})
