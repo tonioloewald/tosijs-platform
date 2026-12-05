@@ -1,2 +1,6 @@
 [test]
 preload = ["./test-setup.ts"]
+# functions/ has its own bunfig and preload, and its suite hangs under this
+# one's happy-dom (rooms-socket.test.ts): run it from functions/, or with
+# `bun run test`, which runs both (0.4.0 review V1).
+pathIgnorePatterns = ["functions/**"]
