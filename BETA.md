@@ -162,6 +162,13 @@ Rules worth knowing before you write one:
   reporting success is the worst available outcome. Stored ajs is install v2.
 - **Schemas are checked for keywords the validator silently ignores.** If your
   schema uses one, the install is refused rather than accepted-and-unenforced.
+- **`derive` fills fields on each write**, in order: `slug` (`to`, `from`,
+  `when`: `"absent"` or `"always"`), `shortId` (`to`, `length` 1 to 64), `now`
+  (`to`), `principal` (`to`, `field`: `"uid"`, `"name"` or `"roleId"`, and
+  `required`) and `constant` (`to`, `value`). All but `constant` fill only an
+  empty field. With `"required": true`, `principal` refuses a write that would
+  leave the field empty: a byline must name someone. Each op takes only its
+  own keys, so a misspelled one is refused at install, not ignored.
 - **Which rows a role sees is a `visible` rule** on its `read` or `list`:
   `{"field": "tags", "op": "includes", "value": "public"}`, combined with
   `all`/`any`. Put `"principal": "uid"` in place of `value` to compare a row to
@@ -352,6 +359,7 @@ document`, and `400` with schema details all say what they mean.
 | | |
 |---|---|
 | `/docs?p=…` | `c` limit (default 10), `f` comma-separated fields, `o` order — `o=date(desc)` |
+| `modifiedAfter` | `/docs?p=virta:task&modifiedAfter=2026-12-05T09:00:00Z`: documents edited after that time, newest first. A date alone, or a time with `Z` or `±hh:mm`; a bare time is refused, since it would be read in the server's zone |
 | `field=value` lookups | `/doc?p=virta:task/slug=ship-it` — only for fields in `unique` or `tagFields` |
 | sub-collections | `virta:task/abc/comment/xyz` works; declaring one in a manifest does not yet |
 | reserved fields | `_id`, `_collection`, `_path` are stripped from writes. `_created`, `_modified`, `_seq`, `_by` are endpoint-managed — stamped on the document and **hidden from your schema**, so `additionalProperties: false` works. You cannot set them. |

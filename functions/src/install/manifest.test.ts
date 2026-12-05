@@ -612,3 +612,55 @@ describe('storage areas in a manifest (#1136)', () => {
     expect(errs.join()).toContain('schema: required')
   })
 })
+
+describe('derive ops take a closed set of keys (0.4.0 review D5)', () => {
+  const withDerive = (derive: unknown[]) => {
+    const m = ok()
+    ;(m.collections['virta:task'] as Record<string, unknown>).derive = derive
+    return messages(validateManifest(m, opts))
+  }
+
+  test('every op, well formed, installs', () => {
+    expect(
+      withDerive([
+        { op: 'slug', to: 'path', from: 'title', when: 'absent' },
+        { op: 'shortId', to: 'code', length: 6 },
+        { op: 'now', to: 'at' },
+        { op: 'principal', to: 'author', field: 'name', required: true },
+        { op: 'constant', to: 'kind', value: 'task' },
+      ])
+    ).toBe('')
+  })
+
+  test('a misspelled key is refused, not ignored', () => {
+    const got = withDerive([{ op: 'principal', to: 'author', field: 'name', requried: true }])
+    expect(got).toContain('derive[0].requried: "principal" takes no "requried"')
+  })
+
+  test("a key's value must be one it can mean", () => {
+    const got = withDerive([
+      { op: 'principal', to: 'author', field: 'email' },
+      { op: 'principal', to: 'author', field: 'name', required: 'yes' },
+      { op: 'slug', to: 'path', from: 'title', when: 'sometimes' },
+      { op: 'shortId', to: 'code', length: 0 },
+      { op: 'constant', to: 'kind', value: { nested: true } },
+    ])
+    expect(got).toContain('derive[0].field: must be "uid", "name" or "roleId"')
+    expect(got).toContain('derive[1].required: must be true or false')
+    expect(got).toContain('derive[2].when: must be "absent" or "always"')
+    expect(got).toContain('derive[3].length: must be a whole number from 1 to 64')
+    expect(got).toContain('derive[4].value: must be a string, number or boolean')
+  })
+
+  test('what an op needs is required', () => {
+    const got = withDerive([{ op: 'slug', to: 'path' }, { op: 'principal', field: 'uid' }, { op: 'constant', to: 'x' }])
+    expect(got).toContain('derive[0].from: "slug" needs it')
+    expect(got).toContain('derive[1].to: "principal" needs it')
+    expect(got).toContain('derive[2].value: "constant" needs it')
+  })
+
+  test('an unknown op, or not an object, is still refused', () => {
+    expect(withDerive([{ op: 'uppercase', to: 'x' }])).toContain('unknown op "uppercase"')
+    expect(withDerive(['slug'])).toContain('derive[0]: must be an object')
+  })
+})

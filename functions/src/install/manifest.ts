@@ -59,6 +59,59 @@ export type DeriveOp =
 export const DERIVE_OPS = ['slug', 'shortId', 'now', 'principal', 'constant']
 
 /**
+ * Each derive op's keys, and what each may hold: a closed set, like the ops
+ * (0.4.0 review D5). A key nothing reads used to install silently, so
+ * `"requried": true` gave a byline rule that refused nothing.
+ */
+const DERIVE_KEYS: Record<string, Record<string, { required?: true; ok: (v: unknown) => boolean; expect: string }>> = (() => {
+  const field = { required: true as const, ok: (v: unknown) => typeof v === 'string' && v !== '', expect: 'a field name' }
+  return {
+    slug: {
+      to: field,
+      from: field,
+      when: { ok: (v) => v === 'absent' || v === 'always', expect: '"absent" or "always"' },
+    },
+    shortId: {
+      to: field,
+      length: { ok: (v) => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 64, expect: 'a whole number from 1 to 64' },
+    },
+    now: { to: field },
+    principal: {
+      to: field,
+      field: { required: true, ok: (v) => v === 'uid' || v === 'name' || v === 'roleId', expect: '"uid", "name" or "roleId"' },
+      required: { ok: (v) => typeof v === 'boolean', expect: 'true or false' },
+    },
+    constant: {
+      to: field,
+      value: { required: true, ok: (v) => ['string', 'number', 'boolean'].includes(typeof v), expect: 'a string, number or boolean' },
+    },
+  }
+})()
+
+/** What is wrong with one derive op, as messages (none: it is well formed). */
+export function deriveOpProblems(op: unknown, where: string): string[] {
+  if (op === null || typeof op !== 'object' || Array.isArray(op)) return [`${where}: must be an object`]
+  const o = op as Record<string, unknown>
+  if (!DERIVE_OPS.includes(o.op as string)) {
+    return [`${where}: unknown op ${JSON.stringify(o.op)} — expected one of ${DERIVE_OPS.join(', ')}`]
+  }
+  const keys = DERIVE_KEYS[o.op as string]
+  const problems: string[] = []
+  for (const key of Object.keys(o)) {
+    if (key === 'op') continue
+    if (!Object.prototype.hasOwnProperty.call(keys, key)) {
+      problems.push(`${where}.${key}: "${o.op}" takes no "${key}" (it takes ${Object.keys(keys).join(', ')})`)
+    } else if (!keys[key].ok(o[key])) {
+      problems.push(`${where}.${key}: must be ${keys[key].expect}`)
+    }
+  }
+  for (const [key, rule] of Object.entries(keys)) {
+    if (rule.required && o[key] === undefined) problems.push(`${where}.${key}: "${o.op}" needs it (${rule.expect})`)
+  }
+  return problems
+}
+
+/**
  * Row visibility: a BOOLEAN, per D5.
  *
  * The schema arm would be enough if schemas could express everything, and they
@@ -558,15 +611,7 @@ export function validateManifest(
       if (!Array.isArray(c.derive)) {
         fail(`${where}.derive: must be an array`)
       } else {
-        c.derive.forEach((op, i) => {
-          const kind = (op as Record<string, unknown>)?.op
-          if (!DERIVE_OPS.includes(kind as string)) {
-            fail(
-              `${where}.derive[${i}]: unknown op ${JSON.stringify(kind)} — ` +
-                `expected one of ${DERIVE_OPS.join(', ')}`
-            )
-          }
-        })
+        c.derive.forEach((op, i) => deriveOpProblems(op, `${where}.derive[${i}]`).forEach(fail))
       }
     }
 
