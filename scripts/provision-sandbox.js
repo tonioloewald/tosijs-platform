@@ -59,6 +59,7 @@ import fs from 'fs'
 import path from 'path'
 import { execSync } from 'child_process'
 import { isRegion } from '../functions/shared/region.ts'
+import { hostSettings } from '../functions/shared/host.ts'
 import {
   projectRoot,
   FIREBASE,
@@ -71,6 +72,12 @@ import {
   hostEnvFile,
   hostRegion,
   withHostRegion,
+  hostSettingsOf,
+  sharedHostEnv,
+  withHostEnv,
+  ensureNamedDatabase,
+  ensureHostBucket,
+  writeHostFirebaseConfig,
   ensureSignedUrlCors,
   run,
   capture,
@@ -140,6 +147,20 @@ if (REGION_FLAG !== undefined && !isRegion(REGION_FLAG)) {
 }
 /** Set once the project is known: the flag, else what the host already names, else the default (#4844). */
 let FUNCTIONS_REGION
+/**
+ * `--shared <name>`: a host in a project an app already uses (#4845). It gets a
+ * database, a codebase and a bucket of its own named <name>, and no Hosting
+ * (`--site <id>` gives it a second site instead). Nothing of the app's is
+ * created, changed or deployed over.
+ */
+const SHARED = val('shared')
+const SITE = val('site')
+if (SHARED !== undefined && !PLATFORM_ONLY) {
+  console.error('--shared needs --profile platform: a host sharing an app\'s project is a platform host')
+  process.exit(1)
+}
+/** What the host owns, set once the project is known. */
+let SETTINGS
 
 const dry = !APPLY
 const step = (n, title) => console.log(`\n[${n}] ${title}`)
@@ -195,7 +216,7 @@ async function main() {
   // The flag, recorded as HOST_REGION in the .env file Firebase loads for this
   // host, so the functions, the client config and every script follow it.
   // Without the flag, whatever the host already names (us-central1 if none).
-  FUNCTIONS_REGION = REGION_FLAG ?? hostRegion(projectId)
+  FUNCTIONS_REGION = REGION_FLAG ?? hostRegion(projectId, { alias: ALIAS })
   if (REGION_FLAG) {
     const envFile = hostEnvFile(projectId, ALIAS)
     const before = fs.existsSync(envFile) ? fs.readFileSync(envFile, 'utf-8') : ''
@@ -208,6 +229,22 @@ async function main() {
     }
   } else {
     console.log(`   functions region ${FUNCTIONS_REGION}`)
+  }
+  if (SHARED !== undefined) {
+    const shared = sharedHostEnv(projectId, SHARED, { site: SITE ?? 'none' })
+    SETTINGS = hostSettings({ ...shared, HOST_REGION: FUNCTIONS_REGION }) // validates the names
+    const envFile = hostEnvFile(projectId, ALIAS)
+    const before = fs.existsSync(envFile) ? fs.readFileSync(envFile, 'utf-8') : ''
+    const after = withHostEnv(before, shared)
+    const what = `database ${SETTINGS.database}, bucket ${SETTINGS.bucket}, codebase ${SETTINGS.codebase}, ${SETTINGS.site === 'none' ? 'no Hosting' : `site ${SETTINGS.site}`}`
+    if (after === before) console.log(`   shared project: ${what} (already in ${path.relative(projectRoot, envFile)})`)
+    else if (dry) console.log(`   [dry-run] shared project: ${what}, into ${path.relative(projectRoot, envFile)}`)
+    else {
+      fs.writeFileSync(envFile, after)
+      console.log(`   shared project: ${what}, written into ${path.relative(projectRoot, envFile)}`)
+    }
+  } else {
+    SETTINGS = hostSettingsOf(projectId, { alias: ALIAS })
   }
   console.log(`Production is "${productionProjectId()}" and is not touched.`)
 
@@ -281,11 +318,18 @@ async function main() {
 
   // --- 3. Firestore -------------------------------------------------------
   step(3, `Firestore database (${LOCATION}, native mode)`)
-  const existing = await api(
+  if (SETTINGS.shared) {
+    // The app's (default) database is the app's: create only the host's own.
+    const state = await ensureNamedDatabase(projectId, SETTINGS.database, LOCATION, { dryRun: dry })
+    console.log(`   ${SETTINGS.database}: ${state}${state === 'exists' ? '' : ` in ${LOCATION}`}`)
+  }
+  const existing = SETTINGS.shared ? { ok: true, json: {}, skip: true } : await api(
     'GET',
     `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)`
   )
-  if (existing.ok) {
+  if (existing.skip) {
+    // done above
+  } else if (existing.ok) {
     console.log(`   already exists (${existing.json?.locationId ?? '?'})`)
   } else if (dry) {
     console.log(`   [dry-run] create (default) in ${LOCATION}`)
@@ -308,8 +352,11 @@ async function main() {
   // is not: this API does it. The empty-body call returns a bare 400
   // INVALID_ARGUMENT; `location` is required and wants a GCS location ("US"),
   // not a Firestore one ("nam5").
-  step('3b', 'Firebase Storage default bucket')
-  if (dry) {
+  step('3b', SETTINGS.shared ? 'The host\'s own bucket' : 'Firebase Storage default bucket')
+  if (SETTINGS.shared) {
+    const state = await ensureHostBucket(projectId, SETTINGS.bucket, FUNCTIONS_REGION, { dryRun: dry })
+    console.log(`   ${SETTINGS.bucket}: ${state}${state === 'exists' ? '' : ` in ${FUNCTIONS_REGION}`}, linked to Firebase`)
+  } else if (dry) {
     console.log('   [dry-run] create default bucket (location US)')
   } else {
     const res = await api(
@@ -436,7 +483,19 @@ async function main() {
   // policy"), which reads as a failed deploy and stops the script one step from
   // the finish line. The policy is also worth having: it expires old container
   // images that otherwise accrue a small monthly bill forever.
-  if (PLATFORM_ONLY) {
+  if (SETTINGS.shared) {
+    // Only what the generated config names: the host's codebase, database,
+    // bucket (and site, if it has one). The app's are never in it.
+    const hasSite = SETTINGS.site !== 'none'
+    const configPath = dry ? `firebase.${ALIAS}.json` : path.relative(projectRoot, writeHostFirebaseConfig(ALIAS, projectId, { settings: SETTINGS }))
+    const only = [
+      ...PLATFORM_FUNCTIONS.map((f) => `functions:${SETTINGS.codebase}:${f}`),
+      'firestore',
+      'storage',
+      ...(hasSite ? ['hosting'] : []),
+    ].join(',')
+    run(`${FIREBASE} deploy -P ${ALIAS} --only ${only} --force --config ${configPath}`, { dryRun: dry })
+  } else if (PLATFORM_ONLY) {
     // The site's functions are never created, so a consumer's function list
     // contains only what they are responsible for. Hosting still deploys: the
     // consent page for `/authorize` is served by the function, but a signed-in
@@ -462,7 +521,7 @@ async function main() {
   if (!dry) {
     await api(
       'PATCH',
-      `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)` +
+      `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${SETTINGS.database}` +
         `/documents/${encodeURIComponent(HOST_IDENTITY.collection)}/${HOST_IDENTITY.doc}`,
       {
         fields: {
@@ -486,11 +545,12 @@ async function main() {
   // Google sign-in still cannot be enabled from here — that needs an OAuth
   // client only the console flows create — so the manual step below stays.
   step('4b', 'Email/password sign-in (test affordance)')
-  console.log(
+  if (SETTINGS.shared) console.log("   skipped: a shared project's sign-in settings are the app's")
+  else console.log(
     '   enabling password sign-in so scripted tests can authenticate' +
       (dry ? ' [dry-run]' : '')
   )
-  if (!dry) {
+  if (!dry && !SETTINGS.shared) {
     const signIn = await api(
       'PATCH',
       `https://identitytoolkit.googleapis.com/admin/v2/projects/${projectId}/config` +
@@ -531,7 +591,7 @@ async function main() {
   {
     const { account, changed } = await grantSelfSigning(projectId, { dryRun: dry, region: FUNCTIONS_REGION })
     console.log(`   ${account}: ${changed ? (dry ? 'would grant Token Creator on itself' : 'granted Token Creator on itself') : 'already can sign'}`)
-    const cors = await ensureSignedUrlCors(projectId, { dryRun: dry })
+    const cors = await ensureSignedUrlCors(projectId, { dryRun: dry, bucket: SETTINGS.bucket })
     console.log(`   ${cors.bucket}: ${cors.changed ? (dry ? 'would allow cross-origin GET' : 'allows cross-origin GET') : 'already allows cross-origin GET'}`)
   }
 

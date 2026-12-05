@@ -57,7 +57,7 @@
 import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
-import { assertRecentBackup } from './sandbox-lib.js'
+import { assertRecentBackup, hostDatabaseOf } from './sandbox-lib.js'
 import { validate } from 'tosijs-schema'
 
 import { PostSchema } from '../functions/shared/post.ts'
@@ -188,7 +188,9 @@ async function main() {
 
   const { initializeApp, getFirestore, FieldValue } = await loadAdmin()
   initializeApp({ projectId })
-  const db = getFirestore()
+  // The host's database (#4845): a shared host's own, else the default.
+  const databaseId = hostDatabaseOf(projectId)
+  const db = databaseId === '(default)' ? getFirestore() : getFirestore(databaseId)
 
   const collections = ONLY ? [ONLY] : Object.keys(SCHEMAS)
   let totalPlanned = 0

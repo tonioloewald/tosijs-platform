@@ -65,6 +65,7 @@ import {
   homeBackupRoot,
   token,
   parseArgs,
+  hostDatabaseOf,
 } from './sandbox-lib.js'
 import { planRepair, applyPlan } from './migrate-schema-residue.js'
 import { movedPageData } from './blog-collections-lib.js'
@@ -200,7 +201,7 @@ const prepare = (collection, data) => {
 async function writeDoc(projectId, tok, collection, id, data) {
   const url =
     `https://firestore.googleapis.com/v1/projects/${projectId}` +
-    `/databases/(default)/documents/${encodeURIComponent(collection)}/${encodeURIComponent(id)}`
+    `/databases/${hostDatabaseOf(projectId, { alias: ALIAS })}/documents/${encodeURIComponent(collection)}/${encodeURIComponent(id)}`
   const res = await fetch(url, {
     method: 'PATCH',
     headers: {

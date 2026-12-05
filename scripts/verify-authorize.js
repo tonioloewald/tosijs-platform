@@ -10,13 +10,13 @@
 import { execSync } from 'child_process'
 import { createHash, randomBytes } from 'crypto'
 import path from 'path'
-import { resolveSandbox, projectRoot, parseArgs, token, assertProbeAllowed, functionsBaseOf } from './sandbox-lib.js'
+import { resolveSandbox, projectRoot, parseArgs, token, assertProbeAllowed, functionsBaseOf, hostDatabaseOf } from './sandbox-lib.js'
 
 const { val } = parseArgs(process.argv)
 const ALIAS = val('alias') ?? 'sandbox'
 const { projectId } = resolveSandbox(ALIAS)
 await assertProbeAllowed(projectId)
-const BASE = `${functionsBaseOf(projectId)}`
+const BASE = `${functionsBaseOf(projectId, { alias: ALIAS })}`
 
 let failures = 0, step = 0
 const ok = (label, cond, detail = '') => {
@@ -48,7 +48,7 @@ const post = async (action, body, bearer) => {
 const firestore = (method, docPath) =>
   fetch(
     `https://firestore.googleapis.com/v1/projects/${projectId}` +
-      `/databases/(default)/documents/${docPath.split('/').map(encodeURIComponent).join('/')}`,
+      `/databases/${hostDatabaseOf(projectId, { alias: ALIAS })}/documents/${docPath.split('/').map(encodeURIComponent).join('/')}`,
     { method, headers: { Authorization: `Bearer ${token()}` } }
   )
 

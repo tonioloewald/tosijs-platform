@@ -9,13 +9,13 @@
  *   bun scripts/verify-batch.js --alias virta
  */
 import { execSync } from 'child_process'
-import { functionsBaseOf } from './sandbox-lib.js'
+import { functionsBaseOf, hostDatabaseOf } from './sandbox-lib.js'
 const lib = await import(new URL('sandbox-lib.js', import.meta.url).href)
 const alias = (() => { const i = process.argv.indexOf('--alias'); return i > -1 ? process.argv[i+1] : 'sandbox' })()
 const { projectId } = lib.resolveSandbox(alias)
 await lib.assertProbeAllowed(projectId)
-const BASE = `${functionsBaseOf(projectId)}`
-const fsq=(m,p,b)=>fetch(`https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/${p}`,
+const BASE = `${functionsBaseOf(projectId, { alias })}`
+const fsq=(m,p,b)=>fetch(`https://firestore.googleapis.com/v1/projects/${projectId}/databases/${hostDatabaseOf(projectId, { alias })}/documents/${p}`,
   {method:m,headers:{Authorization:`Bearer ${lib.token()}`,'Content-Type':'application/json'},body:b&&JSON.stringify(b)})
 const out = execSync(`bun ${new URL('sandbox-token.js', import.meta.url).pathname} --alias ${alias} --role batchtest --grant configurator,author --export`,
   {encoding:'utf-8',cwd:new URL('..', import.meta.url).pathname})

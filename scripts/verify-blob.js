@@ -15,7 +15,7 @@
  */
 import { execSync } from 'child_process'
 import { createHash } from 'crypto'
-import { functionsBaseOf } from './sandbox-lib.js'
+import { functionsBaseOf, hostDatabaseOf } from './sandbox-lib.js'
 const lib = await import(new URL('sandbox-lib.js', import.meta.url).href)
 const alias = (() => {
   const i = process.argv.indexOf('--alias')
@@ -23,7 +23,7 @@ const alias = (() => {
 })()
 const { projectId } = lib.resolveSandbox(alias)
 await lib.assertProbeAllowed(projectId)
-const BASE = `${functionsBaseOf(projectId)}`
+const BASE = `${functionsBaseOf(projectId, { alias })}`
 
 const out = execSync(
   `bun ${new URL('sandbox-token.js', import.meta.url).pathname} --alias ${alias} --role blobtest --grant configurator,author --export`,
@@ -223,7 +223,7 @@ try {
 } finally {
   await cleanup()
   if (roleDoc) {
-    await fetch(`https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/${roleDoc}`, {
+    await fetch(`https://firestore.googleapis.com/v1/projects/${projectId}/databases/${hostDatabaseOf(projectId, { alias })}/documents/${roleDoc}`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${lib.token()}` },
     }).catch(() => {})

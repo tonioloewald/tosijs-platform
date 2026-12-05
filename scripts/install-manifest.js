@@ -33,6 +33,8 @@ if (!file || file.startsWith('--')) {
 const manifest = JSON.parse(fs.readFileSync(file, 'utf-8'))
 
 let projectId, token, roleDoc
+// The alias the host goes by, for a project holding more than one host (#4845).
+const ALIAS = has('production') ? 'default' : val('alias') ?? 'sandbox'
 if (has('production')) {
   projectId = lib.productionProjectId()
   token = process.env.CONFIGURATOR_TOKEN || val('token')
@@ -94,7 +96,7 @@ if (!token) {
 }
 
 try {
-  const res = await fetch(`${lib.functionsBaseOf(projectId)}/install`, {
+  const res = await fetch(`${lib.functionsBaseOf(projectId, { alias: ALIAS })}/install`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ manifest }),
@@ -104,7 +106,7 @@ try {
   process.exitCode = res.ok ? 0 : 1
 } finally {
   if (roleDoc) {
-    await fetch(`https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/${roleDoc}`, {
+    await fetch(`https://firestore.googleapis.com/v1/projects/${projectId}/databases/${lib.hostDatabaseOf(projectId, { alias: ALIAS })}/documents/${roleDoc}`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${lib.token()}` },
     }).catch(() => {})

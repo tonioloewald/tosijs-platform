@@ -49,7 +49,7 @@ if (!projectId) {
 
 // ── whose host is this? ─────────────────────────────────────────────────────
 if (!has('i-own-this-host') && projectId !== lib.productionProjectId()) {
-  const purpose = await lib.readHostPurpose(projectId)
+  const purpose = await lib.readHostPurpose(projectId, { alias })
   if (purpose !== 'platform-sandbox') {
     console.error(
       `\nRefusing to deploy to ${projectId} (${purpose ?? 'unmarked'}).\n` +
@@ -68,7 +68,7 @@ if (!has('i-own-this-host') && projectId !== lib.productionProjectId()) {
 // empty blog, so a host with posts in `post` and none in `blog:post` is refused
 // until scripts/migrate-blog-collections.js has moved them. Public reads only.
 {
-  const fnBase = `${lib.functionsBaseOf(projectId)}`
+  const fnBase = `${lib.functionsBaseOf(projectId, { alias })}`
   const [moved, legacy] = await Promise.all([lib.publicCount(fnBase, 'blog:post'), lib.publicCount(fnBase, 'post')])
   if ((moved === null || legacy === null) && !has('allow-unmigrated-blog')) {
     // An unreadable answer is not "no posts": the guard would pass exactly
@@ -98,22 +98,48 @@ const previousAlias = Object.entries(rc.projects ?? {}).find(([, p]) => p === pr
 const step = (title) => console.log(`\n▸ ${title}`)
 const run = (cmd, opts = {}) => lib.run(cmd, { dryRun, ...opts })
 
-step(`Target: ${alias} → ${projectId}${platformOnly ? ' (platform functions only)' : ''}`)
+// ── what does this host own in its project? ──────────────────────────────────
+// A host sharing an app's project deploys with a generated config naming only
+// its own codebase, database, bucket and site (#4845), so nothing here can
+// replace the app's rules or, with --force, delete its functions or indexes.
+let settings
+try {
+  settings = lib.hostSettingsOf(projectId, { alias })
+} catch (e) {
+  console.error(`\nRefusing to deploy to ${projectId}: ${e.message}\n`)
+  process.exit(1)
+}
+const hasSite = settings.site !== 'none'
+const siteUrl = `https://${settings.site ?? projectId}.web.app`
+
+step(
+  `Target: ${alias} → ${projectId}${platformOnly ? ' (platform functions only)' : ''}` +
+    (settings.shared
+      ? `\n  shared project: database ${settings.database}, bucket ${settings.bucket}, codebase ${settings.codebase}, ` +
+        (hasSite ? `site ${settings.site}` : 'no Hosting')
+      : '')
+)
 run(`bun scripts/use-project.js ${alias}`)
 let failed = false
 try {
+  const hostConfig = lib.writeHostFirebaseConfig(alias, projectId, { settings })
+  const config = hostConfig ? ` --config ${path.relative(lib.projectRoot, hostConfig)}` : ''
+  if (hostConfig) console.log(`   deploying with ${path.relative(lib.projectRoot, hostConfig)} (generated: this host's resources only)`)
+
   step('Build client and functions')
-  run('bun run build')
+  if (hasSite) run('bun run build')
   run('npm run build', { cwd: path.join(lib.projectRoot, 'functions') })
 
   step('Firestore rules and indexes (first: sign-in needs the contacts index)')
-  run(`${lib.FIREBASE} deploy -P ${alias} --only firestore --force`)
+  run(`${lib.FIREBASE} deploy -P ${alias} --only firestore --force${config}`)
 
-  step('Functions, storage rules, hosting')
+  step(hasSite ? 'Functions, storage rules, hosting' : 'Functions and storage rules (no Hosting)')
+  // A codebase other than `default` must be named in a filter, or the CLI reads
+  // `functions:<name>` as a codebase.
   const functions = platformOnly
-    ? lib.PLATFORM_FUNCTIONS.map((f) => `functions:${f}`).join(',')
+    ? lib.PLATFORM_FUNCTIONS.map((f) => (settings.shared ? `functions:${settings.codebase}:${f}` : `functions:${f}`)).join(',')
     : 'functions'
-  run(`${lib.FIREBASE} deploy -P ${alias} --only ${functions},storage,hosting --force`)
+  run(`${lib.FIREBASE} deploy -P ${alias} --only ${functions},storage${hasSite ? ',hosting' : ''} --force${config}`)
 } catch (e) {
   failed = true
   console.error(`\nDeploy failed: ${e.message}`)
@@ -132,7 +158,7 @@ if (dryRun) {
 
 // ── check it from outside ────────────────────────────────────────────────────
 step('Checking the deployed host')
-const base = `${lib.functionsBaseOf(projectId)}`
+const base = `${lib.functionsBaseOf(projectId, { alias })}`
 const names = platformOnly ? lib.PLATFORM_FUNCTIONS : [...lib.PLATFORM_FUNCTIONS, ...lib.SITE_FUNCTIONS]
 const problems = []
 for (const name of names) {
@@ -152,7 +178,7 @@ for (const name of names) {
 let stuck = 0
 for (const name of names) {
   const r = await lib
-    .api('GET', `https://run.googleapis.com/v2/projects/${projectId}/locations/${lib.hostRegion(projectId)}/services/${name.toLowerCase()}`)
+    .api('GET', `https://run.googleapis.com/v2/projects/${projectId}/locations/${lib.hostRegion(projectId, { alias })}/services/${name.toLowerCase()}`)
     .catch((e) => ({ ok: false, status: 0, json: { error: String(e) } }))
   const { latestReadyRevision: ready, latestCreatedRevision: created } = r.json ?? {}
   if (!r.ok || !ready || ready !== created) {
@@ -165,9 +191,9 @@ for (const name of names) {
 if (!stuck) console.log(`   ok  all ${names.length} functions serve their newest revision`)
 
 const configFile = path.join(lib.projectRoot, `src/firebase-config.${alias}.ts`)
-const bucket = fs.existsSync(configFile)
+const bucket = settings.bucket ?? (fs.existsSync(configFile)
   ? fs.readFileSync(configFile, 'utf-8').match(/storageBucket:\s*['`]([^'`]+)['`]/)?.[1]?.replace('${PROJECT_ID}', projectId)
-  : null
+  : null)
 if (bucket) {
   const r = await fetch(`https://firebasestorage.googleapis.com/v0/b/${bucket}/o?prefix=`)
   const ok = r.status === 403
@@ -175,35 +201,40 @@ if (bucket) {
   if (!ok) problems.push(`bucket root listing: ${r.status}`)
 }
 
-const site = await fetch(`https://${projectId}.web.app/`).catch(() => ({ status: 0 }))
-console.log(`   ${site.status === 200 ? 'ok ' : 'BAD'} site ${site.status}`)
-if (site.status !== 200) problems.push(`site: ${site.status}`)
+// A host with no Hosting (a shared project's, #4845) has no site to check.
+if (!hasSite) {
+  console.log('   --  no site: this host has no Hosting')
+} else {
+  const site = await fetch(`${siteUrl}/`).catch(() => ({ status: 0 }))
+  console.log(`   ${site.status === 200 ? 'ok ' : 'BAD'} site ${site.status}`)
+  if (site.status !== 200) problems.push(`site: ${site.status}`)
 
-// The chunks load on demand (the editor, the Markdown viewer), so a missing
-// one breaks only whoever opens it, and Safari keeps the failure until reload.
-if (site.status === 200) {
-  const graph = await moduleGraph(`https://${projectId}.web.app/index.js`, fetchModule)
-  console.log(`   ${graph.problems.length ? 'BAD' : 'ok '} client modules: ${graph.modules.length} reachable${graph.problems.length ? `, ${graph.problems.length} broken` : ''}`)
-  for (const problem of graph.problems) problems.push(`client module ${problem}`)
-}
+  // The chunks load on demand (the editor, the Markdown viewer), so a missing
+  // one breaks only whoever opens it, and Safari keeps the failure until reload.
+  if (site.status === 200) {
+    const graph = await moduleGraph(`${siteUrl}/index.js`, fetchModule)
+    console.log(`   ${graph.problems.length ? 'BAD' : 'ok '} client modules: ${graph.modules.length} reachable${graph.problems.length ? `, ${graph.problems.length} broken` : ''}`)
+    for (const problem of graph.problems) problems.push(`client module ${problem}`)
+  }
 
-// Render on store serves a post as readable HTML, not only as JSON for the
-// client (#4063). Silent if it breaks: people see the app, fetchers see nothing.
-const envFile = path.join(lib.projectRoot, `functions/.env.${projectId}`)
-const renderOnStore = fs.existsSync(envFile) && /^RENDER_ON_STORE=true\s*$/m.test(fs.readFileSync(envFile, 'utf-8'))
-if (renderOnStore) {
-  const [newest] = await fetch(`${base}/docs?p=blog:post&f=path,title&o=date(desc)&c=1`)
-    .then((r) => r.json())
-    .catch(() => [])
-  const html = newest?.path ? await fetch(`https://${projectId}.web.app/blog/${newest.path}`).then((r) => r.text(), () => '') : ''
-  const text = (html.split('<body>')[1] ?? '').replace(/<(script|style)[\s\S]*?<\/\1>/g, '').replace(/<[^>]+>/g, ' ')
-  const entities = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" }
-  const visible = text.replace(/&(amp|lt|gt|quot|#39);/g, (e) => entities[e]).replace(/\s+/g, ' ').trim()
-  const chars = visible.length
-  // A real post can be short; its title and a paragraph's worth of text are the floor.
-  const ok = chars >= 100 && Boolean(newest?.title) && visible.includes(String(newest.title).replace(/\s+/g, ' ').trim())
-  console.log(`   ${ok ? 'ok ' : 'BAD'} post readable without JS: ${chars} characters${ok ? '' : ` (/blog/${newest?.path ?? '?'})`}`)
-  if (!ok) problems.push(`post without JS: ${chars} characters`)
+  // Render on store serves a post as readable HTML, not only as JSON for the
+  // client (#4063). Silent if it breaks: people see the app, fetchers see nothing.
+  const envFile = path.join(lib.projectRoot, `functions/.env.${projectId}`)
+  const renderOnStore = fs.existsSync(envFile) && /^RENDER_ON_STORE=true\s*$/m.test(fs.readFileSync(envFile, 'utf-8'))
+  if (renderOnStore) {
+    const [newest] = await fetch(`${base}/docs?p=blog:post&f=path,title&o=date(desc)&c=1`)
+      .then((r) => r.json())
+      .catch(() => [])
+    const html = newest?.path ? await fetch(`${siteUrl}/blog/${newest.path}`).then((r) => r.text(), () => '') : ''
+    const text = (html.split('<body>')[1] ?? '').replace(/<(script|style)[\s\S]*?<\/\1>/g, '').replace(/<[^>]+>/g, ' ')
+    const entities = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" }
+    const visible = text.replace(/&(amp|lt|gt|quot|#39);/g, (e) => entities[e]).replace(/\s+/g, ' ').trim()
+    const chars = visible.length
+    // A real post can be short; its title and a paragraph's worth of text are the floor.
+    const ok = chars >= 100 && Boolean(newest?.title) && visible.includes(String(newest.title).replace(/\s+/g, ' ').trim())
+    console.log(`   ${ok ? 'ok ' : 'BAD'} post readable without JS: ${chars} characters${ok ? '' : ` (/blog/${newest?.path ?? '?'})`}`)
+    if (!ok) problems.push(`post without JS: ${chars} characters`)
+  }
 }
 
 if (problems.length) {

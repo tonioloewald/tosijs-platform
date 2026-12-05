@@ -34,7 +34,7 @@
  */
 import fs from 'fs'
 import path from 'path'
-import { readRc, productionProjectId, api, parseArgs, assertRecentBackup } from './sandbox-lib.js'
+import { readRc, productionProjectId, api, parseArgs, assertRecentBackup, hostDatabaseOf } from './sandbox-lib.js'
 
 const { has, val, args } = parseArgs(process.argv)
 const planFile = args.find((a) => !a.startsWith('--') && a.endsWith('.json'))
@@ -46,7 +46,7 @@ const alias = val('alias') ?? 'default'
 const projectId = readRc().projects?.[alias]
 if (!projectId) throw new Error(`no project for alias ${alias}`)
 const apply = has('apply')
-const base = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents`
+const base = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${hostDatabaseOf(projectId, { alias })}/documents`
 // Posts are the blog manifest's `blog:post` since D28.
 const POSTS = encodeURIComponent('blog:post')
 

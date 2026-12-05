@@ -36,13 +36,13 @@
 import fs from 'fs'
 import path from 'path'
 import { execSync } from 'child_process'
-import { resolveSandbox, projectRoot, parseArgs, token, assertProbeAllowed, functionsBaseOf } from './sandbox-lib.js'
+import { resolveSandbox, projectRoot, parseArgs, token, assertProbeAllowed, functionsBaseOf, hostDatabaseOf } from './sandbox-lib.js'
 
 const { val } = parseArgs(process.argv)
 const ALIAS = val('alias') ?? 'sandbox'
 const { projectId } = resolveSandbox(ALIAS)
 await assertProbeAllowed(projectId)
-const BASE = `${functionsBaseOf(projectId)}`
+const BASE = `${functionsBaseOf(projectId, { alias: ALIAS })}`
 // Cold functions on a fresh deploy are slow; a default fetch timeout has
 // produced a false failure here before.
 const NET_MS = 30_000
@@ -87,7 +87,7 @@ const call = async (method, pathAndQuery, { bearer, body } = {}) => {
 const firestore = async (method, docPath, body) => {
   const res = await fetch(
     `https://firestore.googleapis.com/v1/projects/${projectId}` +
-      `/databases/(default)/documents/${docPath}`,
+      `/databases/${hostDatabaseOf(projectId, { alias: ALIAS })}/documents/${docPath}`,
     {
       method,
       headers: {

@@ -28,6 +28,7 @@ import {
   claimableGrant,
   fixtureUser,
   namePublishesContact,
+  hostDatabaseOf,
 } from './sandbox-lib.js'
 
 const { val } = parseArgs(process.argv)
@@ -67,7 +68,7 @@ async function roleDocs() {
   let pageToken
   do {
     const url = new URL(
-      `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/role`
+      `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${hostDatabaseOf(projectId, { alias })}/documents/role`
     )
     url.searchParams.set('pageSize', '300')
     if (pageToken) url.searchParams.set('pageToken', pageToken)
@@ -158,7 +159,7 @@ if (leftover.length) {
 // name until renamed, and earlier documents carry them.
 const tokenList = await (async () => {
   const res = await fetch(
-    `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/token?pageSize=300&mask.fieldPaths=principalName`,
+    `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${hostDatabaseOf(projectId, { alias })}/documents/token?pageSize=300&mask.fieldPaths=principalName`,
     { headers }
   )
   if (!res.ok) return []

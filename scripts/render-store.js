@@ -21,7 +21,7 @@ if (!projectId) throw new Error(`no project for alias ${alias}`)
 const version = val('version') ?? 'r3'
 // 'legacy': the unversioned collection the first prototype used (2026-10-03).
 const collection = version === 'legacy' ? 'system:render' : `system:render-${version}`
-const base = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents`
+const base = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${lib.hostDatabaseOf(projectId, { alias })}/documents`
 const positional = args.filter((a, i) => !a.startsWith('--') && !(i > 0 && args[i - 1].startsWith('--') && ['--alias', '--version'].includes(args[i - 1])))
 const [cmd, arg] = positional
 

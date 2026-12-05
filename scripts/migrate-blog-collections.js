@@ -78,7 +78,7 @@ if (!EMULATOR && !isProduction && !has('i-own-this-host')) {
 }
 
 const API = EMULATOR ? 'http://127.0.0.1:8080/v1' : 'https://firestore.googleapis.com/v1'
-const root = `projects/${projectId}/databases/(default)/documents`
+const root = `projects/${projectId}/databases/${lib.hostDatabaseOf(projectId, { alias })}/documents`
 const headers = { Authorization: `Bearer ${EMULATOR ? 'owner' : lib.token()}`, 'Content-Type': 'application/json' }
 const segment = (path) => path.split('/').map(encodeURIComponent).join('/')
 

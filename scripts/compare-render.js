@@ -16,7 +16,7 @@ const { has, val } = lib.parseArgs(process.argv)
 const alias = val('alias') ?? 'sandbox'
 const projectId = lib.readRc().projects?.[alias]
 if (!projectId) throw new Error(`no project for alias ${alias}`)
-const BASE = `${lib.functionsBaseOf(projectId)}`
+const BASE = `${lib.functionsBaseOf(projectId, { alias })}`
 const limit = Number(val('limit') ?? Infinity)
 
 const sitemap = await (await fetch(`https://${projectId}.web.app/sitemap.xml`)).text()

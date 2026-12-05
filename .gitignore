@@ -73,3 +73,6 @@ src/*.js
 
 # The doc site build copies tosijs-ui's 6 MB source map; pages run without it.
 /docs/iife.js.map
+
+# A shared host's generated deploy config (#4845; sandbox-lib.js writeHostFirebaseConfig)
+/firebase.*.json

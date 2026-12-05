@@ -54,7 +54,7 @@ if (!/^[^@\s]+@[^@\s]+$/.test(forEmail)) {
   process.exit(2)
 }
 
-const base = `${lib.functionsBaseOf(projectId)}/claim`
+const base = `${lib.functionsBaseOf(projectId, { alias })}/claim`
 const published = await fetch(base).then((r) => r.json())
 if (!published?.nonce) {
   console.error(`The host did not publish a nonce: ${JSON.stringify(published).slice(0, 200)}`)
@@ -64,7 +64,7 @@ if (!published?.nonce) {
 // updateMask: write ONLY proof and for. Without it a PATCH replaces the whole
 // document and wipes the nonce the proof has to match (BETA.md).
 const doc =
-  `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/` +
+  `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${lib.hostDatabaseOf(projectId, { alias })}/documents/` +
   `${encodeURIComponent('system:claim')}/current?updateMask.fieldPaths=proof&updateMask.fieldPaths=for`
 const armed = await lib.api('PATCH', doc, {
   fields: { proof: { stringValue: published.nonce }, for: { stringValue: forEmail } },

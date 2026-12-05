@@ -15,6 +15,7 @@
 import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
+import { hostDatabaseOf } from './sandbox-lib.js'
 // firebase-admin lives under functions/ (npm-managed), not at the root, so it is
 // imported by explicit path — same resolution as scripts/backup-firestore.js.
 // The bare specifier worked only when this script happened to be run from a
@@ -66,7 +67,9 @@ if (PROJECT_OVERRIDE && PROJECT_OVERRIDE === getProjectId()) {
 
 // Initialize Firebase Admin (uses application default credentials)
 initializeApp({ projectId: PROJECT_ID })
-const db = getFirestore()
+// The host's database (#4845): a shared host's own, else the default.
+const databaseId = hostDatabaseOf(PROJECT_ID)
+const db = databaseId === '(default)' ? getFirestore() : getFirestore(databaseId)
 
 async function checkExistingData() {
   // Check if config/app document exists (sign of previous seeding)

@@ -50,10 +50,27 @@ describe('withHostRegion (what the provisioner writes)', () => {
   })
 })
 
-test('hostEnvFile writes to the file that exists, never a second one (the CLI refuses both)', () => {
+test('hostEnvFile: the file that exists, else one per alias, never a projectId file beside an alias file', () => {
+  const rc2 = { projects: { byalias: 'some-id', solo: 'solo-id', first: 'two-id', second: 'two-id' } }
   writeFileSync(join(dir, '.env.byalias'), 'X=1\n')
-  expect(hostEnvFile('some-id', 'byalias', dir)).toBe(join(dir, '.env.byalias'))
-  expect(hostEnvFile('some-id', 'noalias', dir)).toBe(join(dir, '.env.some-id'))
+  expect(hostEnvFile('some-id', 'byalias', { dir, rc: rc2 })).toBe(join(dir, '.env.byalias'))
+  // Nothing yet: a new file named for the alias.
+  expect(hostEnvFile('fresh-id', 'fresh', { dir, rc: rc2 })).toBe(join(dir, '.env.fresh'))
+  // A projectId file that is this host's own (the only alias for the project).
+  writeFileSync(join(dir, '.env.solo-id'), 'X=1\n')
+  expect(hostEnvFile('solo-id', 'solo', { dir, rc: rc2 })).toBe(join(dir, '.env.solo-id'))
+  // A second host in a project whose first keeps its settings in .env.<projectId>.
+  writeFileSync(join(dir, '.env.two-id'), 'X=1\n')
+  expect(() => hostEnvFile('two-id', 'second', { dir, rc: rc2 })).toThrow('one file per alias')
+})
+
+test('two hosts in one project: each by its alias, and no guessing without one', () => {
+  const rc2 = { projects: { site: 'pair-id', sync: 'pair-id' } }
+  writeFileSync(join(dir, '.env.site'), 'HOST_REGION=us-east4\n')
+  writeFileSync(join(dir, '.env.sync'), 'HOST_REGION=europe-west1\n')
+  expect(hostRegion('pair-id', { alias: 'site', dir, rc: rc2 })).toBe('us-east4')
+  expect(hostRegion('pair-id', { alias: 'sync', dir, rc: rc2 })).toBe('europe-west1')
+  expect(() => hostRegion('pair-id', { dir, rc: rc2 })).toThrow('more than one host')
 })
 
 test('no running code names us-central1 except the one default', () => {

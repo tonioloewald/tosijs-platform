@@ -19,25 +19,26 @@ import path from 'path'
 import { execSync } from 'child_process'
 import { fileURLToPath } from 'url'
 import { functionsBase, isRegion, regionFrom } from '../functions/shared/region.ts'
+import { hostSettings } from '../functions/shared/host.ts'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 export const projectRoot = path.resolve(__dirname, '..')
 
 export const FIREBASE = 'npx -y firebase-tools@latest'
 
-export const readRc = () => {
+export const readRc = (root = projectRoot) => {
   try {
     return JSON.parse(
-      fs.readFileSync(path.join(projectRoot, '.firebaserc'), 'utf-8')
+      fs.readFileSync(path.join(root, '.firebaserc'), 'utf-8')
     )
   } catch {
     return { projects: {} }
   }
 }
 
-export const writeRc = (rc) =>
+export const writeRc = (rc, root = projectRoot) =>
   fs.writeFileSync(
-    path.join(projectRoot, '.firebaserc'),
+    path.join(root, '.firebaserc'),
     JSON.stringify(rc, null, 2) + '\n'
   )
 
@@ -99,10 +100,10 @@ export const SITE_FUNCTIONS = [
  */
 export const HOST_IDENTITY = { collection: 'system:host', doc: 'identity' }
 
-export const readHostPurpose = async (projectId) => {
+export const readHostPurpose = async (projectId, options) => {
   const res = await fetch(
     `https://firestore.googleapis.com/v1/projects/${projectId}` +
-      `/databases/(default)/documents/${encodeURIComponent(HOST_IDENTITY.collection)}/${HOST_IDENTITY.doc}`,
+      `/databases/${hostDatabaseOf(projectId, options)}/documents/${encodeURIComponent(HOST_IDENTITY.collection)}/${HOST_IDENTITY.doc}`,
     { headers: { Authorization: `Bearer ${token()}` } }
   )
   if (!res.ok) return null
@@ -119,7 +120,9 @@ export const readHostPurpose = async (projectId) => {
  */
 export const assertProbeAllowed = async (projectId, argv = process.argv) => {
   if (argv.includes('--i-own-this-host')) return
-  const purpose = await readHostPurpose(projectId)
+  // The host the caller named, for a project that holds more than one (#4845).
+  const at = argv.indexOf('--alias')
+  const purpose = await readHostPurpose(projectId, at > -1 ? { alias: argv[at + 1] } : undefined)
   if (purpose === 'platform-sandbox') return
   console.error(
     `\nRefusing to run against ${projectId}.\n\n` +
@@ -167,34 +170,119 @@ export async function publicCount(fnBase, collection, { c = 1, fetchImpl = fetch
 export const siteBase = (projectId) => `https://${projectId}.web.app`
 
 /**
- * The region a host's functions run in (#4844): `HOST_REGION` from the
- * `functions/.env` files Firebase loads for that project (`.env`, then
- * `.env.<projectId>` or `.env.<alias>`), us-central1 when none names one.
+ * A host's `HOST_*` settings from the `functions/.env` files Firebase loads for
+ * it: `.env`, then `.env.<alias>` or `.env.<projectId>` (the CLI refuses both).
+ *
+ * One project can hold two hosts under two aliases (a site host and a shared
+ * sync host, say), each with its own file. So pass the alias where it is known;
+ * without one, a project with more than one alias file is ambiguous and
+ * throws rather than blend two hosts' settings.
  */
-export function hostRegion(projectId, { dir = path.join(projectRoot, 'functions'), rc = readRc() } = {}) {
-  const aliases = Object.entries(rc.projects ?? {}).filter(([, p]) => p === projectId).map(([a]) => a)
+export function hostEnv(projectId, { alias, dir = path.join(projectRoot, 'functions'), rc = readRc() } = {}) {
+  const exists = (name) => fs.existsSync(path.join(dir, name))
+  let own
+  if (alias && exists(`.env.${alias}`)) own = `.env.${alias}`
+  else if (exists(`.env.${projectId}`)) own = `.env.${projectId}`
+  else if (!alias) {
+    const files = Object.entries(rc.projects ?? {})
+      .filter(([, p]) => p === projectId)
+      .map(([a]) => `.env.${a}`)
+      .filter(exists)
+    if (files.length > 1) {
+      throw new Error(`${projectId} has more than one host (${files.join(', ')}): say which with --alias`)
+    }
+    own = files[0]
+  }
   const env = {}
-  for (const name of ['.env', `.env.${projectId}`, ...aliases.map((a) => `.env.${a}`)]) {
+  for (const name of ['.env', own].filter(Boolean)) {
     const file = path.join(dir, name)
     if (!fs.existsSync(file)) continue
     for (const line of fs.readFileSync(file, 'utf-8').split('\n')) {
-      const m = line.match(/^\s*HOST_REGION\s*=\s*(.*?)\s*$/)
-      if (m) env.HOST_REGION = m[1].replace(/^(['"])(.*)\1$/, '$2')
+      const m = line.match(/^\s*(HOST_[A-Z]+)\s*=\s*(.*?)\s*$/)
+      if (m) env[m[1]] = m[2].replace(/^(['"])(.*)\1$/, '$2')
     }
   }
-  return regionFrom(env)
+  return env
+}
+
+/** The region a host's functions run in (#4844); us-central1 when it names none. */
+export const hostRegion = (projectId, options) => regionFrom(hostEnv(projectId, options))
+
+/** What a host owns in its project (#4845; functions/shared/host.ts). Throws on a half-shared host. */
+export const hostSettingsOf = (projectId, options) => hostSettings(hostEnv(projectId, options))
+
+/** The host's Firestore database id: `(default)`, or a shared host's own. */
+export const hostDatabaseOf = (projectId, options) => hostSettingsOf(projectId, options).database
+
+/** The storage deploy target a shared host's bucket is mapped to in `.firebaserc`. */
+export const HOST_STORAGE_TARGET = 'host'
+
+/**
+ * The Firebase config a SHARED host deploys with (#4845): only its own
+ * codebase, its own database's rules and indexes, its own bucket's rules (by
+ * deploy target), and Hosting only for its own site. Nothing in it can reach
+ * the app's functions, database, bucket or site, which is the point: the CLI
+ * deploys, and with --force deletes, only within what the config names.
+ */
+export function hostFirebaseConfig(base, settings) {
+  const one = (x) => (Array.isArray(x) ? x[0] : x)
+  const functions = (Array.isArray(base.functions) ? base.functions : [base.functions])
+    .filter((f) => (f.codebase ?? 'default') === 'default')
+    .map((f) => ({ ...f, codebase: settings.codebase }))
+  const config = {
+    functions,
+    firestore: [{ database: settings.database, rules: one(base.firestore).rules, indexes: one(base.firestore).indexes }],
+    storage: [{ target: HOST_STORAGE_TARGET, rules: one(base.storage).rules }],
+  }
+  if (settings.site !== 'none') config.hosting = { ...one(base.hosting), site: settings.site }
+  return config
+}
+
+/**
+ * Write the config a shared host deploys with, beside firebase.json (paths in
+ * it are relative to its folder), and map its bucket to the storage target in
+ * `.firebaserc`. Returns the config's path, or null for a host that owns its
+ * project and deploys with firebase.json itself.
+ */
+export function writeHostFirebaseConfig(alias, projectId, { settings = hostSettingsOf(projectId), root = projectRoot } = {}) {
+  if (!settings.shared) return null
+  const base = JSON.parse(fs.readFileSync(path.join(root, 'firebase.json'), 'utf-8'))
+  const file = path.join(root, `firebase.${alias}.json`)
+  fs.writeFileSync(file, JSON.stringify(hostFirebaseConfig(base, settings), null, 2) + '\n')
+  const rc = readRc(root)
+  const targets = (rc.targets ??= {})
+  const project = (targets[projectId] ??= {})
+  const storage = (project.storage ??= {})
+  if (JSON.stringify(storage[HOST_STORAGE_TARGET]) !== JSON.stringify([settings.bucket])) {
+    storage[HOST_STORAGE_TARGET] = [settings.bucket]
+    writeRc(rc, root)
+  }
+  return file
 }
 
 /** A host's functions base URL, in its region. */
 export const functionsBaseOf = (projectId, options) => functionsBase(projectId, hostRegion(projectId, options))
 
 /**
- * The `functions/.env` file Firebase loads for a host: `.env.<alias>` when one
- * exists, else `.env.<projectId>`. Never both: the CLI refuses a host with both.
+ * The `functions/.env` file a host's settings go in. `.env.<alias>` when it
+ * exists; else `.env.<projectId>` if that is this host's (no other alias names
+ * the project); else a new `.env.<alias>`. Never a projectId file beside an
+ * alias file: the CLI refuses a host with both, and a project holding two
+ * hosts needs one file per alias.
  */
-export function hostEnvFile(projectId, alias, dir = path.join(projectRoot, 'functions')) {
-  const byAlias = alias ? path.join(dir, `.env.${alias}`) : null
-  return byAlias && fs.existsSync(byAlias) ? byAlias : path.join(dir, `.env.${projectId}`)
+export function hostEnvFile(projectId, alias, { dir = path.join(projectRoot, 'functions'), rc = readRc() } = {}) {
+  const byAlias = path.join(dir, `.env.${alias}`)
+  if (fs.existsSync(byAlias)) return byAlias
+  const byProject = path.join(dir, `.env.${projectId}`)
+  if (!fs.existsSync(byProject)) return byAlias
+  const others = Object.entries(rc.projects ?? {}).filter(([a, p]) => p === projectId && a !== alias)
+  if (others.length) {
+    throw new Error(
+      `${projectId} already has a host with its settings in .env.${projectId}. A second host there needs ` +
+        `one file per alias: rename that file to .env.<its alias> (${others.map(([a]) => a).join(' or ')}) first`
+    )
+  }
+  return byProject
 }
 
 /**
@@ -492,10 +580,14 @@ const SIGNED_URL_CORS = {
   responseHeader: ['Content-Type', 'Content-Length', 'Content-Range', 'Cache-Control'],
   maxAgeSeconds: 3600,
 }
-export async function ensureSignedUrlCors(projectId, { dryRun = false } = {}) {
-  const def = await api('GET', `https://firebasestorage.googleapis.com/v1beta/projects/${projectId}/defaultBucket`)
-  const bucket = def.ok ? def.json?.bucket?.name?.split('/').pop() : null
-  if (!bucket) throw new Error(`cannot find the default bucket of ${projectId}: ${def.status}`)
+export async function ensureSignedUrlCors(projectId, { dryRun = false, bucket: named = null } = {}) {
+  // A shared host's own bucket (#4845); otherwise the project's default one.
+  let bucket = named
+  if (!bucket) {
+    const def = await api('GET', `https://firebasestorage.googleapis.com/v1beta/projects/${projectId}/defaultBucket`)
+    bucket = def.ok ? def.json?.bucket?.name?.split('/').pop() : null
+    if (!bucket) throw new Error(`cannot find the default bucket of ${projectId}: ${def.status}`)
+  }
   const meta = await api('GET', `https://storage.googleapis.com/storage/v1/b/${bucket}?fields=cors`)
   if (!meta.ok) throw new Error(`cannot read CORS of ${bucket}: ${meta.status}`)
   const cors = meta.json?.cors ?? []
@@ -572,3 +664,74 @@ export const cleanName = (name) =>
     .replace(/^[^A-Za-z0-9]+/, '')
     .replace(/[-.]+$/, '') || 'file'
 
+
+/**
+ * The settings a host provisioned with `--shared <name>` takes (#4845): a
+ * database, a codebase and a bucket of its own, all named after it, and no
+ * Hosting unless a site is given.
+ */
+export function sharedHostEnv(projectId, name, { site = 'none' } = {}) {
+  return {
+    HOST_DATABASE: name,
+    HOST_BUCKET: `${projectId}-${name}`,
+    HOST_CODEBASE: name,
+    HOST_SITE: site,
+  }
+}
+
+/**
+ * `.env` text with these HOST_* settings in it. Like `withHostRegion`, it adds
+ * what is missing and refuses to change a value already there: re-pointing a
+ * live host at another database or bucket strands what it stored.
+ */
+export function withHostEnv(text, settings) {
+  let next = text
+  const added = []
+  for (const [key, value] of Object.entries(settings)) {
+    const current = next.match(new RegExp(`^\\s*${key}\\s*=\\s*(.*?)\\s*$`, 'm'))?.[1]?.replace(/^(['"])(.*)\1$/, '$2')
+    if (current === value) continue
+    if (current !== undefined) throw new Error(`this host already has ${key}=${current}; it is not changed to ${value}`)
+    added.push(`${key}=${value}`)
+  }
+  if (!added.length) return next
+  const block = `# What this host owns in a shared project (#4845; functions/shared/host.ts).\n${added.join('\n')}\n`
+  if (!next) return block
+  return `${next}${next.endsWith('\n') ? '' : '\n'}\n${block}`
+}
+
+/** Create a named Firestore database if it is missing. Returns 'exists' | 'created' | 'would create'. */
+export async function ensureNamedDatabase(projectId, databaseId, locationId, { dryRun = false } = {}) {
+  const base = `https://firestore.googleapis.com/v1/projects/${projectId}/databases`
+  const existing = await api('GET', `${base}/${databaseId}`)
+  if (existing.ok) return 'exists'
+  if (dryRun) return 'would create'
+  const res = await api('POST', `${base}?databaseId=${encodeURIComponent(databaseId)}`, { locationId, type: 'FIRESTORE_NATIVE' })
+  if (!res.ok) throw new Error(`creating database ${databaseId} failed: ${res.status} ${JSON.stringify(res.json).slice(0, 200)}`)
+  return 'created'
+}
+
+/**
+ * Create a bucket of the host's own in its region and link it to Firebase, so
+ * storage rules deploy to it. Returns 'exists' | 'created' | 'would create'.
+ */
+export async function ensureHostBucket(projectId, bucket, location, { dryRun = false } = {}) {
+  const existing = await api('GET', `https://storage.googleapis.com/storage/v1/b/${bucket}?fields=name`)
+  let state = 'exists'
+  if (!existing.ok) {
+    if (dryRun) return 'would create'
+    const made = await api('POST', `https://storage.googleapis.com/storage/v1/b?project=${projectId}`, {
+      name: bucket,
+      location,
+      iamConfiguration: { uniformBucketLevelAccess: { enabled: true } },
+    })
+    if (!made.ok) throw new Error(`creating bucket ${bucket} failed: ${made.status} ${JSON.stringify(made.json).slice(0, 200)}`)
+    state = 'created'
+  }
+  if (dryRun) return state
+  const linked = await api('POST', `https://firebasestorage.googleapis.com/v1beta/projects/${projectId}/buckets/${bucket}:addFirebase`, {})
+  // Linking an already linked bucket answers 409.
+  if (!linked.ok && linked.status !== 409) {
+    throw new Error(`linking bucket ${bucket} to Firebase failed: ${linked.status} ${JSON.stringify(linked.json).slice(0, 200)}`)
+  }
+  return state
+}

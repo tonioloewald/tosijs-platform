@@ -33,7 +33,7 @@
  * flipping the switch onto an unseeded or stale registry makes collections
  * inaccessible.
  */
-import { readRc, token, parseArgs, productionProjectId } from './sandbox-lib.js'
+import { readRc, token, parseArgs, productionProjectId, hostDatabaseOf } from './sandbox-lib.js'
 
 const { has, val } = parseArgs(process.argv)
 // --emulator: seed the LOCAL Firestore emulator (what `bun seed` calls), so the
@@ -91,7 +91,7 @@ const stable = (v) =>
       : `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stable(v[k])}`).join(',')}}`
 
 // --- read what is stored ----------------------------------------------------
-const root = `projects/${projectId}/databases/(default)/documents`
+const root = `projects/${projectId}/databases/${hostDatabaseOf(projectId, { alias })}/documents`
 const API = EMULATOR ? 'http://127.0.0.1:8080/v1' : 'https://firestore.googleapis.com/v1'
 const headers = {
   Authorization: `Bearer ${EMULATOR ? 'owner' : token()}`,

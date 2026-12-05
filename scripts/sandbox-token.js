@@ -35,7 +35,7 @@
 import fs from 'fs'
 import path from 'path'
 import { randomBytes } from 'crypto'
-import { resolveSandbox, projectRoot, parseArgs } from './sandbox-lib.js'
+import { resolveSandbox, projectRoot, parseArgs, hostDatabaseOf } from './sandbox-lib.js'
 
 const { has, val } = parseArgs(process.argv)
 const ALIAS = val('alias') ?? 'sandbox'
@@ -144,7 +144,7 @@ if (val('grant')) {
   const { token } = await import('./sandbox-lib.js')
   const docPath =
     `https://firestore.googleapis.com/v1/projects/${projectId}` +
-    `/databases/(default)/documents/role/sandbox-${ROLE}-${RUN}`
+    `/databases/${hostDatabaseOf(projectId, { alias: ALIAS })}/documents/role/sandbox-${ROLE}-${RUN}`
   const now = new Date().toISOString()
   const body = {
     fields: {

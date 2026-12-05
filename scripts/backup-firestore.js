@@ -62,6 +62,7 @@ const adminDir = path.join(projectRoot, 'functions', 'node_modules', 'firebase-a
 // grants were not backed up at all (found 2026-10-05: 132 new documents, same
 // "859 docs").
 import { collectionDir, selectCollections } from './backup-lib.js'
+import { hostDatabaseOf } from './sandbox-lib.js'
 
 const args = process.argv.slice(2)
 const flag = (name) => {
@@ -135,7 +136,9 @@ async function makeReader() {
       path.join(adminDir, 'lib/firestore/index.js')
     )
     initializeApp({ projectId: PROJECT_ID })
-    const db = getFirestore()
+    // The host's database (#4845): a shared host's own, else the default.
+    const databaseId = hostDatabaseOf(PROJECT_ID)
+    const db = databaseId === '(default)' ? getFirestore() : getFirestore(databaseId)
     return {
       transport: emulator ? 'admin(emulator)' : 'admin',
       list: async () => (await db.listCollections()).map((c) => c.id),
@@ -163,7 +166,7 @@ async function makeReader() {
     process.exit(1)
   }
 
-  const base = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents`
+  const base = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/${hostDatabaseOf(PROJECT_ID)}/documents`
   return {
     transport: 'rest(gcloud-token)',
     list: async () => {

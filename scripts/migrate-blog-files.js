@@ -46,7 +46,7 @@ if (!isProduction && !has('i-own-this-host')) {
 
 const folder = (val('folder') ?? 'blog').replace(/\/+$/, '')
 const area = val('area') ?? 'blog:public'
-const BASE = `${lib.functionsBaseOf(projectId)}`
+const BASE = `${lib.functionsBaseOf(projectId, { alias })}`
 const manifest = JSON.parse(fs.readFileSync(path.join(lib.projectRoot, 'manifests/blog.json'), 'utf-8'))
 const maxBytes = manifest.collections?.[area]?.blob?.maxBytes ?? Infinity
 
@@ -141,7 +141,7 @@ try {
   }
 } finally {
   if (roleDoc) {
-    await fetch(`https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/${roleDoc}`, {
+    await fetch(`https://firestore.googleapis.com/v1/projects/${projectId}/databases/${lib.hostDatabaseOf(projectId, { alias })}/documents/${roleDoc}`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${lib.token()}` },
     }).catch(() => {})

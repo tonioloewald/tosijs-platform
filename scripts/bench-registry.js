@@ -30,7 +30,7 @@
  * compare and the `post` reads below find nothing. Kept for the method.
  */
 import { execSync } from 'child_process'
-import { functionsBaseOf } from './sandbox-lib.js'
+import { functionsBaseOf, hostDatabaseOf } from './sandbox-lib.js'
 const lib = await import(new URL('sandbox-lib.js', import.meta.url).href)
 
 const arg = (name, dflt) => {
@@ -43,10 +43,10 @@ const ROUND_MS = 1500
 const { projectId } = lib.resolveSandbox(alias)
 await lib.assertProbeAllowed(projectId)
 
-const BASE = `${functionsBaseOf(projectId)}`
+const BASE = `${functionsBaseOf(projectId, { alias })}`
 const fsq = (m, p, b) =>
   fetch(
-    `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/${p}`,
+    `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${hostDatabaseOf(projectId, { alias })}/documents/${p}`,
     {
       method: m,
       headers: { Authorization: `Bearer ${lib.token()}`, 'Content-Type': 'application/json' },
