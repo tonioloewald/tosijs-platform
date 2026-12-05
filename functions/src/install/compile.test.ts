@@ -16,6 +16,7 @@ import { describe, test, expect } from 'bun:test'
 
 import {
   compileManifest,
+  compileDerive,
   compileVisibility,
   compileGrant,
   compileCollection,
@@ -738,5 +739,23 @@ describe('a grant the validator would refuse compiles to one that admits nothing
     expect(await reads({ visible: pub })).toEqual([ROWS[0], ROWS[1]])
     expect(writableRows({ visible: mine, accept })).toEqual([ROWS[0]])
     expect(await reads({ visible: { any: [pub, mine] } })).toEqual([ROWS[0], ROWS[1]])
+  })
+})
+
+describe('derive ops never write the envelope, and a malformed one refuses writes (0.5.0 re-review)', () => {
+  const ctx = { now: () => '2026-12-06T00:00:00.000Z', random: () => 0.5 }
+  test('a stored op aimed at a stamp, or malformed, compiles to refusing every write', () => {
+    for (const ops of [
+      [{ op: 'constant', to: '_by', value: 'someone' }],
+      [{ op: 'now', to: '_created' }],
+      [{ op: 'principal', to: 'author', field: 'name', requried: true }],
+    ]) {
+      const derive = compileDerive(ops as never, ctx as never)
+      expect(derive({ title: 'x' })).toBeInstanceOf(Error)
+    }
+  })
+  test('well-formed ops still derive', () => {
+    const derive = compileDerive([{ op: 'constant', to: 'kind', value: 'note' }] as never, ctx as never)
+    expect(derive({ title: 'x' })).toEqual({ title: 'x', kind: 'note' })
   })
 })

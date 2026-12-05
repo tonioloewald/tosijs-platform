@@ -65,10 +65,10 @@ export interface RoomsHost {
  * read 32 MB on any path for anyone, so a handful of anonymous POSTs could
  * push the service past its memory limit (0.4.0 review M1).
  */
+export const ROOMS_BODY_LIMIT = 4096
+
 /** D27: an hourly sweep deletes expired rooms and closes their connections (d27-limits.test.ts). */
 export const SWEEP_EVERY_MS = 3600_000
-
-export const ROOMS_BODY_LIMIT = 4096
 
 const tooLarge = (res: Parameters<typeof fail>[0]) => {
   noStore(res)

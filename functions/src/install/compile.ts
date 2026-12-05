@@ -29,7 +29,7 @@ import {
   type WriteGuard,
 } from '../collections/access'
 import { principalIdentity, type UserRoles } from '../collections/roles'
-import { grantShapeProblems, validateVisibility } from './manifest'
+import { deriveOpProblems, grantShapeProblems, validateVisibility } from './manifest'
 import { log } from '../log'
 import { BLOB_META_SCHEMA } from '../collections/blob'
 import type {
@@ -137,12 +137,13 @@ function compileNode(v: Visibility): (row: Record<string, unknown>, who?: UserRo
  */
 export function compileGrant(
   grant: AccessGrant,
-  method: 'read' | 'list' = 'read'
+  method: 'read' | 'list' = 'read',
+  where: string = method
 ): typeof ALL | ((row: any) => Promise<any>) {
   if (grant === 'ALL') return ALL
-  const problems = grantShapeProblems(grant, method, method)
+  const problems = grantShapeProblems(grant, method, where)
   if (problems.length) {
-    log.warn(`install: a ${method} grant refuses every row until fixed: ${problems[0].message}`)
+    log.warn(`install: ${where} refuses every row until fixed: ${problems[0].message}`)
     return async () => new Error('a grant the manifest validator refuses admits nothing')
   }
 
@@ -173,11 +174,11 @@ export function compileGrant(
  * A restricted write grant, as `getWriteAccess` reads it: a function that
  * refuses (for anything that only knows `getMethodAccess`), carrying the guard.
  */
-export function compileWriteGuard(grant: { visible?: Visibility; accept: Record<string, unknown> }) {
+export function compileWriteGuard(grant: { visible?: Visibility; accept: Record<string, unknown> }, where = 'write') {
   // No `visible`, a key nothing reads, or a malformed rule: a guard that sees
   // no row, so nothing is written or deleted (it used to see every row).
-  const problems = grantShapeProblems(grant, 'write', 'write')
-  if (problems.length) log.warn(`install: a write grant refuses every write until fixed: ${problems[0].message}`)
+  const problems = grantShapeProblems(grant, 'write', where)
+  if (problems.length) log.warn(`install: ${where} refuses every write until fixed: ${problems[0].message}`)
   const visible = problems.length || !grant.visible ? () => false : compileVisibility(grant.visible)
   const guard: WriteGuard = { visible: (row, who) => visible(row, who), accept: grant.accept }
   const refuse = async () => new Error('a restricted write is enforced by the write pipeline')
@@ -224,7 +225,10 @@ export interface DeriveContext {
  *
  * Ops only ever ADD fields the caller could have sent, or fill defaults; none
  * rewrites a value the caller supplied (the slug op used to — 0.2.0-beta.5). None of them
- * touches the envelope, so provenance stays unforgeable (§5).
+ * touches the envelope, so provenance stays unforgeable (§5): the validator
+ * refuses a `to` starting with `_`, and an op it would refuse in any way makes
+ * this refuse every write, since an installed manifest is compiled without
+ * that validator (0.5.0 re-review).
  */
 export function compileDerive(
   ops: DeriveOp[],
@@ -233,6 +237,11 @@ export function compileDerive(
   data: Record<string, unknown>,
   principal?: { uid?: string; name?: string; roleId?: string }
 ) => Record<string, unknown> | Error {
+  const problems = ops.flatMap((op, i) => deriveOpProblems(op, `derive[${i}]`))
+  if (problems.length) {
+    log.warn(`install: a derive op refuses every write until fixed: ${problems[0]}`)
+    return () => new Error(`this collection's derive rules are malformed: ${problems[0]}`)
+  }
   return (data, principal = ctx.principal ?? {}) => {
     const out = { ...data }
     for (const op of ops) {
@@ -339,6 +348,8 @@ export interface CompileOptions {
   /** Injected so derived values are deterministic under test (§4.1). */
   now?: () => string
   random?: () => number
+  /** The collection's name, so a warning says which grant stopped admitting. */
+  name?: string
 }
 
 /** Compile one installed collection into a `CollectionConfig`. */
@@ -349,15 +360,16 @@ export function compileCollection(
   const access: Record<string, AccessConfig> = {}
   for (const rule of collection.access) {
     const entry: AccessConfig = access[rule.role] ?? {}
-    if (rule.read !== undefined) entry.read = compileGrant(rule.read, 'read') as never
-    if (rule.list !== undefined) entry.list = compileGrant(rule.list, 'list') as never
+    const at = `${options.name ?? 'a collection'} ${rule.role}`
+    if (rule.read !== undefined) entry.read = compileGrant(rule.read, 'read', `${at}.read`) as never
+    if (rule.list !== undefined) entry.list = compileGrant(rule.list, 'list', `${at}.list`) as never
     if (rule.write !== undefined) {
       // A restricted write is a GUARD the write pipeline enforces (#4449):
       // `visible` on the stored row and on the new one, `accept` on the
       // content. It is carried on a function that refuses, so `getMethodAccess`
       // (and every caller that only knows it) still fails CLOSED (F1); only
       // `getWriteAccess` reads the guard. Compiling it to `ALL` would widen.
-      entry.write = rule.write === 'ALL' ? ALL : (compileWriteGuard(rule.write) as never)
+      entry.write = rule.write === 'ALL' ? ALL : (compileWriteGuard(rule.write, `${at}.write`) as never)
     }
     access[rule.role] = entry
   }
@@ -437,7 +449,7 @@ export function compileManifest(
 ): Record<string, CollectionConfig> {
   const out: Record<string, CollectionConfig> = {}
   for (const [logical, collection] of Object.entries(manifest.collections)) {
-    out[logical] = compileCollection(collection)
+    out[logical] = compileCollection(collection, { name: logical })
   }
   return out
 }

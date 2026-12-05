@@ -65,24 +65,31 @@ export const DERIVE_OPS = ['slug', 'shortId', 'now', 'principal', 'constant']
  */
 const DERIVE_KEYS: Record<string, Record<string, { required?: true; ok: (v: unknown) => boolean; expect: string }>> = (() => {
   const field = { required: true as const, ok: (v: unknown) => typeof v === 'string' && v !== '', expect: 'a field name' }
+  // A derive op writes caller content, never the envelope: `_by`, `_created`,
+  // `_modified`, `_seq` and the rest are the endpoint's (0.5.0 re-review).
+  const target = {
+    required: true as const,
+    ok: (v: unknown) => typeof v === 'string' && v !== '' && !v.startsWith('_'),
+    expect: 'a field name not starting with _ (those are the endpoint\'s)',
+  }
   return {
     slug: {
-      to: field,
+      to: target,
       from: field,
       when: { ok: (v) => v === 'absent' || v === 'always', expect: '"absent" or "always"' },
     },
     shortId: {
-      to: field,
+      to: target,
       length: { ok: (v) => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 64, expect: 'a whole number from 1 to 64' },
     },
-    now: { to: field },
+    now: { to: target },
     principal: {
-      to: field,
+      to: target,
       field: { required: true, ok: (v) => v === 'uid' || v === 'name' || v === 'roleId', expect: '"uid", "name" or "roleId"' },
       required: { ok: (v) => typeof v === 'boolean', expect: 'true or false' },
     },
     constant: {
-      to: field,
+      to: target,
       value: { required: true, ok: (v) => ['string', 'number', 'boolean'].includes(typeof v), expect: 'a string, number or boolean' },
     },
   }

@@ -659,6 +659,12 @@ describe('derive ops take a closed set of keys (0.4.0 review D5)', () => {
     expect(got).toContain('derive[2].value: "constant" needs it')
   })
 
+  test('an op may not write a field the endpoint owns (0.5.0 re-review)', () => {
+    const got = withDerive([{ op: 'constant', to: '_by', value: 'x' }, { op: 'now', to: '_modified' }])
+    expect(got).toContain('derive[0].to: must be a field name not starting with _')
+    expect(got).toContain('derive[1].to: must be a field name not starting with _')
+  })
+
   test('an unknown op, or not an object, is still refused', () => {
     expect(withDerive([{ op: 'uppercase', to: 'x' }])).toContain('unknown op "uppercase"')
     expect(withDerive(['slug'])).toContain('derive[0]: must be an object')

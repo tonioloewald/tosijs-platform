@@ -128,7 +128,7 @@ export function compileStored(
       continue
     }
     try {
-      collections[entry.name] = compileCollection(entry.collection)
+      collections[entry.name] = compileCollection(entry.collection, { name: entry.name })
     } catch (e) {
       // Isolated on purpose — see the header. This collection is now
       // unavailable; every other one is unaffected.
