@@ -12,6 +12,7 @@ import { join } from 'path'
 import { serveLocal, type LocalHost } from './adapters/bun/serve'
 import { dataStore } from './datastore'
 import { installAsOperator } from './install/operator'
+import { renderStore } from './render/store'
 
 const FIREBASE_JSON = join(__dirname, '../../firebase.json')
 const created = new Date().toJSON()
@@ -99,5 +100,22 @@ describe('render on store: the page is readable without JavaScript (#4063)', () 
 
   test('a page with no post of its own has no body yet', async () => {
     expect(await bodyOf('/about')).toBe('</body></html>')
+  })
+
+  test('a slug with no post does not read the blog page it is going to refuse (0.4.0 review E3)', async () => {
+    const read: string[] = []
+    const store = renderStore as unknown as { get: (key: string, ...rest: unknown[]) => unknown }
+    const original = store.get
+    store.get = function (this: unknown, key: string, ...rest: unknown[]) {
+      read.push(key)
+      return original.call(this, key, ...rest)
+    }
+    try {
+      expect((await get('/blog/2002/1/1/no-such-post')).status).toBe(404)
+    } finally {
+      delete (store as { get?: unknown }).get
+    }
+    // The post's route, then the home page the 404 shows; not the blog page in between.
+    expect(read.filter((key) => key.startsWith('page:'))).toEqual(['page:blog|blog:post/path=no-such-post', 'page:blog'])
   })
 })

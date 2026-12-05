@@ -234,9 +234,11 @@ export async function serve(url: string): Promise<Served> {
   // is not found (#3891). An unknown page has no keys at all.
   const keys = routeKeysFor(url, n.appConfig, table)
   for (const [i, key] of keys.entries()) {
+    // Decided before the read: a URL naming more than its page is only ever
+    // answered by its most specific key (0.4.0 review E3).
+    if (i > 0 && namesBeyondPage(url)) break
     const artifact = await route(key)
     if (!artifact) continue
-    if (i > 0 && namesBeyondPage(url)) break
     return {
       status: 200,
       head: withTitlePrefix(artifact, prefix),
