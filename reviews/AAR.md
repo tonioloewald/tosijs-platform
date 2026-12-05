@@ -22,6 +22,10 @@ Newest first. Facts, not analysis (tosijs-coding-practices releasing.md step 10)
   ran, so HEAD never moved under it.
 - Cycle: B1 in a remediation → STOP flag → measured first, then a class fix (trust anchor, not
   a shared limit) → re-review GO_WITH_FOLLOWUPS with one major (the refresh never ran) → fixed.
+- Shipped: staged, 2FA-approved and verified by the workflow (`latest` → 0.5.0; a registry
+  install imports and runs the pipeline under Node). loewald.com deployed from 05107bc, with hosted
+  traffic confirmed classified hosted; the rooms host from 25f557a, its new live check 14/14 on the
+  staging script's first run. Four advisories published after both.
 
 ## 0.4.0 — 2026-12-04
 
