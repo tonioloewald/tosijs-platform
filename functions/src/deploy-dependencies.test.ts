@@ -12,7 +12,7 @@
  * import what only Bun provides (`bun:sqlite`, its built-in `ws`).
  */
 import { test, expect } from 'bun:test'
-import { builtinModules } from 'module'
+import { spawnSync } from 'child_process'
 import { readdirSync, readFileSync, statSync } from 'fs'
 import { join } from 'path'
 
@@ -33,13 +33,28 @@ const packageOf = (spec: string) => spec.split('/').slice(0, spec.startsWith('@'
 /** Only on the Bun host; nothing deployed imports them. */
 const HOST_ONLY = [join(ROOT, 'src/adapters/bun'), join(ROOT, 'src/adapters/sqlite')]
 
-// The test runs under Bun, which counts packages it bundles as built in. Node,
-// where the functions run, does not: an import of one of these needs a
-// dependency like any other.
-const BUN_ONLY_BUILTINS = new Set(['ws', 'undici'])
+/**
+ * Node's own list, asked of Node, where the functions run (0.4.0 review B3).
+ * Bun's `builtinModules` is a superset: it adds the packages Bun bundles (`ws`,
+ * `undici`), its own `bun` and `bun:*` modules, and `node:sqlite`, which Node 22
+ * keeps behind a flag. A denylist of the first two passed whatever Bun added
+ * next.
+ */
+function nodeBuiltins(): Set<string> {
+  const r = spawnSync('node', ['-p', 'JSON.stringify(require("module").builtinModules)'], { encoding: 'utf8' })
+  if (r.status !== 0) throw new Error(`this test asks Node for its builtin modules, and node failed: ${r.error ?? r.stderr}`)
+  return new Set(JSON.parse(r.stdout) as string[])
+}
+
+test("Node's builtin list leaves out what only Bun provides", () => {
+  const builtins = nodeBuiltins()
+  expect(builtins.has('fs')).toBe(true)
+  expect(builtins.has('crypto')).toBe(true)
+  for (const bunOnly of ['ws', 'undici', 'bun', 'bun:sqlite']) expect(builtins.has(bunOnly)).toBe(false)
+})
 
 test('deployed code loads only production dependencies', () => {
-  const builtins = new Set(builtinModules.filter((name) => !BUN_ONLY_BUILTINS.has(name)))
+  const builtins = nodeBuiltins()
   const loaded = new Map<string, string>()
   const deployed = [...sources(join(ROOT, 'src')), ...sources(join(ROOT, 'shared'))].filter(
     (file) => !HOST_ONLY.some((dir) => file.startsWith(dir + '/'))
@@ -56,7 +71,14 @@ test('deployed code loads only production dependencies', () => {
       ...text.matchAll(/(?<!typeof\s)\bimport\(\s*['"]([^'"]+)['"]\s*\)/g),
     ].map((m) => m[1])
     for (const spec of specs) {
-      if (spec.startsWith('.') || spec.startsWith('node:') || builtins.has(packageOf(spec))) continue
+      if (spec.startsWith('.')) continue
+      // `node:sqlite` is no builtin on Node 22, so the prefix alone proves nothing.
+      if (spec.startsWith('node:')) {
+        if (builtins.has(spec.slice(5).split('/')[0])) continue
+        loaded.set(spec, file.slice(ROOT.length + 1))
+        continue
+      }
+      if (builtins.has(packageOf(spec))) continue
       if (spec.includes(':')) continue // bun:, or a URL inside a page template
       loaded.set(packageOf(spec), file.slice(ROOT.length + 1))
     }
