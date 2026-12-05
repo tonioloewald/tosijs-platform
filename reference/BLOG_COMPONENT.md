@@ -1,5 +1,9 @@
 # Blog Component
 
+> **Collection names:** since 0.4.0 the blog's posts and pages are `blog:post` and
+> `blog:page`, declared in `manifests/blog.json` (D28). Examples on this page that say
+> `post` or `page` predate that; read them as `blog:post` and `blog:page`.
+
 The built-in blog component (`src/blog.ts`) provides a complete blog system with editing, publishing, and SEO features.
 
 ## Features

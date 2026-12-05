@@ -189,7 +189,7 @@ Roles are **independent, not a hierarchy**: `getMethodAccess` collects the `publ
 
 ### Collection Configs
 
-The `COLLECTIONS` map is defined in `functions/src/collections/index.ts`; the access-control engine and role definitions live in `functions/src/collections/access.ts` and `roles.ts`. Individual collection configs register themselves by mutating `COLLECTIONS` (e.g. `COLLECTIONS.post = {...}`) when their module is imported.
+The `COLLECTIONS` map is defined in `functions/src/collections/index.ts`; the access-control engine and role definitions live in `functions/src/collections/access.ts` and `roles.ts`. Individual collection configs register themselves by mutating `COLLECTIONS` (e.g. `COLLECTIONS.module = {...}`) when their module is imported.
 
 Config files live in `functions/src/collections/` (core/internal collections: `module`, `config`, `role`, the install records) and are activated only by being imported in `functions/src/kernel.ts`.
 
