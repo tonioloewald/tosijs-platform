@@ -10,14 +10,14 @@ without a cloud.
 npm install service-compris
 ```
 
-> **0.4.0.** Two things live here. The **npm package**'s root import is the pure decision kernel:
+> **0.5.0.** Two things live here. The **npm package**'s root import is the pure decision kernel:
 > RBAC, a write pipeline, role resolution and file-storage decisions, with no I/O and no vendor
 > (`service-compris/assets`, the asset manager, is the one part with a DOM). The **repository** is a
 > host you can deploy onto a blank Firebase project, claim without anyone handing you a secret,
 > install a library onto from a JSON manifest, store files in, and give an agent its own scoped identity. Two
 > production hosts run it: tosijs-virta's and loewald.com. Start at **[BETA.md](https://service-compris.tosijs.net/BETA)** (the
-> host walkthrough, including what is deliberately not ready yet). Upgrading a host from 0.3.0:
-> see "Upgrading a host" in the [CHANGELOG](https://service-compris.tosijs.net/CHANGELOG)'s 0.4.0 entry. Orientation for agents:
+> host walkthrough, including what is deliberately not ready yet). Upgrading a host from 0.4.0:
+> see "Upgrading a host" in the [CHANGELOG](https://service-compris.tosijs.net/CHANGELOG)'s 0.5.0 entry. Orientation for agents:
 > [llms.txt](https://service-compris.tosijs.net/llms.txt).
 
 ## What the npm package actually is
@@ -124,10 +124,12 @@ could not be imported under Node ESM at all. The CHANGELOG's 0.2.0 entry lists e
 **`service-compris/assets` is provisional**: it may change in any minor release until it is
 declared settled here.
 
-One current limitation worth knowing: a `write` permission that is not `ALL` is **denied**, not
-strained. The write path cannot yet enforce a field-level write restriction, and refusing is the
-honest answer — silently dropping fields an author submitted is data loss wearing a permission's
-clothes. Schema-valued write permissions replace this.
+One current limitation worth knowing: `getMethodAccess` **denies** a `write` permission that is not
+`ALL`, rather than straining it, so nothing that only knows it can widen one. Restricted writes
+(each account writing its own rows) are enforced by `runWritePipeline` when it is handed their
+`guards` (`WriteGuard[]`, new and provisional in 0.5.0); building those from a collection's grants
+is still the platform host's job (`getWriteAccess` is not exported yet). A write that a guard refuses
+comes back as the rejection reason `forbidden`.
 
 ## Design
 

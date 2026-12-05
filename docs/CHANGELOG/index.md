@@ -2,9 +2,39 @@
 
 # Changelog
 
-## Unreleased
+## 0.5.0 — 2026-12-05
+
+Rows relative to the caller: a visibility or write rule can compare a row to
+who is asking, so each account reads and writes its own rows, enforced on
+`/doc`, `/docs` and the transactional path alike (#4449). Every level of a
+rule is now a closed set, refused at install and refused again when an
+installed manifest is compiled. Four holes in published versions are closed
+(below), the rate limit can no longer be dodged by naming another address,
+and the rooms host gets per-member rates and connection caps.
+
+### Upgrading a host
+
+Run `bun run deploy` (functions changed; rules and hosting did not, but the
+whole set is the safe path), after `bun run backup`.
+
+- **Check installed manifests first.** A restricted `write` grant (any that is
+  not `"ALL"`) used to refuse every write; it now governs writes, with no
+  reinstall. And a grant, visibility rule or derive op that breaks this
+  release's closed sets now admits nothing (a grant) or refuses every write
+  (a derive op), and logs `install: …` naming the collection and role. List
+  them with `GET /install` and read each manifest's `access` and `derive`
+  against BETA.md "Write a manifest".
+- `/docs?modifiedAfter=` needs `Z` or an offset on a time (a date alone is UTC).
+- `serve:local` users sign in again at `/__dev/login` after a restart.
+- The rooms host: redeploy it (`bun scripts/deploy-rooms-host.ts --go`) for
+  the per-member rates, connection caps and room budgets.
 
 ### Security
+
+All four are in the platform's host code (`functions/`), not in the npm
+package, which has no endpoints; a host is fixed by deploying its functions.
+Advisories: GHSA-48x5-j74w-4rv8, GHSA-cj73-mm2v-qwg6, GHSA-f95p-p9g8-rj9p and
+GHSA-wp6r-3hfq-c5h3.
 
 - **`GET /doc` confirmed that a document existed when its read rule refused
   the caller** (every published version, through 0.4.0). The handler spread
@@ -84,10 +114,23 @@
 
 ### Changed
 
-- The site's tjs-lang, which tosijs-ui's live examples load, moves from 0.13.13
-  to 0.14.3 (GHSA-q4jm-6mqc-w3g2 affects it through 0.14.1). Those chunks load
-  only when a live example renders; they grow 76 KB gzipped, and the entry is
-  unchanged.
+- loewald.com's client: tjs-lang, which tosijs-ui's live examples load, moves
+  from 0.13.13 to 0.14.3 (GHSA-q4jm-6mqc-w3g2 affects it through 0.14.1).
+  Those chunks load only when a live example renders. Shipped sizes against
+  0.4.0, measured at the tag: the package 77.4 KB gzipped (+3.4: the write
+  guards and closed grant checks), the client's JavaScript 934.7 KB (+78.1, of
+  which 76 is those lazy chunks), its entry 413.9 KB (+2.3: tosijs 1.10.14 and
+  tosijs-ui 1.20.3).
+- Dependencies: websocket-driver 0.8.3 (GHSA-mxfr-rg9v-vp3c and
+  GHSA-pgmr-8h6h-x8vv; it comes in through firebase, and nothing here uses it
+  as a server, the side both are about), tosijs 1.10.14, tosijs-ui 1.20.3.
+  `functions/` pins `tosijs-schema` exactly (1.14.0): with no lockfile there,
+  and `accept` and install safety resting on its `validate`, a new release
+  should be a decision.
+- Repository: the docs have a site, https://service-compris.tosijs.net
+  (tosijs-ui's site build, served by GitHub Pages from `docs/`, which is now
+  generated; the long-form reference moved from `docs/` to `reference/`), and
+  the package's homepage points there.
 
 - **A grant that would fail open is refused at install, and admits nothing
   if it is already installed** (0.5.0 review B2). Each level of a rule is a
@@ -120,12 +163,22 @@
   `"requried": true` gave a byline rule that refused nothing. An installed
   manifest keeps running; the next install or upgrade of one with an unknown
   key, a missing one (`to`, `from`, `field`, `value`) or a value out of range
-  is refused, naming it. **Action:** check your manifests' `derive` before
-  upgrading them.
-- **`WriteOutcome` has a new rejection reason, `forbidden`** (npm package):
-  `runWritePipeline` returns it when a restricted write's guard refuses the
-  stored or the new row. A host answers it with the same opaque 404 as a
-  missing document. An exhaustive `switch` over `reason` needs the case.
+  is refused, naming it. A derive op may not target a field starting with
+  `_` (the endpoint's `_by`, `_created`, `_modified`, `_seq`…): derive runs
+  after the stamps, so one could have forged provenance. An installed
+  manifest's malformed derive op now refuses every write to its collection,
+  and logs why, since installed manifests are compiled without the
+  validator. **Action:** check your manifests' `derive` before upgrading
+  them.
+- **Kernel (npm): `WriteOutcome` has a new rejection reason, `forbidden`, and
+  `WritePipelineInput` a new, provisional `guards?: WriteGuard[]`** (the type
+  is exported). `runWritePipeline` returns `forbidden` only when it is handed
+  `guards` and one refuses the stored or the new row, so code that passes
+  none never receives it; but an exhaustive `switch` over `reason` with a
+  `never` default no longer compiles until it has the case. A host answers it
+  with the same opaque 404 as a missing document. `getWriteAccess`, which
+  builds the guards from a collection's grants, stays in the platform for
+  now.
 - `serve:local`'s dev identity tokens are signed with a key the host makes at
   start (0.4.0 review S7). A token made up elsewhere, or kept from an earlier
   start, is refused and its caller is anonymous: after restarting serve:local,

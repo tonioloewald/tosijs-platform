@@ -117,9 +117,10 @@ GHSA-wp6r-3hfq-c5h3.
 - loewald.com's client: tjs-lang, which tosijs-ui's live examples load, moves
   from 0.13.13 to 0.14.3 (GHSA-q4jm-6mqc-w3g2 affects it through 0.14.1).
   Those chunks load only when a live example renders. Shipped sizes against
-  0.4.0: the package 76.0 KB gzipped (+2.0, the write guards), the client's
-  JavaScript 934 KB (+77.7, of which 76 is those lazy chunks), its entry
-  413.5 KB (+1.8, tosijs 1.10.14 and tosijs-ui 1.20.3).
+  0.4.0, measured at the tag: the package 77.4 KB gzipped (+3.4: the write
+  guards and closed grant checks), the client's JavaScript 934.7 KB (+78.1, of
+  which 76 is those lazy chunks), its entry 413.9 KB (+2.3: tosijs 1.10.14 and
+  tosijs-ui 1.20.3).
 - Dependencies: websocket-driver 0.8.3 (GHSA-mxfr-rg9v-vp3c and
   GHSA-pgmr-8h6h-x8vv; it comes in through firebase, and nothing here uses it
   as a server, the side both are about), tosijs 1.10.14, tosijs-ui 1.20.3.

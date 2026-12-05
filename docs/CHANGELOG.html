@@ -27,27 +27,54 @@
   <link rel="stylesheet" href="doc-system.css?v=6e91b274db43" data-tosi-doc-system />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
   <title>Changelog — service-compris</title>
-  <meta name="description" content="- GET /doc confirmed that a document existed when its read rule refused the caller (every published version, through 0.4.0)." />
+  <meta name="description" content="Rows relative to the caller: a visibility or write rule can compare a row to who is asking, so each account reads and writes its own rows, enforced on…" />
   <link rel="canonical" href="https://service-compris.tosijs.net/CHANGELOG/" />
   <link rel="alternate" type="text/markdown" href="index.md" title="Changelog — service-compris (markdown)" />
   <meta property="og:type" content="article" />
   <meta property="og:site_name" content="service-compris" />
   <meta property="og:title" content="Changelog — service-compris" />
-  <meta property="og:description" content="- GET /doc confirmed that a document existed when its read rule refused the caller (every published version, through 0.4.0)." />
+  <meta property="og:description" content="Rows relative to the caller: a visibility or write rule can compare a row to who is asking, so each account reads and writes its own rows, enforced on…" />
   <meta property="og:url" content="https://service-compris.tosijs.net/CHANGELOG/" />
   <meta name="twitter:card" content="summary" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Changelog","description":"- GET /doc confirmed that a document existed when its read rule refused the caller (every published version, through 0.4.0).","url":"https://service-compris.tosijs.net/CHANGELOG/","inLanguage":"en","dateModified":"2026-12-05T09:52:48+02:00","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Changelog","description":"Rows relative to the caller: a visibility or write rule can compare a row to who is asking, so each account reads and writes its own rows, enforced on…","url":"https://service-compris.tosijs.net/CHANGELOG/","inLanguage":"en","dateModified":"2026-12-05T08:29:56.863Z","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
   <link rel="icon" href="service-compris.png" />
 <script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="no-code"</script>
 </head>
 <body>
-  <tosi-doc-system docs="docs.json?v=a0b39049cb83" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
+  <tosi-doc-system docs="docs.json?v=1bf0c7a903b1" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
   <article class="doc-content" data-doc="CHANGELOG.md">
 <!--{"pin": "bottom", "order": 1}-->
 
 <h1 id="changelog">Changelog</h1>
-<h2 id="unreleased">Unreleased</h2>
+<h2 id="050--2026-12-05">0.5.0 — 2026-12-05</h2>
+<p>Rows relative to the caller: a visibility or write rule can compare a row to
+who is asking, so each account reads and writes its own rows, enforced on
+<code>/doc</code>, <code>/docs</code> and the transactional path alike (#4449). Every level of a
+rule is now a closed set, refused at install and refused again when an
+installed manifest is compiled. Four holes in published versions are closed
+(below), the rate limit can no longer be dodged by naming another address,
+and the rooms host gets per-member rates and connection caps.</p>
+<h3 id="upgrading-a-host">Upgrading a host</h3>
+<p>Run <code>bun run deploy</code> (functions changed; rules and hosting did not, but the
+whole set is the safe path), after <code>bun run backup</code>.</p>
+<ul>
+<li><strong>Check installed manifests first.</strong> A restricted <code>write</code> grant (any that is
+not <code>&quot;ALL&quot;</code>) used to refuse every write; it now governs writes, with no
+reinstall. And a grant, visibility rule or derive op that breaks this
+release&#39;s closed sets now admits nothing (a grant) or refuses every write
+(a derive op), and logs <code>install: …</code> naming the collection and role. List
+them with <code>GET /install</code> and read each manifest&#39;s <code>access</code> and <code>derive</code>
+against BETA.md &quot;Write a manifest&quot;.</li>
+<li><code>/docs?modifiedAfter=</code> needs <code>Z</code> or an offset on a time (a date alone is UTC).</li>
+<li><code>serve:local</code> users sign in again at <code>/__dev/login</code> after a restart.</li>
+<li>The rooms host: redeploy it (<code>bun scripts/deploy-rooms-host.ts --go</code>) for
+the per-member rates, connection caps and room budgets.</li>
+</ul>
 <h3 id="security">Security</h3>
+<p>All four are in the platform&#39;s host code (<code>functions/</code>), not in the npm
+package, which has no endpoints; a host is fixed by deploying its functions.
+Advisories: GHSA-48x5-j74w-4rv8, GHSA-cj73-mm2v-qwg6, GHSA-f95p-p9g8-rj9p and
+GHSA-wp6r-3hfq-c5h3.</p>
 <ul>
 <li><strong><code>GET /doc</code> confirmed that a document existed when its read rule refused
 the caller</strong> (every published version, through 0.4.0). The handler spread
@@ -127,10 +154,25 @@ the row in their view. Use <code>eq</code> on an owner field for writes.</li>
 </ul>
 <h3 id="changed">Changed</h3>
 <ul>
-<li><p>The site&#39;s tjs-lang, which tosijs-ui&#39;s live examples load, moves from 0.13.13
-to 0.14.3 (GHSA-q4jm-6mqc-w3g2 affects it through 0.14.1). Those chunks load
-only when a live example renders; they grow 76 KB gzipped, and the entry is
-unchanged.</p>
+<li><p>loewald.com&#39;s client: tjs-lang, which tosijs-ui&#39;s live examples load, moves
+from 0.13.13 to 0.14.3 (GHSA-q4jm-6mqc-w3g2 affects it through 0.14.1).
+Those chunks load only when a live example renders. Shipped sizes against
+0.4.0, measured at the tag: the package 77.4 KB gzipped (+3.4: the write
+guards and closed grant checks), the client&#39;s JavaScript 934.7 KB (+78.1, of
+which 76 is those lazy chunks), its entry 413.9 KB (+2.3: tosijs 1.10.14 and
+tosijs-ui 1.20.3).</p>
+</li>
+<li><p>Dependencies: websocket-driver 0.8.3 (GHSA-mxfr-rg9v-vp3c and
+GHSA-pgmr-8h6h-x8vv; it comes in through firebase, and nothing here uses it
+as a server, the side both are about), tosijs 1.10.14, tosijs-ui 1.20.3.
+<code>functions/</code> pins <code>tosijs-schema</code> exactly (1.14.0): with no lockfile there,
+and <code>accept</code> and install safety resting on its <code>validate</code>, a new release
+should be a decision.</p>
+</li>
+<li><p>Repository: the docs have a site, <a href="https://service-compris.tosijs.net">https://service-compris.tosijs.net</a>
+(tosijs-ui&#39;s site build, served by GitHub Pages from <code>docs/</code>, which is now
+generated; the long-form reference moved from <code>docs/</code> to <code>reference/</code>), and
+the package&#39;s homepage points there.</p>
 </li>
 <li><p><strong>A grant that would fail open is refused at install, and admits nothing
 if it is already installed</strong> (0.5.0 review B2). Each level of a rule is a
@@ -165,13 +207,23 @@ mean</strong> (0.4.0 review D5). A key nothing read used to install silently, so
 <code>&quot;requried&quot;: true</code> gave a byline rule that refused nothing. An installed
 manifest keeps running; the next install or upgrade of one with an unknown
 key, a missing one (<code>to</code>, <code>from</code>, <code>field</code>, <code>value</code>) or a value out of range
-is refused, naming it. <strong>Action:</strong> check your manifests&#39; <code>derive</code> before
-upgrading them.</p>
+is refused, naming it. A derive op may not target a field starting with
+<code>_</code> (the endpoint&#39;s <code>_by</code>, <code>_created</code>, <code>_modified</code>, <code>_seq</code>…): derive runs
+after the stamps, so one could have forged provenance. An installed
+manifest&#39;s malformed derive op now refuses every write to its collection,
+and logs why, since installed manifests are compiled without the
+validator. <strong>Action:</strong> check your manifests&#39; <code>derive</code> before upgrading
+them.</p>
 </li>
-<li><p><strong><code>WriteOutcome</code> has a new rejection reason, <code>forbidden</code></strong> (npm package):
-<code>runWritePipeline</code> returns it when a restricted write&#39;s guard refuses the
-stored or the new row. A host answers it with the same opaque 404 as a
-missing document. An exhaustive <code>switch</code> over <code>reason</code> needs the case.</p>
+<li><p><strong>Kernel (npm): <code>WriteOutcome</code> has a new rejection reason, <code>forbidden</code>, and
+<code>WritePipelineInput</code> a new, provisional <code>guards?: WriteGuard[]</code></strong> (the type
+is exported). <code>runWritePipeline</code> returns <code>forbidden</code> only when it is handed
+<code>guards</code> and one refuses the stored or the new row, so code that passes
+none never receives it; but an exhaustive <code>switch</code> over <code>reason</code> with a
+<code>never</code> default no longer compiles until it has the case. A host answers it
+with the same opaque 404 as a missing document. <code>getWriteAccess</code>, which
+builds the guards from a collection&#39;s grants, stays in the platform for
+now.</p>
 </li>
 <li><p><code>serve:local</code>&#39;s dev identity tokens are signed with a key the host makes at
 start (0.4.0 review S7). A token made up elsewhere, or kept from an earlier
@@ -442,7 +494,7 @@ beside it, at <code>/token</code> and when an <code>/authorize</code> request st
 consent page shows both. Tokens minted before this keep exactly what they
 were approved with: mint a new one to list.</li>
 </ul>
-<h3 id="upgrading-a-host">Upgrading a host</h3>
+<h3 id="upgrading-a-host-1">Upgrading a host</h3>
 <p>Run <code>bun run deploy</code> (or deploy functions, rules <strong>and hosting</strong>: this release
 changes all three).</p>
 <ul>
@@ -546,7 +598,7 @@ via <code>/stored</code>. Hosting now sandboxes <code>/blob/**</code> and <code>
 <li><strong>Social previews:</strong> <code>og:url</code> and <code>og:image</code> are absolute; a post&#39;s fallback
 image finds Markdown images, not only <code>&lt;img&gt;</code>; <code>twitter:card</code> is set.</li>
 </ul>
-<h3 id="upgrading-a-host-1">Upgrading a host</h3>
+<h3 id="upgrading-a-host-2">Upgrading a host</h3>
 <p><strong>Deploy <code>storage.rules</code> and hosting too</strong> (<code>firebase deploy --only storage,hosting</code>), before installing a manifest that declares an area.</p>
 <ul>
 <li><strong>Behaviour change — direct reads are now an ALLOWLIST.</strong> The old default rule
