@@ -23,6 +23,7 @@ import { dataStore, type DataStore } from '../datastore'
 import { HOST_LIMITS, effectiveLimits, type RoomLimits } from './relay'
 import { ROOM_COLLECTION, ROOM_ID } from './membership'
 
+/** D27's limits, pinned by value in d27-limits.test.ts: change D27 first. */
 export const MAX_OPEN_ROOMS = 5
 export const MAX_MEMBERS = 16
 export const DEFAULT_MEMBERS = 8

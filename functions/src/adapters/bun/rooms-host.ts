@@ -65,6 +65,9 @@ export interface RoomsHost {
  * read 32 MB on any path for anyone, so a handful of anonymous POSTs could
  * push the service past its memory limit (0.4.0 review M1).
  */
+/** D27: an hourly sweep deletes expired rooms and closes their connections (d27-limits.test.ts). */
+export const SWEEP_EVERY_MS = 3600_000
+
 export const ROOMS_BODY_LIMIT = 4096
 
 const tooLarge = (res: Parameters<typeof fail>[0]) => {
@@ -140,7 +143,7 @@ export async function serveRooms(options: RoomsHostOptions): Promise<RoomsHost> 
       (n) => n && log.info(`rooms: swept ${n} expired`),
       (e) => log.error('rooms: sweep failed', e)
     )
-  const sweeper = setInterval(sweep, options.sweepEveryMs ?? 3600_000)
+  const sweeper = setInterval(sweep, options.sweepEveryMs ?? SWEEP_EVERY_MS)
   const uninstall = () => {
     clearInterval(sweeper)
     setDataStoreProvider(null)
