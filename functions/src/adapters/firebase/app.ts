@@ -16,6 +16,9 @@ const admin: typeof namespace =
     ? namespace
     : (namespace as unknown as { default: typeof namespace }).default
 
+import { getFirestore } from 'firebase-admin/firestore'
+import { DEFAULT_DATABASE, hostSettings } from '../../../shared/host'
+
 let initialised = false
 
 export function firebaseAdmin(): typeof admin {
@@ -24,4 +27,23 @@ export function firebaseAdmin(): typeof admin {
     initialised = true
   }
   return admin
+}
+
+/**
+ * The host's Firestore database: the default one, or a shared host's named
+ * database (#4845). Every adapter reaches Firestore through this, never through
+ * `firebaseAdmin().firestore()`, which is always the default database and so,
+ * on a shared project, the app's. A test pins that.
+ */
+export function hostFirestore(): FirebaseFirestore.Firestore {
+  const { database } = hostSettings(process.env)
+  return database === DEFAULT_DATABASE
+    ? (firebaseAdmin().firestore() as FirebaseFirestore.Firestore)
+    : (getFirestore(firebaseAdmin().app(), database) as FirebaseFirestore.Firestore)
+}
+
+/** The host's bucket: the project's default one, or a shared host's own (#4845). */
+export function hostBucket() {
+  const { bucket } = hostSettings(process.env)
+  return bucket ? firebaseAdmin().storage().bucket(bucket) : firebaseAdmin().storage().bucket()
 }

@@ -18,7 +18,7 @@
  * outside this file needs them, so they moved here (end of this file) and
  * `firestoreStoreFor(collections)` builds the store with them.
  */
-import { firebaseAdmin } from './app'
+import { hostFirestore } from './app'
 import { FieldPath } from 'firebase-admin/firestore'
 
 import type { Store, StoredDoc, QueryOptions, Tx } from '../../collections/store'
@@ -67,7 +67,7 @@ export class FirestoreStore implements Store {
     // else. See tosijs-platform#7.
     const parts = physicalPath(path).split('/')
     let ref: FirebaseFirestore.Firestore | DocRef =
-      firebaseAdmin().firestore() as FirebaseFirestore.Firestore
+      hostFirestore()
     while (parts.length) {
       const collection = parts.shift() as string
       const id = parts.shift() as string
@@ -150,7 +150,7 @@ function buildQuery(
   collection: string,
   options: QueryOptions
 ): FirebaseFirestore.Query {
-  let ref: FirebaseFirestore.Query = firebaseAdmin().firestore()
+  let ref: FirebaseFirestore.Query = hostFirestore()
     .collection(physicalPath(collection))
   if (options.equals) {
     ref = ref.where(options.equals.field, '==', options.equals.value)
@@ -209,14 +209,14 @@ export async function* firestoreScan(
   }
 }
 
-const docRef = (path: string): DocRef => firebaseAdmin().firestore().doc(physicalPath(path))
+const docRef = (path: string): DocRef => hostFirestore().doc(physicalPath(path))
 
 /**
  * `Store.transaction` against Firestore: `runTransaction`, which retries the
  * body on contention — hence the port's retry-safe rule.
  */
 export function firestoreTransaction<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
-  return firebaseAdmin().firestore().runTransaction(async (t) => {
+  return hostFirestore().runTransaction(async (t) => {
     const tx: Tx = {
       get: async (path) => {
         const snapshot = await t.get(docRef(path))
@@ -294,7 +294,7 @@ const getRef = async (
 
   // Use any internally for the building phase, then return typed result
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let ref: any = firebaseAdmin().firestore()
+  let ref: any = hostFirestore()
   const collectionStack: string[] = []
   while (pathParts.length) {
     const collection = pathParts.shift()
