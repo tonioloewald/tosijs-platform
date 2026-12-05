@@ -19,7 +19,10 @@ import { describe, test, expect } from 'bun:test'
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore - plain JS module, no declarations
-import { resolveSandbox, publicCount } from './sandbox-lib.js'
+import { resolveSandbox, publicCount, assertRecentBackup } from './sandbox-lib.js'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
 
 const PROD = 'liquid-force-425209-g2'
 
@@ -206,5 +209,50 @@ describe('publicCount: an unreadable answer is not zero (0.4.0 review C4)', () =
     expect(await publicCount('https://h', 'post', { fetchImpl: answer(503, 'down') as never })).toBeNull()
     expect(await publicCount('https://h', 'post', { fetchImpl: answer(200, '<html>') as never })).toBeNull()
     expect(await publicCount('https://h', 'post', { fetchImpl: answer(200, { rows: [] }) as never })).toBeNull()
+  })
+})
+
+describe('assertRecentBackup: one check for every script that writes production (0.4.0 review B2)', () => {
+  const NOW = Date.parse('2026-12-05T12:00:00Z')
+  const withRoot = (fn: (root: string) => void) => {
+    const root = mkdtempSync(join(tmpdir(), 'backup-check-'))
+    try {
+      fn(root)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }
+  const snapshot = (root: string, name: string, manifest?: string) => {
+    mkdirSync(join(root, name))
+    if (manifest !== undefined) writeFileSync(join(root, name, 'manifest.json'), manifest)
+  }
+
+  test('no folder, or no complete snapshot, refuses', () => {
+    expect(() => assertRecentBackup('p', { root: join(tmpdir(), 'no-such-backup-root-x7'), now: NOW })).toThrow(/No complete snapshot/)
+    withRoot((root) => {
+      snapshot(root, '2026-12-05T11-00-00Z') // interrupted: no manifest
+      expect(() => assertRecentBackup('p', { root, now: NOW })).toThrow(/No complete snapshot/)
+    })
+  })
+
+  test('the newest complete snapshot decides, and an old one refuses', () => {
+    withRoot((root) => {
+      snapshot(root, '2026-12-03T10-00-00Z', JSON.stringify({ takenAt: '2026-12-03T10:00:00Z' }))
+      expect(() => assertRecentBackup('p', { root, now: NOW })).toThrow(/50\.0h old/)
+      snapshot(root, '2026-12-05T10-00-00Z', JSON.stringify({ takenAt: '2026-12-05T10:00:00Z' }))
+      snapshot(root, '2026-12-05T11-30-00Z') // newer, but incomplete: ignored
+      expect(assertRecentBackup('p', { root, now: NOW })).toEqual({ newest: '2026-12-05T10-00-00Z', ageHours: 2 })
+    })
+  })
+
+  test('a manifest without a readable time refuses instead of passing', () => {
+    withRoot((root) => {
+      snapshot(root, '2026-12-05T10-00-00Z', 'not json')
+      expect(() => assertRecentBackup('p', { root, now: NOW })).toThrow(/no readable takenAt/)
+    })
+    withRoot((root) => {
+      snapshot(root, '2026-12-05T10-00-00Z', JSON.stringify({}))
+      expect(() => assertRecentBackup('p', { root, now: NOW })).toThrow(/no readable takenAt/)
+    })
   })
 })

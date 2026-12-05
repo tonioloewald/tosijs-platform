@@ -261,6 +261,37 @@ export const homeBackupRoot = (projectId) =>
   path.join(os.homedir(), 'Backups', 'tosijs-platform', projectId)
 
 /**
+ * Refuse a production write without a complete snapshot (`bun run backup`)
+ * under `maxHours` old: returns `{ newest, ageHours }` or throws, saying how
+ * to fix it. One copy for every script that writes production directly
+ * (0.4.0 review B2: set-post-keywords.js and migrate-schema-residue.js each had
+ * their own). A snapshot is complete when it has its manifest.json.
+ */
+export function assertRecentBackup(projectId, { root = homeBackupRoot(projectId), maxHours = 24, now = Date.now() } = {}) {
+  const snaps = fs.existsSync(root)
+    ? fs
+        .readdirSync(root, { withFileTypes: true })
+        .filter((e) => e.isDirectory() && /^\d{4}-\d{2}-\d{2}T/.test(e.name) && fs.existsSync(path.join(root, e.name, 'manifest.json')))
+        .map((e) => e.name)
+        .sort()
+    : []
+  const newest = snaps[snaps.length - 1]
+  if (!newest) throw new Error(`No complete snapshot under ${root}. Run: bun run backup`)
+  let takenAt = NaN
+  try {
+    takenAt = new Date(JSON.parse(fs.readFileSync(path.join(root, newest, 'manifest.json'), 'utf-8')).takenAt).getTime()
+  } catch {
+    // An unreadable manifest says nothing about when the snapshot was taken.
+  }
+  if (!Number.isFinite(takenAt)) throw new Error(`The newest snapshot (${newest}) has no readable takenAt. Run: bun run backup`)
+  const ageHours = (now - takenAt) / 36e5
+  if (ageHours > maxHours) {
+    throw new Error(`Newest backup is ${ageHours.toFixed(1)}h old (${newest}). Run: bun run backup`)
+  }
+  return { newest, ageHours }
+}
+
+/**
  * Classify a role document left behind by fixtures, or null.
  *
  * The 0.2.0-beta.3 fix for the seed (#23) protects hosts seeded FROM NOW ON.

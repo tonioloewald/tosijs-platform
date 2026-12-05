@@ -33,9 +33,8 @@
  *   schedule or with `bun scripts/render-store.js purge`.
  */
 import fs from 'fs'
-import os from 'os'
 import path from 'path'
-import { readRc, productionProjectId, api, parseArgs } from './sandbox-lib.js'
+import { readRc, productionProjectId, api, parseArgs, assertRecentBackup } from './sandbox-lib.js'
 
 const { has, val, args } = parseArgs(process.argv)
 const planFile = args.find((a) => !a.startsWith('--') && a.endsWith('.json'))
@@ -51,19 +50,6 @@ const base = `https://firestore.googleapis.com/v1/projects/${projectId}/database
 // Posts are the blog manifest's `blog:post` since D28.
 const POSTS = encodeURIComponent('blog:post')
 
-function assertRecentBackup() {
-  const root = path.join(os.homedir(), 'Backups', 'tosijs-platform', projectId)
-  const snaps = fs.existsSync(root)
-    ? fs.readdirSync(root).filter((n) => /^\d{4}-\d{2}-\d{2}T/.test(n) && fs.existsSync(path.join(root, n, 'manifest.json'))).sort()
-    : []
-  const newest = snaps[snaps.length - 1]
-  if (!newest) throw new Error(`No complete snapshot under ${root}. Run: bun run backup`)
-  const takenAt = new Date(JSON.parse(fs.readFileSync(path.join(root, newest, 'manifest.json'), 'utf-8')).takenAt)
-  const ageHours = (Date.now() - takenAt.getTime()) / 36e5
-  if (ageHours > 24) throw new Error(`Newest backup is ${ageHours.toFixed(1)}h old (${newest}). Run: bun run backup`)
-  console.log(`Backup: ${newest} (${ageHours.toFixed(1)}h old)`)
-}
-
 const wellFormed = (keywords) =>
   Array.isArray(keywords) &&
   keywords.length > 0 &&
@@ -73,7 +59,10 @@ const wellFormed = (keywords) =>
 const storedKeywords = (doc) => (doc.fields?.keywords?.arrayValue?.values ?? []).map((v) => v.stringValue)
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
-if (projectId === productionProjectId()) assertRecentBackup()
+if (projectId === productionProjectId()) {
+  const backup = assertRecentBackup(projectId)
+  console.log(`Backup: ${backup.newest} (${backup.ageHours.toFixed(1)}h old)`)
+}
 const plan = JSON.parse(fs.readFileSync(planFile, 'utf-8'))
 console.log(`${apply ? 'APPLY' : 'DRY RUN'} → ${projectId}: ${plan.length} plan entries\n`)
 

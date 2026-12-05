@@ -55,9 +55,9 @@
  */
 
 import fs from 'fs'
-import os from 'os'
 import path from 'path'
 import { fileURLToPath } from 'url'
+import { assertRecentBackup } from './sandbox-lib.js'
 import { validate } from 'tosijs-schema'
 
 import { PostSchema } from '../functions/shared/post.ts'
@@ -172,43 +172,6 @@ function getProjectId() {
     fs.readFileSync(path.join(projectRoot, '.firebaserc'), 'utf-8')
   )
   return firebaserc.projects?.default
-}
-
-/** Refuse to touch production without a recent snapshot to fall back on. */
-function assertRecentBackup(projectId) {
-  const root = path.join(os.homedir(), 'Backups', 'tosijs-platform', projectId)
-  if (!fs.existsSync(root)) {
-    throw new Error(
-      `No backup root at ${root}. Run: bun run backup — before migrating.`
-    )
-  }
-  const snaps = fs
-    .readdirSync(root, { withFileTypes: true })
-    .filter(
-      (e) =>
-        e.isDirectory() &&
-        /^\d{4}-\d{2}-\d{2}T/.test(e.name) &&
-        fs.existsSync(path.join(root, e.name, 'manifest.json'))
-    )
-    .map((e) => e.name)
-    .sort()
-  const newest = snaps[snaps.length - 1]
-  if (!newest) {
-    throw new Error(`No complete snapshot under ${root}. Run: bun run backup`)
-  }
-  const takenAt = new Date(
-    JSON.parse(
-      fs.readFileSync(path.join(root, newest, 'manifest.json'), 'utf-8')
-    ).takenAt
-  )
-  const ageHours = (Date.now() - takenAt.getTime()) / 36e5
-  if (ageHours > 24) {
-    throw new Error(
-      `Newest backup is ${ageHours.toFixed(1)}h old (${newest}). ` +
-        'Run: bun run backup — before migrating.'
-    )
-  }
-  return { newest, ageHours }
 }
 
 async function main() {
