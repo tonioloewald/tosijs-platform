@@ -68,7 +68,7 @@ if (!has('i-own-this-host') && projectId !== lib.productionProjectId()) {
 // empty blog, so a host with posts in `post` and none in `blog:post` is refused
 // until scripts/migrate-blog-collections.js has moved them. Public reads only.
 {
-  const fnBase = `https://us-central1-${projectId}.cloudfunctions.net`
+  const fnBase = `${lib.functionsBaseOf(projectId)}`
   const [moved, legacy] = await Promise.all([lib.publicCount(fnBase, 'blog:post'), lib.publicCount(fnBase, 'post')])
   if ((moved === null || legacy === null) && !has('allow-unmigrated-blog')) {
     // An unreadable answer is not "no posts": the guard would pass exactly
@@ -132,7 +132,7 @@ if (dryRun) {
 
 // ── check it from outside ────────────────────────────────────────────────────
 step('Checking the deployed host')
-const base = `https://us-central1-${projectId}.cloudfunctions.net`
+const base = `${lib.functionsBaseOf(projectId)}`
 const names = platformOnly ? lib.PLATFORM_FUNCTIONS : [...lib.PLATFORM_FUNCTIONS, ...lib.SITE_FUNCTIONS]
 const problems = []
 for (const name of names) {
@@ -152,7 +152,7 @@ for (const name of names) {
 let stuck = 0
 for (const name of names) {
   const r = await lib
-    .api('GET', `https://run.googleapis.com/v2/projects/${projectId}/locations/us-central1/services/${name.toLowerCase()}`)
+    .api('GET', `https://run.googleapis.com/v2/projects/${projectId}/locations/${lib.hostRegion(projectId)}/services/${name.toLowerCase()}`)
     .catch((e) => ({ ok: false, status: 0, json: { error: String(e) } }))
   const { latestReadyRevision: ready, latestCreatedRevision: created } = r.json ?? {}
   if (!r.ok || !ready || ready !== created) {

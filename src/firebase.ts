@@ -42,6 +42,7 @@ import { config, PRODUCTION_BASE } from './firebase-config'
 import { randomID } from './random-id'
 import { postNotification, makeSorter } from 'tosijs-ui'
 import { devTokenClaims } from '../functions/shared/dev-token'
+import { regionOfBase } from '../functions/shared/region'
 
 const defaultSort = makeSorter((r: any) => [r._created], false)
 
@@ -675,7 +676,7 @@ export async function deleteRecord(data: any): Promise<boolean> {
 // REST services
 
 export const baseServiceUrl = TEST_MODE
-  ? `http://${globalThis.location.hostname}:5001/${config.projectId}/us-central1/`
+  ? `http://${globalThis.location.hostname}:5001/${config.projectId}/${regionOfBase(PRODUCTION_BASE, config.projectId)}/`
   : PRODUCTION_BASE
 
 export async function json({

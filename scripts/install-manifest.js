@@ -94,7 +94,7 @@ if (!token) {
 }
 
 try {
-  const res = await fetch(`https://us-central1-${projectId}.cloudfunctions.net/install`, {
+  const res = await fetch(`${lib.functionsBaseOf(projectId)}/install`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ manifest }),

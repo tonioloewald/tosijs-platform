@@ -8,7 +8,7 @@
  * language their agent is written in; waiting on a published CLI would block
  * adoption on a release nobody has asked for yet.
  *
- *   bun scripts/cli-login.js --host https://us-central1-PROJECT.cloudfunctions.net \
+ *   bun scripts/cli-login.js --host https://<region>-PROJECT.cloudfunctions.net \
  *     --label "macbook × myrepo" --roles author --collections virta:task
  *
  * Add `--poll` for a machine with no browser and no reachable loopback port —

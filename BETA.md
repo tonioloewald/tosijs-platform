@@ -35,6 +35,22 @@ This links billing, enables the APIs, creates Firestore and a web app,
 generates the client config, deploys, grants the public invoker bindings, and
 seeds. It is idempotent — re-running is safe.
 
+**Choosing a region.** The functions run in us-central1 unless you choose
+otherwise. For a host whose data stays in the EU, for example:
+
+```bash
+bun scripts/provision-sandbox.js --alias mine --project <id> --profile platform \
+  --location europe-west1 --functions-region europe-west1 --apply
+```
+
+`--location` places the Firestore database; `--functions-region` places the
+functions. The provisioner records the functions' region as `HOST_REGION` in
+`functions/.env.<project>`. From then on the functions deploy there, the client
+config points there, and every script finds the host there. Hosting's rewrites
+follow the functions by themselves. The provisioner refuses to change a region
+it has already recorded. Moving a live host deploys a second set of functions
+and leaves the old ones serving, so that's a deliberate operation of its own.
+
 **One step it cannot do:** enabling Google sign-in needs an OAuth client that
 Firebase only provisions through console flows. The script prints the exact URL
 and stops rather than pretending. Until you click it, nobody can sign in.
@@ -105,7 +121,7 @@ re-runnable as break-glass if the configurator loses their account.
 **By hand**, if you would rather see every step (it is the same ceremony):
 
 ```bash
-curl https://us-central1-<project>.cloudfunctions.net/claim
+curl https://<region>-<project>.cloudfunctions.net/claim   # us-central1 unless you chose a region
 # → { "nonce": "…", "writeTo": { "collection": "system:claim", "document": "current", "field": "proof" } }
 ```
 
@@ -526,7 +542,7 @@ cannot turn a collection into a storage area or back.
 ## 6. Give an agent its own identity
 
 ```bash
-bun scripts/cli-login.js --host https://us-central1-<project>.cloudfunctions.net \
+bun scripts/cli-login.js --host https://<region>-<project>.cloudfunctions.net \
   --label "ci × virta" --roles author --collections virta:task
 ```
 

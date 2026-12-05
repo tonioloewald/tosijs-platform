@@ -4,6 +4,20 @@
 
 ## Unreleased
 
+### Added
+
+- A host chooses its functions' region (#4844). `provision-sandbox.js
+  --functions-region europe-west1` records `HOST_REGION` in the host's
+  `functions/.env` file.
+  - The functions deploy there, the client config points there, and every
+    script finds the host there. Hosting's rewrites follow the functions.
+  - A malformed region fails the deploy, and the provisioner refuses to move a
+    host that already names a region.
+  - Without it, the functions stay in us-central1, so existing hosts don't
+    change.
+  - A test fails if running code names us-central1 anywhere but the one
+    default.
+
 ### Fixed
 
 - `/cachedQuery` serves a cached answer only for the URL it was stored for,

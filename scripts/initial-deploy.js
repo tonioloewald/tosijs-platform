@@ -19,6 +19,7 @@ import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import readline from 'readline'
+import { functionsBaseOf } from './sandbox-lib.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const projectRoot = path.resolve(__dirname, '..')
@@ -99,7 +100,7 @@ async function verifyDeployment(projectId) {
   }
 
   // Check if a key function endpoint is responding
-  const helloUrl = `https://us-central1-${projectId}.cloudfunctions.net/hello`
+  const helloUrl = `${functionsBaseOf(projectId)}/hello`
   try {
     const response = await fetch(helloUrl)
     if (response.ok) {

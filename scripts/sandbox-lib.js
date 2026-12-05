@@ -18,6 +18,7 @@ import os from 'os'
 import path from 'path'
 import { execSync } from 'child_process'
 import { fileURLToPath } from 'url'
+import { functionsBase, isRegion, regionFrom } from '../functions/shared/region.ts'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 export const projectRoot = path.resolve(__dirname, '..')
@@ -164,6 +165,57 @@ export async function publicCount(fnBase, collection, { c = 1, fetchImpl = fetch
 }
 
 export const siteBase = (projectId) => `https://${projectId}.web.app`
+
+/**
+ * The region a host's functions run in (#4844): `HOST_REGION` from the
+ * `functions/.env` files Firebase loads for that project (`.env`, then
+ * `.env.<projectId>` or `.env.<alias>`), us-central1 when none names one.
+ */
+export function hostRegion(projectId, { dir = path.join(projectRoot, 'functions'), rc = readRc() } = {}) {
+  const aliases = Object.entries(rc.projects ?? {}).filter(([, p]) => p === projectId).map(([a]) => a)
+  const env = {}
+  for (const name of ['.env', `.env.${projectId}`, ...aliases.map((a) => `.env.${a}`)]) {
+    const file = path.join(dir, name)
+    if (!fs.existsSync(file)) continue
+    for (const line of fs.readFileSync(file, 'utf-8').split('\n')) {
+      const m = line.match(/^\s*HOST_REGION\s*=\s*(.*?)\s*$/)
+      if (m) env.HOST_REGION = m[1].replace(/^(['"])(.*)\1$/, '$2')
+    }
+  }
+  return regionFrom(env)
+}
+
+/** A host's functions base URL, in its region. */
+export const functionsBaseOf = (projectId, options) => functionsBase(projectId, hostRegion(projectId, options))
+
+/**
+ * The `functions/.env` file Firebase loads for a host: `.env.<alias>` when one
+ * exists, else `.env.<projectId>`. Never both: the CLI refuses a host with both.
+ */
+export function hostEnvFile(projectId, alias, dir = path.join(projectRoot, 'functions')) {
+  const byAlias = alias ? path.join(dir, `.env.${alias}`) : null
+  return byAlias && fs.existsSync(byAlias) ? byAlias : path.join(dir, `.env.${projectId}`)
+}
+
+/**
+ * `.env` text with `HOST_REGION=<region>` in it (#4844). Refuses to change a
+ * region the text already names: moving a live host's functions leaves the
+ * old ones running, so it is its own operation, not a provisioning step.
+ */
+export function withHostRegion(text, region) {
+  if (!isRegion(region)) throw new Error(`${JSON.stringify(region)} is not a region (for example europe-west1)`)
+  const current = text.match(/^\s*HOST_REGION\s*=\s*(.*?)\s*$/m)?.[1]?.replace(/^(['"])(.*)\1$/, '$2')
+  if (current === region) return text
+  if (current) {
+    throw new Error(
+      `this host already runs in ${current}; moving it to ${region} deploys a second set of functions ` +
+        'and leaves the old ones serving, so do that deliberately, not by provisioning'
+    )
+  }
+  const block = `# Where this host's functions run (#4844; functions/shared/region.ts).\nHOST_REGION=${region}\n`
+  if (!text) return block
+  return `${text}${text.endsWith('\n') ? '' : '\n'}\n${block}`
+}
 
 /** The production project id. Anything equal to this is off limits, always. */
 export const productionProjectId = () => readRc().projects?.default ?? null
@@ -395,7 +447,7 @@ export function namePublishesContact(name, contacts = []) {
  * Returns { account, changed }. Reads happen on a dry run; only the write is
  * suppressed.
  */
-export async function grantSelfSigning(projectId, { dryRun = false, region = 'us-central1', probe = 'blob' } = {}) {
+export async function grantSelfSigning(projectId, { dryRun = false, region = hostRegion(projectId), probe = 'blob' } = {}) {
   // The account the functions actually RUN as — read from a deployed service,
   // not assumed (a host may set its own).
   const svc = await api('GET', `https://run.googleapis.com/v2/projects/${projectId}/locations/${region}/services/${probe}`)

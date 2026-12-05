@@ -11,11 +11,12 @@
  *   bun scripts/verify-provenance.js --alias virta
  */
 import { execSync } from 'child_process'
+import { functionsBaseOf } from './sandbox-lib.js'
 const lib = await import(new URL('sandbox-lib.js', import.meta.url).href)
 const alias = (() => { const i = process.argv.indexOf('--alias'); return i > -1 ? process.argv[i + 1] : 'sandbox' })()
 const { projectId } = lib.resolveSandbox(alias)
 await lib.assertProbeAllowed(projectId)
-const BASE = `https://us-central1-${projectId}.cloudfunctions.net`
+const BASE = `${functionsBaseOf(projectId)}`
 const fsq=(m,p,b)=>fetch(`https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/${p}`,
   {method:m,headers:{Authorization:`Bearer ${lib.token()}`,'Content-Type':'application/json'},body:b&&JSON.stringify(b)})
 const out=execSync(`bun ${new URL('sandbox-token.js', import.meta.url).pathname} --alias ${alias} --role prov --grant configurator,author --export`,

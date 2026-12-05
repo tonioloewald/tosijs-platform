@@ -15,6 +15,7 @@
  */
 import { execSync } from 'child_process'
 import { createHash } from 'crypto'
+import { functionsBaseOf } from './sandbox-lib.js'
 const lib = await import(new URL('sandbox-lib.js', import.meta.url).href)
 const alias = (() => {
   const i = process.argv.indexOf('--alias')
@@ -22,7 +23,7 @@ const alias = (() => {
 })()
 const { projectId } = lib.resolveSandbox(alias)
 await lib.assertProbeAllowed(projectId)
-const BASE = `https://us-central1-${projectId}.cloudfunctions.net`
+const BASE = `${functionsBaseOf(projectId)}`
 
 const out = execSync(
   `bun ${new URL('sandbox-token.js', import.meta.url).pathname} --alias ${alias} --role blobtest --grant configurator,author --export`,

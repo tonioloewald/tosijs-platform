@@ -54,7 +54,7 @@ if (!/^[^@\s]+@[^@\s]+$/.test(forEmail)) {
   process.exit(2)
 }
 
-const base = `https://us-central1-${projectId}.cloudfunctions.net/claim`
+const base = `${lib.functionsBaseOf(projectId)}/claim`
 const published = await fetch(base).then((r) => r.json())
 if (!published?.nonce) {
   console.error(`The host did not publish a nonce: ${JSON.stringify(published).slice(0, 200)}`)

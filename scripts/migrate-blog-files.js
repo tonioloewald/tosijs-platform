@@ -46,7 +46,7 @@ if (!isProduction && !has('i-own-this-host')) {
 
 const folder = (val('folder') ?? 'blog').replace(/\/+$/, '')
 const area = val('area') ?? 'blog:public'
-const BASE = `https://us-central1-${projectId}.cloudfunctions.net`
+const BASE = `${lib.functionsBaseOf(projectId)}`
 const manifest = JSON.parse(fs.readFileSync(path.join(lib.projectRoot, 'manifests/blog.json'), 'utf-8'))
 const maxBytes = manifest.collections?.[area]?.blob?.maxBytes ?? Infinity
 
