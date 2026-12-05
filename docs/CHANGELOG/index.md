@@ -24,6 +24,15 @@
   never asked. So a token minted without `POST` created documents wherever its
   roles may write. Each write is now checked inside the commit for the method
   it resolves to. **Action:** deploy functions.
+- **The rate limit counted an address the caller chose** (every version). It
+  keyed on the leftmost `X-Forwarded-For` entry, which on a direct
+  `cloudfunctions.net` call is whatever the caller sent, so a new made-up
+  address per request bypassed the 100-a-minute limit on every endpoint
+  (verified on the sandbox). It now counts the entry Google appends, and, for
+  a request through a Hosting rewrite (whose header Firebase Hosting rewrites
+  to client then edge), the client; a second, 30-times-higher ceiling per
+  connecting address bounds a caller who imitates Hosting. **Action:** deploy
+  functions.
 
 ### Added
 
@@ -79,8 +88,33 @@
   installed manifest keeps running; the next install or upgrade of one that
   breaks a rule is refused, naming it.
 
+- `/docs?modifiedAfter=` refuses a time without a zone (400): it was read in
+  the server's own zone, so hosts in different zones answered differently. A
+  date alone is UTC; a time needs `Z` or an offset. The blog already sends
+  `Z` times.
+- `functions/` pins `tosijs-kilpi`, `linkedom` and `marked` exactly. There is
+  no lockfile there, and all three sit on the path that sanitizes a post's
+  server-rendered HTML; a test now tries schemes hidden by tabs, newlines,
+  entities and case.
+
 ### Fixed
 
+- **A rooms member's message rate is theirs, not each socket's.** Every
+  connection a uid holds in a room draws on one bucket; a uid may hold 4
+  connections in a room and 16 in all; and one address may keep at most 20
+  sockets waiting to join. One member on 200 sockets delivered 6000 messages
+  in one tick (0.4.0 review S1). **Action:** redeploy the rooms host.
+- **One address makes at most 20 rooms an hour**, and the hourly sweep keeps
+  going until nothing expired is left (it removed at most 500). Guests are
+  free, so a per-uid cap alone let one address make rooms without end (0.4.0
+  review S2). The creator lookup is still a scan on SQLite; with creation
+  capped and the sweep complete, the table stays small enough for it.
+- A rooms join whose membership check was still running when its member was
+  removed, or its room closed, completed anyway; it is now refused (0.4.0
+  review C1).
+- `bun run deploy` refuses when it cannot read where a host's posts are. Its
+  D28 check counted an unreadable answer (a network error, a 5xx) as no posts,
+  so it passed exactly when it could not see.
 - `getDoc`'s read cache (a collection with `cacheLatencySeconds`, read by SSR
   and the blog) held the first caller's filtered view and handed it to anyone
   holding any grant for the TTL. Latent, since every cached collection grants

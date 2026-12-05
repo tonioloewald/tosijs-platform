@@ -24,7 +24,7 @@
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="doc-system.css?v=29ff81f2af7a" data-tosi-doc-system />
+  <link rel="stylesheet" href="doc-system.css?v=6e91b274db43" data-tosi-doc-system />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
   <title>Changelog — service-compris</title>
   <meta name="description" content="- GET /doc confirmed that a document existed when its read rule refused the caller (every published version, through 0.4.0)." />
@@ -36,12 +36,12 @@
   <meta property="og:description" content="- GET /doc confirmed that a document existed when its read rule refused the caller (every published version, through 0.4.0)." />
   <meta property="og:url" content="https://service-compris.tosijs.net/CHANGELOG/" />
   <meta name="twitter:card" content="summary" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Changelog","description":"- GET /doc confirmed that a document existed when its read rule refused the caller (every published version, through 0.4.0).","url":"https://service-compris.tosijs.net/CHANGELOG/","inLanguage":"en","dateModified":"2026-12-04T22:18:20.295Z","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Changelog","description":"- GET /doc confirmed that a document existed when its read rule refused the caller (every published version, through 0.4.0).","url":"https://service-compris.tosijs.net/CHANGELOG/","inLanguage":"en","dateModified":"2026-12-05T00:46:18+02:00","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
   <link rel="icon" href="service-compris.png" />
 <script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="no-code"</script>
 </head>
 <body>
-  <tosi-doc-system docs="docs.json?v=572709edc41c" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
+  <tosi-doc-system docs="docs.json?v=93eefdacb7f7" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
   <article class="doc-content" data-doc="CHANGELOG.md">
 <!--{"pin": "bottom", "order": 1}-->
 
@@ -67,6 +67,15 @@ gate asked whether the token may <code>PUT</code>, and a create is a <code>POST<
 never asked. So a token minted without <code>POST</code> created documents wherever its
 roles may write. Each write is now checked inside the commit for the method
 it resolves to. <strong>Action:</strong> deploy functions.</li>
+<li><strong>The rate limit counted an address the caller chose</strong> (every version). It
+keyed on the leftmost <code>X-Forwarded-For</code> entry, which on a direct
+<code>cloudfunctions.net</code> call is whatever the caller sent, so a new made-up
+address per request bypassed the 100-a-minute limit on every endpoint
+(verified on the sandbox). It now counts the entry Google appends, and, for
+a request through a Hosting rewrite (whose header Firebase Hosting rewrites
+to client then edge), the client; a second, 30-times-higher ceiling per
+connecting address bounds a caller who imitates Hosting. <strong>Action:</strong> deploy
+functions.</li>
 </ul>
 <h3 id="added">Added</h3>
 <ul>
@@ -122,9 +131,35 @@ string, number or boolean, and a <code>value</code> on <code>nonEmpty</code> or 
 installed manifest keeps running; the next install or upgrade of one that
 breaks a rule is refused, naming it.</p>
 </li>
+<li><p><code>/docs?modifiedAfter=</code> refuses a time without a zone (400): it was read in
+the server&#39;s own zone, so hosts in different zones answered differently. A
+date alone is UTC; a time needs <code>Z</code> or an offset. The blog already sends
+<code>Z</code> times.</p>
+</li>
+<li><p><code>functions/</code> pins <code>tosijs-kilpi</code>, <code>linkedom</code> and <code>marked</code> exactly. There is
+no lockfile there, and all three sit on the path that sanitizes a post&#39;s
+server-rendered HTML; a test now tries schemes hidden by tabs, newlines,
+entities and case.</p>
+</li>
 </ul>
 <h3 id="fixed">Fixed</h3>
 <ul>
+<li><strong>A rooms member&#39;s message rate is theirs, not each socket&#39;s.</strong> Every
+connection a uid holds in a room draws on one bucket; a uid may hold 4
+connections in a room and 16 in all; and one address may keep at most 20
+sockets waiting to join. One member on 200 sockets delivered 6000 messages
+in one tick (0.4.0 review S1). <strong>Action:</strong> redeploy the rooms host.</li>
+<li><strong>One address makes at most 20 rooms an hour</strong>, and the hourly sweep keeps
+going until nothing expired is left (it removed at most 500). Guests are
+free, so a per-uid cap alone let one address make rooms without end (0.4.0
+review S2). The creator lookup is still a scan on SQLite; with creation
+capped and the sweep complete, the table stays small enough for it.</li>
+<li>A rooms join whose membership check was still running when its member was
+removed, or its room closed, completed anyway; it is now refused (0.4.0
+review C1).</li>
+<li><code>bun run deploy</code> refuses when it cannot read where a host&#39;s posts are. Its
+D28 check counted an unreadable answer (a network error, a 5xx) as no posts,
+so it passed exactly when it could not see.</li>
 <li><code>getDoc</code>&#39;s read cache (a collection with <code>cacheLatencySeconds</code>, read by SSR
 and the blog) held the first caller&#39;s filtered view and handed it to anyone
 holding any grant for the TTL. Latent, since every cached collection grants
@@ -1026,6 +1061,6 @@ on type mismatch rather than coercing.</li>
     <li><a href="https://www.npmjs.com/package/service-compris" data-icon="npm">npmjs</a></li>
   </ul>
   </tosi-doc-system>
-  <script src="iife.js?v=29ff81f2af7a"></script>
+  <script src="iife.js?v=6e91b274db43"></script>
 </body>
 </html>
