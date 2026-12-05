@@ -10,6 +10,8 @@
 // @ts-ignore - bun:test types intermittently available
 import { describe, test, expect } from 'bun:test'
 import * as pkg from '../lib/index'
+import { readFileSync } from 'fs'
+import { join } from 'path'
 
 describe('service-compris public surface (0.3.x)', () => {
   test('the runtime exports are exactly these', () => {
@@ -68,5 +70,17 @@ describe('service-compris public surface (0.3.x)', () => {
     } finally {
       pkg.setAccessLogger(console as never)
     }
+  })
+})
+
+describe('WriteOutcome rejection reasons (0.5.0 review M1)', () => {
+  // A new reason breaks consumers' exhaustive switches, so the package
+  // promises to announce one in a minor release. This test makes adding one
+  // a deliberate edit: update it, the CHANGELOG and the version together.
+  test('are exactly these', () => {
+    const source = readFileSync(join(import.meta.dir, '../functions/src/collections/write-pipeline.ts'), 'utf8')
+    const union = /status: 'rejected'\s+reason:([^]*?)message: string/.exec(source)?.[1] ?? ''
+    const reasons = [...union.matchAll(/'([a-z-]+)'/g)].map((m) => m[1]).sort()
+    expect(reasons).toEqual(['exists', 'forbidden', 'immutable', 'missing', 'schema', 'unattributed', 'unique', 'validate'])
   })
 })

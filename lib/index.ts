@@ -36,17 +36,22 @@
  * Everything is dependency-injected, so it runs in a test with no emulator, no
  * network and no clock.
  *
- * ## Stability (0.2.x to 0.4.x)
+ * ## Stability (0.2.x to 0.5.x)
  *
  * Settled, and changed within 0.2.x only to fix bugs: the exports below, the
  * `WriteOutcome` shape and its rejection reasons, the lattice-join semantics of
  * `getMethodAccess`, and the role vocabulary. A NEW rejection reason is a minor
  * release — it breaks exhaustive `switch`es, so it will be announced.
  *
+ * 0.5.0 added one: `forbidden`, returned only when the caller passes the new,
+ * provisional `guards` input (`WriteGuard[]`: restricted write grants, which
+ * the platform's host builds with its own `getWriteAccess`, not exported yet).
+ * Code that passes no `guards` never receives it.
+ *
  * New in 0.3.0 and still provisional through 0.4.x: the storage-area
  * decisions. Their wire behaviour (BETA.md "Store files") is settled; the
  * function shapes may still move. `service-compris/assets` (D28) is new in
- * 0.4.0 and provisional through 0.4.x.
+ * 0.4.0 and provisional.
  *
  * Still provisional, and each will change this API when it lands:
  * `isWriteAllowed` (the monotonicity property depends on it) and schema-valued
@@ -83,6 +88,7 @@ export {
   type CollectionMap,
   type FieldAccessMap,
   type REST_METHOD,
+  type WriteGuard,
 } from '../functions/src/collections/access.js'
 
 export {

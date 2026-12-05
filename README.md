@@ -124,10 +124,12 @@ could not be imported under Node ESM at all. The CHANGELOG's 0.2.0 entry lists e
 **`service-compris/assets` is provisional**: it may change in any minor release until it is
 declared settled here.
 
-One current limitation worth knowing: a `write` permission that is not `ALL` is **denied**, not
-strained. The write path cannot yet enforce a field-level write restriction, and refusing is the
-honest answer — silently dropping fields an author submitted is data loss wearing a permission's
-clothes. Schema-valued write permissions replace this.
+One current limitation worth knowing: `getMethodAccess` **denies** a `write` permission that is not
+`ALL`, rather than straining it, so nothing that only knows it can widen one. Restricted writes
+(each account writing its own rows) are enforced by `runWritePipeline` when it is handed their
+`guards` (`WriteGuard[]`, new and provisional in 0.5.0); building those from a collection's grants
+is still the platform host's job (`getWriteAccess` is not exported yet). A write that a guard refuses
+comes back as the rejection reason `forbidden`.
 
 ## Design
 

@@ -122,10 +122,15 @@
   key, a missing one (`to`, `from`, `field`, `value`) or a value out of range
   is refused, naming it. **Action:** check your manifests' `derive` before
   upgrading them.
-- **`WriteOutcome` has a new rejection reason, `forbidden`** (npm package):
-  `runWritePipeline` returns it when a restricted write's guard refuses the
-  stored or the new row. A host answers it with the same opaque 404 as a
-  missing document. An exhaustive `switch` over `reason` needs the case.
+- **Kernel (npm): `WriteOutcome` has a new rejection reason, `forbidden`, and
+  `WritePipelineInput` a new, provisional `guards?: WriteGuard[]`** (the type
+  is exported). `runWritePipeline` returns `forbidden` only when it is handed
+  `guards` and one refuses the stored or the new row, so code that passes
+  none never receives it; but an exhaustive `switch` over `reason` with a
+  `never` default no longer compiles until it has the case. A host answers it
+  with the same opaque 404 as a missing document. `getWriteAccess`, which
+  builds the guards from a collection's grants, stays in the platform for
+  now.
 - `serve:local`'s dev identity tokens are signed with a key the host makes at
   start (0.4.0 review S7). A token made up elsewhere, or kept from an earlier
   start, is refused and its caller is anonymous: after restarting serve:local,
