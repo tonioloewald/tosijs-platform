@@ -21,7 +21,9 @@
  * that does not answer /health with this commit is rolled back to .prev.
  * The commit is built into the executable, so a stale binary or another
  * service on the port cannot pass for it; a dirty tree is refused, since its
- * commit would not describe what was built.
+ * commit would not describe what was built. Then scripts/verify-rooms.ts
+ * plays a short game through the public address: guests, a room, a message
+ * each way, a refusal, the close.
  */
 import { $ } from 'bun'
 import { MAKE_STAGE, STAGE_PATTERN, STAGED_BINARY, remoteScript } from './rooms-host-remote'
@@ -127,9 +129,12 @@ for (let i = 0; i < 20 && !healthy; i++) {
   )
   if (!healthy) await Bun.sleep(1500)
 }
-console.log(
-  healthy
-    ? `live: https://${HOSTNAME} (commit ${commit})`
-    : `the service runs, but https://${HOSTNAME}/health does not answer as commit ${commit} yet (certificate?)`
-)
-process.exit(healthy ? 0 : 1)
+if (!healthy) {
+  console.log(`the service runs, but https://${HOSTNAME}/health does not answer as commit ${commit} yet (certificate?)`)
+  process.exit(1)
+}
+console.log(`live: https://${HOSTNAME} (commit ${commit})\n`)
+// /health says the right executable answers; this says it works through
+// Caddy the way a game uses it (scripts/verify-rooms.ts).
+const verified = await $`bun ${`${import.meta.dir}/verify-rooms.ts`} ${`https://${HOSTNAME}`}`.nothrow()
+process.exit(verified.exitCode)

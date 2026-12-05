@@ -162,6 +162,11 @@ describe('limits', () => {
   })
 })
 
+/** Every microtask queued so far has run: refusals and joins are sent in them. */
+const settled = async () => {
+  for (let i = 0; i < 5; i++) await Promise.resolve()
+}
+
 describe('one member cannot multiply their allowance with sockets (0.4.0 review S1)', () => {
   test('every connection a member holds in a room draws on one rate', async () => {
     const { join } = setup(async (room, token) => ({ ok: true, uid: token, limits: { perSecond: 5 } }))
@@ -181,13 +186,37 @@ describe('one member cannot multiply their allowance with sockets (0.4.0 review 
     // A connection that left frees its place.
     held[0].handle.closed()
     expect((await join('ada')).closes).toEqual([])
-    // Across rooms, the per-uid cap.
+    // Across rooms, the per-uid cap: try past it (0.5.0 review: the loop used
+    // to stop exactly at the cap, so a missing cap passed).
     const rooms = Math.ceil(CONNECTION_CAPS.perUid / CONNECTION_CAPS.perMemberInRoom) + 1
-    const results: Array<[number, string][]> = []
-    for (let r = 1; r < rooms; r++) {
-      for (let i = 0; i < CONNECTION_CAPS.perMemberInRoom; i++) results.push((await join('cy', `R${r}`)).closes)
+    const cy: Array<Awaited<ReturnType<typeof join>>> = []
+    for (let r = 1; r <= rooms; r++) {
+      for (let i = 0; i < CONNECTION_CAPS.perMemberInRoom; i++) cy.push(await join('cy', `R${r}`))
     }
-    expect(results.filter((c) => c.length === 0)).toHaveLength(CONNECTION_CAPS.perUid)
+    await settled()
+    expect(cy.filter((c) => c.closes.length === 0)).toHaveLength(CONNECTION_CAPS.perUid)
+    expect(cy.filter((c) => c.closes.length > 0).every((c) => c.closes[0][0] === CLOSE.refused)).toBe(true)
+    // Leaving gives the place back (the cap's count goes down as well as up).
+    cy.find((c) => c.closes.length === 0)!.handle.closed()
+    const again = await join('cy', `R${rooms + 1}`)
+    await settled()
+    expect(again.closes).toEqual([])
+  })
+
+  test('connecting and leaving many times leaks no place', async () => {
+    const { join, connect } = setup(async (room, token) => ({ ok: true, uid: token }))
+    for (let i = 0; i < CONNECTION_CAPS.perUid + 4; i++) {
+      const c = await join('dee', `R${i % 3}`)
+      await settled()
+      expect({ i, closes: c.closes }).toEqual({ i, closes: [] })
+      c.handle.closed()
+    }
+    for (let i = 0; i < CONNECTION_CAPS.pendingPerAddress + 5; i++) {
+      const c = connect('198.51.100.72')
+      await settled()
+      expect({ i, closes: c.closes }).toEqual({ i, closes: [] })
+      c.handle.closed()
+    }
   })
 
   test('sockets waiting to join are capped per address; a join frees its place', async () => {
@@ -197,16 +226,26 @@ describe('one member cannot multiply their allowance with sockets (0.4.0 review 
     const refused = connect('198.51.100.70')
     await Promise.resolve()
     expect(refused.closes).toEqual([[CLOSE.refused, 'too many connections waiting to join']])
-    // Another address is not affected.
-    expect(connect('198.51.100.71').closes).toEqual([])
+    // Another address is not affected. Each check waits for the microtask a
+    // refusal is sent in (0.5.0 review: read at once, these could not fail).
+    const other = connect('198.51.100.71')
+    await settled()
+    expect(other.closes).toEqual([])
     // One that joins is no longer waiting, so there is room again.
     waiting[0].say({ type: 'join', room: 'ROOM', token: 'ada' })
-    await Promise.resolve()
-    await Promise.resolve()
-    expect(connect('198.51.100.70').closes).toEqual([])
+    await settled()
+    const afterJoin = connect('198.51.100.70')
+    await settled()
+    expect(afterJoin.closes).toEqual([])
     // One that leaves without joining frees its place too.
     waiting[1].handle.closed()
-    expect(connect('198.51.100.70').closes).toEqual([])
+    const afterLeave = connect('198.51.100.70')
+    await settled()
+    expect(afterLeave.closes).toEqual([])
+    // And the address is full again.
+    const full = connect('198.51.100.70')
+    await settled()
+    expect(full.closes).toEqual([[CLOSE.refused, 'too many connections waiting to join']])
   })
 })
 

@@ -2,6 +2,17 @@
 
 # Changelog
 
+## Unreleased
+
+### Repository
+
+- `scripts/verify-rooms.ts` checks a running rooms host from outside the way
+  a game uses it: guests, a room, a message each way through the socket, a
+  refusal for a non-member, and the close. `deploy-rooms-host.ts --go` runs it
+  after the health check, and a test runs it against an in-process host. The
+  relay's connection-cap tests now try past each cap and wait for the
+  refusal, so removing a cap or its release fails them (0.5.0 review).
+
 ## 0.5.0 — 2026-12-05
 
 Rows relative to the caller: a visibility or write rule can compare a row to
