@@ -7,7 +7,7 @@
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore - bun:test types intermittently available
 import { describe, test, expect } from 'bun:test'
-import { rateLimitKeys, optionsResponse, CONNECTING_LIMIT_FACTOR } from './utilities'
+import { rateLimitKeys, optionsResponse } from './utilities'
 
 const HOSTED = '1.1 Firebase Hosting'
 
@@ -68,12 +68,14 @@ describe('the limiter', () => {
     expect(statuses).toEqual([200, 200, 200, 200, 200])
   })
 
-  test('a direct caller imitating Hosting is held by the ceiling on their real address', () => {
-    const ceiling = LIMIT.maxRequests * CONNECTING_LIMIT_FACTOR
-    const statuses = Array.from({ length: ceiling + 2 }, (_, n) =>
-      ask({ 'x-forwarded-for': `2001:db8:c::${n.toString(16)}, 2001:db8::40`, via: HOSTED })
-    )
-    expect(statuses.slice(0, ceiling).every((s) => s === 200)).toBe(true)
-    expect(statuses.slice(ceiling)).toEqual([429, 429])
+  test('one visitor flooding through a Hosting edge does not get the others behind it refused (0.5.0 review B1)', () => {
+    // Far past the per-client limit, and past the shared ceiling (30 times the
+    // limit) that used to be counted per edge, refused requests included.
+    const flood = Array.from({ length: 200 }, () => ask({ 'x-forwarded-for': '2001:db8:c::1, 2001:db8::40', via: HOSTED }))
+    expect(flood.slice(0, LIMIT.maxRequests).every((s) => s === 200)).toBe(true)
+    expect(flood.slice(LIMIT.maxRequests).every((s) => s === 429)).toBe(true)
+    // Bystanders behind the same edge, each well under their own limit.
+    const bystanders = [2, 3, 4].map((n) => ask({ 'x-forwarded-for': `2001:db8:c::${n}, 2001:db8::40`, via: HOSTED }))
+    expect(bystanders).toEqual([200, 200, 200])
   })
 })

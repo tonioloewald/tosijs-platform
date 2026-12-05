@@ -109,10 +109,17 @@ function cleanupRateLimitMap(windowMs: number): void {
  *   caller's own value is set aside. The rightmost is then an edge shared by
  *   every visitor behind it, and the leftmost is the client.
  *
- * `claimed` follows those rules. A direct caller can imitate the hosted shape,
- * so `connecting`, the rightmost entry nobody can forge, carries a second,
- * much higher ceiling: imitating Hosting buys a liar that ceiling, not
- * unlimited requests. Behind Caddy (the rooms host) the rightmost is Caddy's.
+ * The limit counts `claimed`. `connecting`, the rightmost entry nobody can
+ * forge, is the edge for hosted traffic; the rooms socket caps waiting sockets
+ * by it. Behind Caddy (the rooms host) the rightmost is Caddy's.
+ *
+ * A direct caller can still imitate the hosted shape and so choose `claimed`.
+ * A second, shared ceiling per `connecting` address used to bound that, but
+ * every visitor behind a Hosting edge shares its address, and refused
+ * requests counted against it: one client flooding through an edge got every
+ * other visitor behind it refused (0.5.0 review B1). Telling a real edge
+ * from an imitation needs the edge's own address checked (#3795), not a limit
+ * that innocent visitors share.
  */
 export function rateLimitKeys(
   headers: Record<string, unknown>,
@@ -125,9 +132,6 @@ export function rateLimitKeys(
   const hosted = /\bFirebase Hosting\b/i.test(String(headers.via ?? '')) && hops.length === 2
   return { claimed: hosted ? hops[0] : connecting, connecting }
 }
-
-/** The ceiling per connecting address, as a multiple of the per-client limit. */
-export const CONNECTING_LIMIT_FACTOR = 30
 
 /** Counts one request against `key`; true when it is over `max` in the window. */
 function overLimit(key: string, max: number, windowMs: number, now: number): { over: boolean; entry: { count: number; windowStart: number } } {
@@ -146,19 +150,17 @@ function checkRateLimit(
   res: Response,
   config: RateLimitConfig = DEFAULT_RATE_LIMIT
 ): boolean {
-  const { claimed, connecting } = rateLimitKeys(req.headers as Record<string, unknown>, req.ip)
+  const { claimed } = rateLimitKeys(req.headers as Record<string, unknown>, req.ip)
   const now = Date.now()
 
   // Cleanup old entries occasionally
   cleanupRateLimitMap(config.windowMs)
 
-  // The unforgeable address first, with its high ceiling (see rateLimitKeys).
-  const wide = overLimit(`connecting:${connecting}`, config.maxRequests * CONNECTING_LIMIT_FACTOR, config.windowMs, now)
-  const narrow = overLimit(`client:${claimed}`, config.maxRequests, config.windowMs, now)
-  const entry = narrow.entry
+  // One bucket, the client's own: nothing other visitors share (see rateLimitKeys).
+  const { over, entry } = overLimit(`client:${claimed}`, config.maxRequests, config.windowMs, now)
 
-  if (wide.over || narrow.over) {
-    const limited = wide.over ? wide.entry : narrow.entry
+  if (over) {
+    const limited = entry
     const retryAfter = Math.ceil((limited.windowStart + config.windowMs - now) / 1000)
     res.set('Retry-After', String(retryAfter))
     res.set('X-RateLimit-Limit', String(config.maxRequests))

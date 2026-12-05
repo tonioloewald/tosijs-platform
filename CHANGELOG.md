@@ -30,8 +30,11 @@
   address per request bypassed the 100-a-minute limit on every endpoint
   (verified on the sandbox). It now counts the entry Google appends, and, for
   a request through a Hosting rewrite (whose header Firebase Hosting rewrites
-  to client then edge), the client; a second, 30-times-higher ceiling per
-  connecting address bounds a caller who imitates Hosting. **Action:** deploy
+  to client then edge), the client. A caller who forges Hosting's headers on
+  a direct call can still choose the address counted; checking the edge's own
+  address closes that next (#3795). (For part of 2026-12-05, loewald.com ran a
+  shared ceiling per Hosting edge instead, which let one client get every
+  visitor behind its edge refused; 0.5.0 review B1.) **Action:** deploy
   functions.
 
 ### Added
