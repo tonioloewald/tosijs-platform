@@ -10,7 +10,7 @@ import { resolvePrincipal } from './collections/principal'
 import { dataStore } from './datastore'
 import { newDocId, type QueryOptions } from './collections/store'
 import { isHostingEdge } from './hosting-edges'
-import { clientKey } from './ip-ranges'
+import { clientKey, parseAddress } from './ip-ranges'
 
 // Re-export types for use in other modules
 export type { Request, Response }
@@ -123,6 +123,22 @@ function cleanupRateLimitMap(windowMs: number): void {
  * `connecting`. Both are per client (ip-ranges.ts clientKey): an IPv6 address
  * counts as its /64, which one subscriber holds whole.
  */
+let lastUnrecognised = 0
+/**
+ * Hosting's shape from somewhere that is not an edge: a forged header, or
+ * Google's ranges have moved and every visitor behind a new edge is now one
+ * client. Either is worth knowing, and at most once a minute (0.5.0 re-review).
+ */
+function noteUnrecognisedHosting(connecting: string): void {
+  const now = Date.now()
+  if (now - lastUnrecognised < 60_000) return
+  lastUnrecognised = now
+  log.warn(
+    `rate limit: a request in Firebase Hosting's shape came from ${connecting}, which is not a Hosting edge; ` +
+      'counted as a direct call (a forged header, or Google moved its ranges: bun scripts/refresh-hosting-edges.ts)'
+  )
+}
+
 export function rateLimitKeys(
   headers: Record<string, unknown>,
   ip: string | undefined
@@ -134,8 +150,11 @@ export function rateLimitKeys(
     return { claimed: key, connecting: key }
   }
   const connecting = hops[hops.length - 1]
-  const hosted =
-    hops.length === 2 && /\bFirebase Hosting\b/i.test(String(headers.via ?? '')) && isHostingEdge(connecting)
+  const hostedShape = hops.length === 2 && /\bFirebase Hosting\b/i.test(String(headers.via ?? ''))
+  // The client entry must be an address too: Hosting writes one, and anything
+  // else would be a key of the caller's choosing.
+  const hosted = hostedShape && isHostingEdge(connecting) && parseAddress(hops[0]) !== null
+  if (hostedShape && !hosted) noteUnrecognisedHosting(connecting)
   return { claimed: clientKey(hosted ? hops[0] : connecting), connecting: clientKey(connecting) }
 }
 

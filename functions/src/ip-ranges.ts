@@ -23,7 +23,12 @@ const WIDTH: Record<Family, number> = { 4: 32, 6: 128 }
 /** An address as a number and its family, or null. IPv4-mapped IPv6 is IPv4. */
 export function parseAddress(ip: string): { family: Family; value: bigint } | null {
   const text = ip.trim()
-  if (isIP(text) === 4) return { family: 4, value: BigInt(ipv4ToInt(text)) }
+  // Decided before any parsing: this reads raw header text, and egress.ts's
+  // IPv6 parser runs a regex that is slow on long digit runs (0.5.0 re-review).
+  if (text.length > 64) return null
+  const kind = isIP(text.split('%')[0])
+  if (kind === 4) return { family: 4, value: BigInt(ipv4ToInt(text)) }
+  if (kind !== 6) return null
   const groups = ipv6Groups(text)
   if (!groups) return null
   if (groups.slice(0, 5).every((g) => g === 0) && groups[5] === 0xffff) {

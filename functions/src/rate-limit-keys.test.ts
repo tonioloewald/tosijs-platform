@@ -10,6 +10,7 @@
 // @ts-ignore - bun:test types intermittently available
 import { describe, test, expect } from 'bun:test'
 import { rateLimitKeys, optionsResponse } from './utilities'
+import { setLogSink } from './log'
 import { HOSTING_EDGES } from './hosting-edges.data'
 import { edgesFrom, isHostingEdge, refreshHostingEdges, resetHostingEdges, GOOGLE_RANGES_URL } from './hosting-edges'
 import { clientKey, contains, rangeSet } from './ip-ranges'
@@ -53,6 +54,37 @@ describe('rateLimitKeys', () => {
     expect(clientKey('2001:db8:a:b::9')).toBe('2001:db8:a:b::/64')
     expect(clientKey('::ffff:198.51.100.7')).toBe('198.51.100.7')
     expect(rateLimitKeys({ 'x-forwarded-for': '2001:db8:a:b::1' }, undefined).claimed).toBe('2001:db8:a:b::/64')
+  })
+
+  test("through a real edge, a client entry that is not an address is not taken as the client", () => {
+    for (const forged of ['bob', 'client:anything', '9'.repeat(70)]) {
+      expect(rateLimitKeys({ 'x-forwarded-for': `${forged}, ${EDGE}`, via: HOSTED }, undefined).claimed).toBe(EDGE)
+    }
+  })
+
+  test('hostile header text is refused quickly, before any parsing (0.5.0 re-review)', () => {
+    const start = performance.now()
+    for (const hostile of ['1'.repeat(64_000), `${'1:'.repeat(7000)}1.2.3.4`, '::'.repeat(5000)]) {
+      expect(rateLimitKeys({ 'x-forwarded-for': `${hostile}, ${EDGE}`, via: HOSTED }, undefined).claimed).toBe(EDGE)
+      expect(rateLimitKeys({ 'x-forwarded-for': hostile }, undefined).claimed).toBe(hostile)
+    }
+    expect(performance.now() - start).toBeLessThan(50)
+  })
+
+  test("Hosting's shape from a non-edge is logged, at most once a minute", () => {
+    const warned: string[] = []
+    const realNow = Date.now
+    // Past any minute an earlier test in this process used up.
+    Date.now = () => realNow() + 10 * 60_000
+    setLogSink({ ...console, warn: (...args: unknown[]) => warned.push(String(args[0])) })
+    try {
+      rateLimitKeys({ 'x-forwarded-for': '203.0.113.1, 198.51.100.77', via: HOSTED }, undefined)
+      rateLimitKeys({ 'x-forwarded-for': '203.0.113.2, 198.51.100.78', via: HOSTED }, undefined)
+    } finally {
+      setLogSink(console)
+      Date.now = realNow
+    }
+    expect(warned.filter((w) => w.includes('not a Hosting edge'))).toHaveLength(1)
   })
 
   test('no header: the socket address, or unknown', () => {
