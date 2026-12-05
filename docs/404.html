@@ -37,12 +37,12 @@
   <meta property="og:description" content="A JSON manifest becomes collections, schemas and access rules on a running host: Firebase, or one Bun process on SQLite." />
   <meta property="og:url" content="https://service-compris.tosijs.net/" />
   <meta name="twitter:card" content="summary" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/","description":"A JSON manifest becomes collections, schemas and access rules on a running host: Firebase, or one Bun process on SQLite.","inLanguage":"en","dateModified":"2026-12-05T00:21:42+02:00"}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/","description":"A JSON manifest becomes collections, schemas and access rules on a running host: Firebase, or one Bun process on SQLite.","inLanguage":"en","dateModified":"2026-12-05T09:01:07+02:00"}</script>
   <link rel="icon" href="service-compris.png" />
 <script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="no-code"</script>
 </head>
 <body>
-  <tosi-doc-system docs="docs.json?v=93eefdacb7f7" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
+  <tosi-doc-system docs="docs.json?v=a0b39049cb83" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
   <article class="doc-content" data-doc="README.md">
 <p class="doc-not-found" role="status">404: there's nothing at <code id="not-found-path">this address</code>.<span id="not-found-closest"></span> Here's the home page instead.</p>
 <!--{"title": "service-compris", "pin": "top", "order": 0, "headTitle": "service-compris: a host from a JSON manifest", "description": "A JSON manifest becomes collections, schemas and access rules on a running host: Firebase, or one Bun process on SQLite."}-->
@@ -59,17 +59,17 @@ RBAC, a write pipeline, role resolution and file-storage decisions, with no I/O 
 (<code>service-compris/assets</code>, the asset manager, is the one part with a DOM). The <strong>repository</strong> is a
 host you can deploy onto a blank Firebase project, claim without anyone handing you a secret,
 install a library onto from a JSON manifest, store files in, and give an agent its own scoped identity. Two
-production hosts run it: tosijs-virta&#39;s and loewald.com. Start at <strong><a href="BETA.md">BETA.md</a></strong> (the
+production hosts run it: tosijs-virta&#39;s and loewald.com. Start at <strong><a href="https://service-compris.tosijs.net/BETA">BETA.md</a></strong> (the
 host walkthrough, including what is deliberately not ready yet). Upgrading a host from 0.3.0:
-see &quot;Upgrading a host&quot; in the <a href="CHANGELOG.md">CHANGELOG</a>&#39;s 0.4.0 entry. Orientation for agents:
-<a href="llms.txt">llms.txt</a>.</p>
+see &quot;Upgrading a host&quot; in the <a href="https://service-compris.tosijs.net/CHANGELOG">CHANGELOG</a>&#39;s 0.4.0 entry. Orientation for agents:
+<a href="https://service-compris.tosijs.net/llms.txt">llms.txt</a>.</p>
 </blockquote>
 <h2 id="what-the-npm-package-actually-is">What the npm package actually is</h2>
 <p><strong>The decision kernel of a backend, not a server.</strong> It does not talk to a database, serve HTTP, or
 authenticate anyone. Given a principal, a collection config, and a proposed write, it tells you what
 should happen — and nothing else.</p>
-<p>It is pure, dependency-injected, and has no vendor in it: the same code runs in a unit test, in a
-Firebase function, or in front of Postgres, because it does no I/O at all. This repository&#39;s own
+<p>The root import is pure, dependency-injected, and has no vendor in it: the same code runs in a unit
+test, in a Firebase function, or in front of Postgres, because it does no I/O at all. This repository&#39;s own
 host runs its writes and access decisions through exactly this package.</p>
 <pre><code class="language-ts" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> runWritePipeline<span class="token punctuation">,</span> getMethodAccess<span class="token punctuation">,</span> <span class="token constant">ROLES</span><span class="token punctuation">,</span> <span class="token constant">ALL</span><span class="token punctuation">,</span> <span class="token keyword">type</span> <span class="token class-name">CollectionMap</span> <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'service-compris'</span>
 
@@ -111,13 +111,18 @@ opaque denials so a protected resource does not confirm its own existence.</li>
 able to reason about, and reasoning about them should not require standing anything up.</p>
 <h2 id="extensions">Extensions</h2>
 <p>Content management is part of almost any web app, so its pieces ship from here as <strong>installable
-extensions</strong> (D28): a manifest a host installs, plus components for the browser. They are separate
+extensions</strong>: a manifest a host installs, plus components for the browser. (That is decision D28 in
+<a href="https://service-compris.tosijs.net/DECISIONS">DECISIONS.md</a>: the blog and the asset manager stay in this repository as extensions of
+the core, and the core must not special-case them.) They are separate
 imports, so the root import stays pure and DOM-free.</p>
 <ul>
 <li><strong><code>service-compris/assets</code></strong> — the asset manager. <code>&lt;asset-manager&gt;</code> lists, uploads, renames and
 deletes files and inserts them into an editor; <code>blobFiles()</code> connects it to a host&#39;s storage areas;
 <code>service-compris/assets/manifest.json</code> installs two of them (<code>assets:public</code>, <code>assets:private</code>).
-Needs <code>tosijs</code> and <code>tosijs-ui</code> (optional peer dependencies).</li>
+Needs <code>tosijs</code> and <code>tosijs-ui</code> (optional peer dependencies). Install the manifest on the host
+first: from a checkout of this repository, <code>bun scripts/install-manifest.js extensions/assets/manifest.json --production</code> (<code>--alias &lt;sandbox&gt;</code> for a sandbox), or POST it to
+the host&#39;s <code>/install</code> as a configurator (<a href="https://service-compris.tosijs.net/BETA">BETA.md</a>, &quot;Install it&quot;). Until then, listing an
+area answers 404.</li>
 </ul>
 <pre><code class="language-ts" data-highlighted><span class="token keyword">import</span> <span class="token punctuation">{</span> assetManager<span class="token punctuation">,</span> blobFiles <span class="token punctuation">}</span> <span class="token keyword">from</span> <span class="token string">'service-compris/assets'</span>
 
@@ -128,10 +133,11 @@ document<span class="token punctuation">.</span>body<span class="token punctuati
   <span class="token punctuation">}</span><span class="token punctuation">)</span>
 <span class="token punctuation">)</span>
 </code></pre>
-<p>The blog follows the same way.</p>
+<p>The blog is next. Its manifest is in this repository (<code>manifests/blog.json</code>, which gives a host
+<code>blog:post</code> and <code>blog:page</code>); its components are not published yet.</p>
 <h2 id="what-it-does-not-give-you">What it does <em>not</em> give you</h2>
 <p>The root import has no storage, no HTTP, no auth, no realtime. Those belong to the deployable platform in this
-repository (not published to npm): clone it and follow <a href="BETA.md">BETA.md</a> to stand up a host. The
+repository (not published to npm): clone it and follow <a href="https://service-compris.tosijs.net/BETA">BETA.md</a> to stand up a host. The
 npm package is the piece of that backend that can be audited on its own.</p>
 <h2 id="stability">Stability</h2>
 <p><strong>0.2.x.</strong> Settled, and changed within 0.2.x only to fix bugs: the exports, the <code>WriteOutcome</code>
@@ -142,14 +148,16 @@ exhaustive <code>switch</code>. Still provisional, and each will change the API 
 <p><strong>Upgrading from 0.1.0</strong> changes authorization results: the access map is now a lattice join (0.1.0
 let the last matching role win), token caveats deny, and <code>WriteOutcome</code> has new reasons. 0.1.0 also
 could not be imported under Node ESM at all. The CHANGELOG&#39;s 0.2.0 entry lists every change.</p>
+<p><strong><code>service-compris/assets</code> is provisional</strong>: it may change in any minor release until it is
+declared settled here.</p>
 <p>One current limitation worth knowing: a <code>write</code> permission that is not <code>ALL</code> is <strong>denied</strong>, not
 strained. The write path cannot yet enforce a field-level write restriction, and refusing is the
 honest answer — silently dropping fields an author submitted is data loss wearing a permission&#39;s
 clothes. Schema-valued write permissions replace this.</p>
 <h2 id="design">Design</h2>
-<p>The reasoning behind this is written down rather than folklore — see <a href="DECISIONS.md"><code>DECISIONS.md</code></a>,
-a dated, append-only ledger, including the mistakes and retractions. <a href="PLATFORM.md"><code>PLATFORM.md</code></a> is
-the wider vision this is the first piece of, and <a href="SOVEREIGN.md"><code>SOVEREIGN.md</code></a> is what it would take
+<p>The reasoning behind this is written down rather than folklore — see <a href="https://service-compris.tosijs.net/DECISIONS"><code>DECISIONS.md</code></a>,
+a dated, append-only ledger, including the mistakes and retractions. <a href="https://github.com/tonioloewald/tosijs-platform/blob/main/PLATFORM.md"><code>PLATFORM.md</code></a> is
+the wider vision this is the first piece of, and <a href="https://github.com/tonioloewald/tosijs-platform/blob/main/SOVEREIGN.md"><code>SOVEREIGN.md</code></a> is what it would take
 to run the whole thing on a commodity server.</p>
 <p>This repository also runs <a href="https://loewald.com">loewald.com</a>, which is where the code gets its
 bruises.</p>
@@ -167,12 +175,9 @@ licence. What you make with it is yours.</p>
   <ul>
     <li><a class="doc-link current" href="./" aria-current="page">service-compris</a></li>
     <li><a class="doc-link" href="BETA/">Getting started</a></li>
-    <li><a class="doc-link" href="BLOG_COMPONENT/">Blog Component</a></li>
     <li><a class="doc-link" href="CLOUD_FUNCTIONS/">Cloud Functions</a></li>
     <li><a class="doc-link" href="ESM_MODULES/">ES Modules Endpoint</a></li>
-    <li><a class="doc-link" href="FIRESTORE_API/">Firestore REST API &amp; Security</a></li>
     <li><a class="doc-link" href="GEN_ENDPOINT/">LLM Generation Endpoint</a></li>
-    <li><a class="doc-link" href="PAGE_COMPONENT/">Page Component</a></li>
     <li><a class="doc-link" href="PREFETCH/">Prefetch &amp; SEO</a></li>
     <li><a class="doc-link" href="SCHEMA_VALIDATION/">Schema Validation</a></li>
     <li><a class="doc-link" href="STORED_ENDPOINT/">Storage File Endpoint</a></li>
@@ -190,7 +195,7 @@ licence. What you make with it is yours.</p>
   <script src="iife.js?v=6e91b274db43"></script>
 <script>
     ;(() => {
-      const slugs = ["BETA","BLOG_COMPONENT","CLOUD_FUNCTIONS","ESM_MODULES","FIRESTORE_API","GEN_ENDPOINT","PAGE_COMPONENT","PREFETCH","SCHEMA_VALIDATION","STORED_ENDPOINT","CHANGELOG","DECISIONS"]
+      const slugs = ["BETA","CLOUD_FUNCTIONS","ESM_MODULES","GEN_ENDPOINT","PREFETCH","SCHEMA_VALIDATION","STORED_ENDPOINT","CHANGELOG","DECISIONS"]
       const base = "/"
       const asked = decodeURIComponent(location.pathname)
       document.getElementById('not-found-path').textContent = asked

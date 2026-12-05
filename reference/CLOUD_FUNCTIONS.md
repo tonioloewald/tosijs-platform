@@ -2,6 +2,10 @@
 
 # Cloud Functions
 
+> **Older reference.** Written before the platform's pivot and not yet rewritten:
+> where it differs from [BETA.md](https://service-compris.tosijs.net/BETA) or
+> [llms.txt](https://service-compris.tosijs.net/llms.txt), those are right.
+
 This project uses Firebase Cloud Functions v2 (2nd generation) exclusively. V2 functions run on Cloud Run and provide better performance, concurrency, and importantly, native support for Secret Manager.
 
 ## Why v2 Functions?

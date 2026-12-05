@@ -1,5 +1,9 @@
 # LLM Generation Endpoint
 
+> **Older reference.** Written before the platform's pivot and not yet rewritten:
+> where it differs from [BETA.md](https://service-compris.tosijs.net/BETA) or
+> [llms.txt](https://service-compris.tosijs.net/llms.txt), those are right.
+
 The `/gen` endpoint provides a simple interface for LLM text generation using Gemini or ChatGPT models.
 
 > **Note**: This endpoint will be superseded by the `tosijs-agent` library which provides a more comprehensive agent-based approach.

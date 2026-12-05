@@ -42,6 +42,12 @@ and stops rather than pretending. Until you click it, nobody can sign in.
 (`bun run initial-deploy` is the older path. It predates the invoker-binding
 step below, so prefer the provisioner.)
 
+**To try it on your machine first,** with no Firebase project: `bun run
+serve:local` runs the whole platform in one Bun process, on SQLite and a files
+folder, at port 5001. Sign in as anyone at `/__dev/login` (this machine only).
+`bun run import:local -- <backup dir> [--data .local]` loads a `bun run backup`
+snapshot into it.
+
 Two operational things that will bite you otherwise, both learned the hard way:
 
 **Deploying afterwards: `bun run deploy`** (or `bun scripts/deploy.js --alias
@@ -162,6 +168,13 @@ Rules worth knowing before you write one:
   reporting success is the worst available outcome. Stored ajs is install v2.
 - **Schemas are checked for keywords the validator silently ignores.** If your
   schema uses one, the install is refused rather than accepted-and-unenforced.
+- **`derive` fills fields on each write**, in order: `slug` (`to`, `from`,
+  `when`: `"absent"` or `"always"`), `shortId` (`to`, `length` 1 to 64), `now`
+  (`to`), `principal` (`to`, `field`: `"uid"`, `"name"` or `"roleId"`, and
+  `required`) and `constant` (`to`, `value`). All but `constant` fill only an
+  empty field. With `"required": true`, `principal` refuses a write that would
+  leave the field empty: a byline must name someone. Each op takes only its
+  own keys, so a misspelled one is refused at install, not ignored.
 - **Which rows a role sees is a `visible` rule** on its `read` or `list`:
   `{"field": "tags", "op": "includes", "value": "public"}`, combined with
   `all`/`any`. Put `"principal": "uid"` in place of `value` to compare a row to
@@ -172,15 +185,23 @@ Rules worth knowing before you write one:
   grant with that rule is enough for per-account data; anonymous matches
   nothing. A rule with a key the platform doesn't know, or a comparison with
   nothing to compare to, is refused at install.
+- **Every level of a rule takes only its own keys**: a rule `role`, `read`,
+  `list`, `write`; a read or list grant `visible` and `project`; a write grant
+  `visible` and `accept`; a visibility node is one leaf, one `all` or one
+  `any`. Anything else is refused at install, and a grant installed before
+  that check refuses every row.
 - **Who may write which rows is a restricted `write` grant**: `{"visible":
   <rule>, "accept": <schema>}`. A write passes when the rule holds on the
   stored row (if any) and on the row being stored, and the schema accepts the
   content, so `{"visible": {"field": "owner", "op": "eq", "principal": "uid"},
   "accept": …}` on `public` lets each account write its own rows and nobody
-  else's. Someone else's row answers 404, like a missing one. Don't use a
+  else's. Someone else's row answers 404, like a missing one, to a read, an
+  update and a delete alike. Don't use a
   `public` `write: "ALL"` with `derive: principal` for this: the derive fills
   only a missing field, so anyone could name someone else as the owner. Ids
-  are first come, first served, so give rows fresh, unguessable ids (not the
+  are first come, first served, so a create says whether an id is taken: it
+  lands on a free id and answers 404 on a taken one, and a create the schema
+  refuses answers 400 on a free id. Give rows fresh, unguessable ids (not the
   uid) and find an account's rows by listing; and `unique` checks every row,
   including ones the caller cannot see.
 
@@ -237,6 +258,18 @@ under the same version is a `409`.
 
 **Revoking never drops rows.** The collections become unreachable; the documents
 stay. A re-install restores the same library to the same data.
+
+**The blog and the asset manager install the same way** (D28). They ship as
+manifests in this repo, and a host has them only once installed:
+
+```bash
+bun scripts/install-manifest.js manifests/blog.json --production
+# → blog:post, blog:page, and the storage areas blog:public and blog:private
+bun scripts/install-manifest.js extensions/assets/manifest.json --production
+# → the asset manager's storage areas, assets:public and assets:private
+```
+
+On a sandbox, use `--alias <yours>` in place of `--production`.
 
 ---
 
@@ -352,6 +385,7 @@ document`, and `400` with schema details all say what they mean.
 | | |
 |---|---|
 | `/docs?p=…` | `c` limit (default 10), `f` comma-separated fields, `o` order — `o=date(desc)` |
+| `modifiedAfter` | `/docs?p=virta:task&modifiedAfter=2026-12-05T09:00:00Z`: documents edited after that time, newest first. A date alone, or a time with `Z` or `±hh:mm`; a bare time is refused, since it would be read in the server's zone |
 | `field=value` lookups | `/doc?p=virta:task/slug=ship-it` — only for fields in `unique` or `tagFields` |
 | sub-collections | `virta:task/abc/comment/xyz` works; declaring one in a manifest does not yet |
 | reserved fields | `_id`, `_collection`, `_path` are stripped from writes. `_created`, `_modified`, `_seq`, `_by` are endpoint-managed — stamped on the document and **hidden from your schema**, so `additionalProperties: false` works. You cannot set them. |
@@ -537,10 +571,9 @@ Said plainly, because a release that oversells itself wastes your time:
 | **Large files** | Uploads pass through a Cloud Function, so 25 MB is the ceiling. Signed direct uploads to Cloud Storage for larger files do not exist yet. |
 | **Sub-collections in manifests** | A manifest declares one segment. `virta:task/comment` works at runtime but cannot be declared. |
 | **Composite (tuple) uniqueness** | Not supported. `unique: ["a", "b"]` makes each field unique **on its own**; there is no "the pair is unique" constraint. That would need a composite index, which is a deployment. |
-| **`docs.ts` query port** | `/docs` still queries Firestore directly; the substrate port (#7) covers writes only. |
 | **Stored ajs** | Install v2. Grounded on tjs-lang, re-validated per ROADMAP before anything is built on it. |
 | **10 of the 12 universal-endpoint invariants** | Still `test.todo` (`isWriteAllowed`, procedures, capability VM enforcement, observability). They are acceptance criteria, not passing tests, so don't read a green suite as covering them. The no-op and server-written envelope invariants are real tests now. |
-| **The platform's own rules as data** | A host can serve `post`, `page`, `role` and the rest from stored configs (`PLATFORM_CONFIGS_FROM_REGISTRY=true`; loewald.com does). It is **off by default**. Before turning it on, run `scripts/seed-registry.js --alias <a> --apply` and then `--check`: with the switch on and the registry unseeded, those collections are inaccessible. |
+| **The platform's own rules as data** | A host can serve `role`, `module`, `config` and the platform's other collections from stored configs (`PLATFORM_CONFIGS_FROM_REGISTRY=true`; loewald.com does). It is **off by default**. Before turning it on, run `scripts/seed-registry.js --alias <a> --apply` and then `--check`: with the switch on and the registry unseeded, those collections are inaccessible. |
 
 ## Where to push hardest
 

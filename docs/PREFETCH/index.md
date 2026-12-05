@@ -1,5 +1,9 @@
 # Prefetch & SEO
 
+> **Older reference.** Written before the platform's pivot and not yet rewritten:
+> where it differs from [BETA.md](https://service-compris.tosijs.net/BETA) or
+> [llms.txt](https://service-compris.tosijs.net/llms.txt), those are right.
+
 tosijs-platform provides server-side prefetching for fast initial loads and SEO-friendly content.
 
 ## How It Works

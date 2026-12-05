@@ -36,12 +36,12 @@
   <meta property="og:description" content="Stand up a host on a blank Firebase project, claim it, write a manifest and install it." />
   <meta property="og:url" content="https://service-compris.tosijs.net/BETA/" />
   <meta name="twitter:card" content="summary" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Getting started","description":"Stand up a host on a blank Firebase project, claim it, write a manifest and install it.","url":"https://service-compris.tosijs.net/BETA/","inLanguage":"en","dateModified":"2026-12-05T00:21:42+02:00","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Getting started","description":"Stand up a host on a blank Firebase project, claim it, write a manifest and install it.","url":"https://service-compris.tosijs.net/BETA/","inLanguage":"en","dateModified":"2026-12-05T09:44:23+02:00","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
   <link rel="icon" href="../service-compris.png" />
 <script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="no-code"</script>
 </head>
 <body>
-  <tosi-doc-system docs="../docs.json?v=93eefdacb7f7" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
+  <tosi-doc-system docs="../docs.json?v=a0b39049cb83" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
   <article class="doc-content" data-doc="BETA.md">
 <!--{"title": "Getting started", "pin": "top", "order": 1, "description": "Stand up a host on a blank Firebase project, claim it, write a manifest and install it."}-->
 
@@ -75,6 +75,10 @@ Firebase only provisions through console flows. The script prints the exact URL
 and stops rather than pretending. Until you click it, nobody can sign in.</p>
 <p>(<code>bun run initial-deploy</code> is the older path. It predates the invoker-binding
 step below, so prefer the provisioner.)</p>
+<p><strong>To try it on your machine first,</strong> with no Firebase project: <code>bun run serve:local</code> runs the whole platform in one Bun process, on SQLite and a files
+folder, at port 5001. Sign in as anyone at <code>/__dev/login</code> (this machine only).
+<code>bun run import:local -- &lt;backup dir&gt; [--data .local]</code> loads a <code>bun run backup</code>
+snapshot into it.</p>
 <p>Two operational things that will bite you otherwise, both learned the hard way:</p>
 <p><strong>Deploying afterwards: <code>bun run deploy</code></strong> (or <code>bun scripts/deploy.js --alias &lt;yours&gt;</code>). It deploys the WHOLE set in the right order: Firestore rules and
 indexes, then functions, storage rules and hosting. Then it checks from outside
@@ -170,6 +174,13 @@ ignored field — silently dropping the executable half of your manifest and
 reporting success is the worst available outcome. Stored ajs is install v2.</li>
 <li><strong>Schemas are checked for keywords the validator silently ignores.</strong> If your
 schema uses one, the install is refused rather than accepted-and-unenforced.</li>
+<li><strong><code>derive</code> fills fields on each write</strong>, in order: <code>slug</code> (<code>to</code>, <code>from</code>,
+<code>when</code>: <code>&quot;absent&quot;</code> or <code>&quot;always&quot;</code>), <code>shortId</code> (<code>to</code>, <code>length</code> 1 to 64), <code>now</code>
+(<code>to</code>), <code>principal</code> (<code>to</code>, <code>field</code>: <code>&quot;uid&quot;</code>, <code>&quot;name&quot;</code> or <code>&quot;roleId&quot;</code>, and
+<code>required</code>) and <code>constant</code> (<code>to</code>, <code>value</code>). All but <code>constant</code> fill only an
+empty field. With <code>&quot;required&quot;: true</code>, <code>principal</code> refuses a write that would
+leave the field empty: a byline must name someone. Each op takes only its
+own keys, so a misspelled one is refused at install, not ignored.</li>
 <li><strong>Which rows a role sees is a <code>visible</code> rule</strong> on its <code>read</code> or <code>list</code>:
 <code>{&quot;field&quot;: &quot;tags&quot;, &quot;op&quot;: &quot;includes&quot;, &quot;value&quot;: &quot;public&quot;}</code>, combined with
 <code>all</code>/<code>any</code>. Put <code>&quot;principal&quot;: &quot;uid&quot;</code> in place of <code>value</code> to compare a row to
@@ -179,13 +190,21 @@ without a role document holds no roles but still has a uid, so a <code>public</c
 grant with that rule is enough for per-account data; anonymous matches
 nothing. A rule with a key the platform doesn&#39;t know, or a comparison with
 nothing to compare to, is refused at install.</li>
+<li><strong>Every level of a rule takes only its own keys</strong>: a rule <code>role</code>, <code>read</code>,
+<code>list</code>, <code>write</code>; a read or list grant <code>visible</code> and <code>project</code>; a write grant
+<code>visible</code> and <code>accept</code>; a visibility node is one leaf, one <code>all</code> or one
+<code>any</code>. Anything else is refused at install, and a grant installed before
+that check refuses every row.</li>
 <li><strong>Who may write which rows is a restricted <code>write</code> grant</strong>: <code>{&quot;visible&quot;: &lt;rule&gt;, &quot;accept&quot;: &lt;schema&gt;}</code>. A write passes when the rule holds on the
 stored row (if any) and on the row being stored, and the schema accepts the
 content, so <code>{&quot;visible&quot;: {&quot;field&quot;: &quot;owner&quot;, &quot;op&quot;: &quot;eq&quot;, &quot;principal&quot;: &quot;uid&quot;}, &quot;accept&quot;: …}</code> on <code>public</code> lets each account write its own rows and nobody
-else&#39;s. Someone else&#39;s row answers 404, like a missing one. Don&#39;t use a
+else&#39;s. Someone else&#39;s row answers 404, like a missing one, to a read, an
+update and a delete alike. Don&#39;t use a
 <code>public</code> <code>write: &quot;ALL&quot;</code> with <code>derive: principal</code> for this: the derive fills
 only a missing field, so anyone could name someone else as the owner. Ids
-are first come, first served, so give rows fresh, unguessable ids (not the
+are first come, first served, so a create says whether an id is taken: it
+lands on a free id and answers 404 on a taken one, and a create the schema
+refuses answers 400 on a free id. Give rows fresh, unguessable ids (not the
 uid) and find an account&#39;s rows by listing; and <code>unique</code> checks every row,
 including ones the caller cannot see.</li>
 </ul>
@@ -231,6 +250,14 @@ normal (that is how an upgrade gets approved); re-POSTing <em>different</em> con
 under the same version is a <code>409</code>.</p>
 <p><strong>Revoking never drops rows.</strong> The collections become unreachable; the documents
 stay. A re-install restores the same library to the same data.</p>
+<p><strong>The blog and the asset manager install the same way</strong> (D28). They ship as
+manifests in this repo, and a host has them only once installed:</p>
+<pre><code class="language-bash" data-highlighted>bun scripts/install-manifest.js manifests/blog.json <span class="token parameter variable">--production</span>
+<span class="token comment"># → blog:post, blog:page, and the storage areas blog:public and blog:private</span>
+bun scripts/install-manifest.js extensions/assets/manifest.json <span class="token parameter variable">--production</span>
+<span class="token comment"># → the asset manager's storage areas, assets:public and assets:private</span>
+</code></pre>
+<p>On a sandbox, use <code>--alias &lt;yours&gt;</code> in place of <code>--production</code>.</p>
 <hr>
 <h2 id="4b-replicating-a-collection-and-committing-several-documents-at-once">4b. Replicating a collection, and committing several documents at once</h2>
 <p>Two things an event log needs, both opt-in per collection:</p>
@@ -321,6 +348,10 @@ proved access: <code>403 document already exists</code>, <code>403 cannot update
 <tbody><tr>
 <td><code>/docs?p=…</code></td>
 <td><code>c</code> limit (default 10), <code>f</code> comma-separated fields, <code>o</code> order — <code>o=date(desc)</code></td>
+</tr>
+<tr>
+<td><code>modifiedAfter</code></td>
+<td><code>/docs?p=virta:task&amp;modifiedAfter=2026-12-05T09:00:00Z</code>: documents edited after that time, newest first. A date alone, or a time with <code>Z</code> or <code>±hh:mm</code>; a bare time is refused, since it would be read in the server&#39;s zone</td>
 </tr>
 <tr>
 <td><code>field=value</code> lookups</td>
@@ -620,10 +651,6 @@ re-minted, never retrieved.</p>
 <td>Not supported. <code>unique: [&quot;a&quot;, &quot;b&quot;]</code> makes each field unique <strong>on its own</strong>; there is no &quot;the pair is unique&quot; constraint. That would need a composite index, which is a deployment.</td>
 </tr>
 <tr>
-<td><strong><code>docs.ts</code> query port</strong></td>
-<td><code>/docs</code> still queries Firestore directly; the substrate port (#7) covers writes only.</td>
-</tr>
-<tr>
 <td><strong>Stored ajs</strong></td>
 <td>Install v2. Grounded on tjs-lang, re-validated per ROADMAP before anything is built on it.</td>
 </tr>
@@ -633,7 +660,7 @@ re-minted, never retrieved.</p>
 </tr>
 <tr>
 <td><strong>The platform&#39;s own rules as data</strong></td>
-<td>A host can serve <code>post</code>, <code>page</code>, <code>role</code> and the rest from stored configs (<code>PLATFORM_CONFIGS_FROM_REGISTRY=true</code>; loewald.com does). It is <strong>off by default</strong>. Before turning it on, run <code>scripts/seed-registry.js --alias &lt;a&gt; --apply</code> and then <code>--check</code>: with the switch on and the registry unseeded, those collections are inaccessible.</td>
+<td>A host can serve <code>role</code>, <code>module</code>, <code>config</code> and the platform&#39;s other collections from stored configs (<code>PLATFORM_CONFIGS_FROM_REGISTRY=true</code>; loewald.com does). It is <strong>off by default</strong>. Before turning it on, run <code>scripts/seed-registry.js --alias &lt;a&gt; --apply</code> and then <code>--check</code>: with the switch on and the registry unseeded, those collections are inaccessible.</td>
 </tr>
 </tbody></table>
 <h2 id="where-to-push-hardest">Where to push hardest</h2>
@@ -649,12 +676,9 @@ same weakness discovered after adoption is a migration.</p>
   <ul>
     <li><a class="doc-link" href="../">service-compris</a></li>
     <li><a class="doc-link current" href="../BETA/" aria-current="page">Getting started</a></li>
-    <li><a class="doc-link" href="../BLOG_COMPONENT/">Blog Component</a></li>
     <li><a class="doc-link" href="../CLOUD_FUNCTIONS/">Cloud Functions</a></li>
     <li><a class="doc-link" href="../ESM_MODULES/">ES Modules Endpoint</a></li>
-    <li><a class="doc-link" href="../FIRESTORE_API/">Firestore REST API &amp; Security</a></li>
     <li><a class="doc-link" href="../GEN_ENDPOINT/">LLM Generation Endpoint</a></li>
-    <li><a class="doc-link" href="../PAGE_COMPONENT/">Page Component</a></li>
     <li><a class="doc-link" href="../PREFETCH/">Prefetch &amp; SEO</a></li>
     <li><a class="doc-link" href="../SCHEMA_VALIDATION/">Schema Validation</a></li>
     <li><a class="doc-link" href="../STORED_ENDPOINT/">Storage File Endpoint</a></li>

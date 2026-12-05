@@ -15,10 +15,10 @@ npm install service-compris
 > (`service-compris/assets`, the asset manager, is the one part with a DOM). The **repository** is a
 > host you can deploy onto a blank Firebase project, claim without anyone handing you a secret,
 > install a library onto from a JSON manifest, store files in, and give an agent its own scoped identity. Two
-> production hosts run it: tosijs-virta's and loewald.com. Start at **[BETA.md](BETA.md)** (the
+> production hosts run it: tosijs-virta's and loewald.com. Start at **[BETA.md](https://service-compris.tosijs.net/BETA)** (the
 > host walkthrough, including what is deliberately not ready yet). Upgrading a host from 0.3.0:
-> see "Upgrading a host" in the [CHANGELOG](CHANGELOG.md)'s 0.4.0 entry. Orientation for agents:
-> [llms.txt](llms.txt).
+> see "Upgrading a host" in the [CHANGELOG](https://service-compris.tosijs.net/CHANGELOG)'s 0.4.0 entry. Orientation for agents:
+> [llms.txt](https://service-compris.tosijs.net/llms.txt).
 
 ## What the npm package actually is
 
@@ -26,8 +26,8 @@ npm install service-compris
 authenticate anyone. Given a principal, a collection config, and a proposed write, it tells you what
 should happen — and nothing else.
 
-It is pure, dependency-injected, and has no vendor in it: the same code runs in a unit test, in a
-Firebase function, or in front of Postgres, because it does no I/O at all. This repository's own
+The root import is pure, dependency-injected, and has no vendor in it: the same code runs in a unit
+test, in a Firebase function, or in front of Postgres, because it does no I/O at all. This repository's own
 host runs its writes and access decisions through exactly this package.
 
 ```ts
@@ -75,13 +75,19 @@ able to reason about, and reasoning about them should not require standing anyth
 ## Extensions
 
 Content management is part of almost any web app, so its pieces ship from here as **installable
-extensions** (D28): a manifest a host installs, plus components for the browser. They are separate
+extensions**: a manifest a host installs, plus components for the browser. (That is decision D28 in
+[DECISIONS.md](https://service-compris.tosijs.net/DECISIONS): the blog and the asset manager stay in this repository as extensions of
+the core, and the core must not special-case them.) They are separate
 imports, so the root import stays pure and DOM-free.
 
 - **`service-compris/assets`** — the asset manager. `<asset-manager>` lists, uploads, renames and
   deletes files and inserts them into an editor; `blobFiles()` connects it to a host's storage areas;
   `service-compris/assets/manifest.json` installs two of them (`assets:public`, `assets:private`).
-  Needs `tosijs` and `tosijs-ui` (optional peer dependencies).
+  Needs `tosijs` and `tosijs-ui` (optional peer dependencies). Install the manifest on the host
+  first: from a checkout of this repository, `bun scripts/install-manifest.js
+  extensions/assets/manifest.json --production` (`--alias <sandbox>` for a sandbox), or POST it to
+  the host's `/install` as a configurator ([BETA.md](https://service-compris.tosijs.net/BETA), "Install it"). Until then, listing an
+  area answers 404.
 
 ```ts
 import { assetManager, blobFiles } from 'service-compris/assets'
@@ -94,12 +100,13 @@ document.body.append(
 )
 ```
 
-The blog follows the same way.
+The blog is next. Its manifest is in this repository (`manifests/blog.json`, which gives a host
+`blog:post` and `blog:page`); its components are not published yet.
 
 ## What it does *not* give you
 
 The root import has no storage, no HTTP, no auth, no realtime. Those belong to the deployable platform in this
-repository (not published to npm): clone it and follow [BETA.md](BETA.md) to stand up a host. The
+repository (not published to npm): clone it and follow [BETA.md](https://service-compris.tosijs.net/BETA) to stand up a host. The
 npm package is the piece of that backend that can be audited on its own.
 
 ## Stability
@@ -114,6 +121,9 @@ exhaustive `switch`. Still provisional, and each will change the API when it lan
 let the last matching role win), token caveats deny, and `WriteOutcome` has new reasons. 0.1.0 also
 could not be imported under Node ESM at all. The CHANGELOG's 0.2.0 entry lists every change.
 
+**`service-compris/assets` is provisional**: it may change in any minor release until it is
+declared settled here.
+
 One current limitation worth knowing: a `write` permission that is not `ALL` is **denied**, not
 strained. The write path cannot yet enforce a field-level write restriction, and refusing is the
 honest answer — silently dropping fields an author submitted is data loss wearing a permission's
@@ -121,9 +131,9 @@ clothes. Schema-valued write permissions replace this.
 
 ## Design
 
-The reasoning behind this is written down rather than folklore — see [`DECISIONS.md`](DECISIONS.md),
-a dated, append-only ledger, including the mistakes and retractions. [`PLATFORM.md`](PLATFORM.md) is
-the wider vision this is the first piece of, and [`SOVEREIGN.md`](SOVEREIGN.md) is what it would take
+The reasoning behind this is written down rather than folklore — see [`DECISIONS.md`](https://service-compris.tosijs.net/DECISIONS),
+a dated, append-only ledger, including the mistakes and retractions. [`PLATFORM.md`](https://github.com/tonioloewald/tosijs-platform/blob/main/PLATFORM.md) is
+the wider vision this is the first piece of, and [`SOVEREIGN.md`](https://github.com/tonioloewald/tosijs-platform/blob/main/SOVEREIGN.md) is what it would take
 to run the whole thing on a commodity server.
 
 This repository also runs [loewald.com](https://loewald.com), which is where the code gets its

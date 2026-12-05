@@ -19,10 +19,10 @@ npm install service-compris
 > (`service-compris/assets`, the asset manager, is the one part with a DOM). The **repository** is a
 > host you can deploy onto a blank Firebase project, claim without anyone handing you a secret,
 > install a library onto from a JSON manifest, store files in, and give an agent its own scoped identity. Two
-> production hosts run it: tosijs-virta's and loewald.com. Start at **[BETA.md](BETA.md)** (the
+> production hosts run it: tosijs-virta's and loewald.com. Start at **[BETA.md](https://service-compris.tosijs.net/BETA)** (the
 > host walkthrough, including what is deliberately not ready yet). Upgrading a host from 0.3.0:
-> see "Upgrading a host" in the [CHANGELOG](CHANGELOG.md)'s 0.4.0 entry. Orientation for agents:
-> [llms.txt](llms.txt).
+> see "Upgrading a host" in the [CHANGELOG](https://service-compris.tosijs.net/CHANGELOG)'s 0.4.0 entry. Orientation for agents:
+> [llms.txt](https://service-compris.tosijs.net/llms.txt).
 
 ## What the npm package actually is
 
@@ -30,8 +30,8 @@ npm install service-compris
 authenticate anyone. Given a principal, a collection config, and a proposed write, it tells you what
 should happen — and nothing else.
 
-It is pure, dependency-injected, and has no vendor in it: the same code runs in a unit test, in a
-Firebase function, or in front of Postgres, because it does no I/O at all. This repository's own
+The root import is pure, dependency-injected, and has no vendor in it: the same code runs in a unit
+test, in a Firebase function, or in front of Postgres, because it does no I/O at all. This repository's own
 host runs its writes and access decisions through exactly this package.
 
 ```ts
@@ -79,13 +79,19 @@ able to reason about, and reasoning about them should not require standing anyth
 ## Extensions
 
 Content management is part of almost any web app, so its pieces ship from here as **installable
-extensions** (D28): a manifest a host installs, plus components for the browser. They are separate
+extensions**: a manifest a host installs, plus components for the browser. (That is decision D28 in
+[DECISIONS.md](https://service-compris.tosijs.net/DECISIONS): the blog and the asset manager stay in this repository as extensions of
+the core, and the core must not special-case them.) They are separate
 imports, so the root import stays pure and DOM-free.
 
 - **`service-compris/assets`** — the asset manager. `<asset-manager>` lists, uploads, renames and
   deletes files and inserts them into an editor; `blobFiles()` connects it to a host's storage areas;
   `service-compris/assets/manifest.json` installs two of them (`assets:public`, `assets:private`).
-  Needs `tosijs` and `tosijs-ui` (optional peer dependencies).
+  Needs `tosijs` and `tosijs-ui` (optional peer dependencies). Install the manifest on the host
+  first: from a checkout of this repository, `bun scripts/install-manifest.js
+  extensions/assets/manifest.json --production` (`--alias <sandbox>` for a sandbox), or POST it to
+  the host's `/install` as a configurator ([BETA.md](https://service-compris.tosijs.net/BETA), "Install it"). Until then, listing an
+  area answers 404.
 
 ```ts
 import { assetManager, blobFiles } from 'service-compris/assets'
@@ -98,12 +104,13 @@ document.body.append(
 )
 ```
 
-The blog follows the same way.
+The blog is next. Its manifest is in this repository (`manifests/blog.json`, which gives a host
+`blog:post` and `blog:page`); its components are not published yet.
 
 ## What it does *not* give you
 
 The root import has no storage, no HTTP, no auth, no realtime. Those belong to the deployable platform in this
-repository (not published to npm): clone it and follow [BETA.md](BETA.md) to stand up a host. The
+repository (not published to npm): clone it and follow [BETA.md](https://service-compris.tosijs.net/BETA) to stand up a host. The
 npm package is the piece of that backend that can be audited on its own.
 
 ## Stability
@@ -118,6 +125,9 @@ exhaustive `switch`. Still provisional, and each will change the API when it lan
 let the last matching role win), token caveats deny, and `WriteOutcome` has new reasons. 0.1.0 also
 could not be imported under Node ESM at all. The CHANGELOG's 0.2.0 entry lists every change.
 
+**`service-compris/assets` is provisional**: it may change in any minor release until it is
+declared settled here.
+
 One current limitation worth knowing: a `write` permission that is not `ALL` is **denied**, not
 strained. The write path cannot yet enforce a field-level write restriction, and refusing is the
 honest answer — silently dropping fields an author submitted is data loss wearing a permission's
@@ -125,9 +135,9 @@ clothes. Schema-valued write permissions replace this.
 
 ## Design
 
-The reasoning behind this is written down rather than folklore — see [`DECISIONS.md`](DECISIONS.md),
-a dated, append-only ledger, including the mistakes and retractions. [`PLATFORM.md`](PLATFORM.md) is
-the wider vision this is the first piece of, and [`SOVEREIGN.md`](SOVEREIGN.md) is what it would take
+The reasoning behind this is written down rather than folklore — see [`DECISIONS.md`](https://service-compris.tosijs.net/DECISIONS),
+a dated, append-only ledger, including the mistakes and retractions. [`PLATFORM.md`](https://github.com/tonioloewald/tosijs-platform/blob/main/PLATFORM.md) is
+the wider vision this is the first piece of, and [`SOVEREIGN.md`](https://github.com/tonioloewald/tosijs-platform/blob/main/SOVEREIGN.md) is what it would take
 to run the whole thing on a commodity server.
 
 This repository also runs [loewald.com](https://loewald.com), which is where the code gets its
@@ -189,6 +199,12 @@ and stops rather than pretending. Until you click it, nobody can sign in.
 
 (`bun run initial-deploy` is the older path. It predates the invoker-binding
 step below, so prefer the provisioner.)
+
+**To try it on your machine first,** with no Firebase project: `bun run
+serve:local` runs the whole platform in one Bun process, on SQLite and a files
+folder, at port 5001. Sign in as anyone at `/__dev/login` (this machine only).
+`bun run import:local -- <backup dir> [--data .local]` loads a `bun run backup`
+snapshot into it.
 
 Two operational things that will bite you otherwise, both learned the hard way:
 
@@ -310,6 +326,13 @@ Rules worth knowing before you write one:
   reporting success is the worst available outcome. Stored ajs is install v2.
 - **Schemas are checked for keywords the validator silently ignores.** If your
   schema uses one, the install is refused rather than accepted-and-unenforced.
+- **`derive` fills fields on each write**, in order: `slug` (`to`, `from`,
+  `when`: `"absent"` or `"always"`), `shortId` (`to`, `length` 1 to 64), `now`
+  (`to`), `principal` (`to`, `field`: `"uid"`, `"name"` or `"roleId"`, and
+  `required`) and `constant` (`to`, `value`). All but `constant` fill only an
+  empty field. With `"required": true`, `principal` refuses a write that would
+  leave the field empty: a byline must name someone. Each op takes only its
+  own keys, so a misspelled one is refused at install, not ignored.
 - **Which rows a role sees is a `visible` rule** on its `read` or `list`:
   `{"field": "tags", "op": "includes", "value": "public"}`, combined with
   `all`/`any`. Put `"principal": "uid"` in place of `value` to compare a row to
@@ -320,15 +343,23 @@ Rules worth knowing before you write one:
   grant with that rule is enough for per-account data; anonymous matches
   nothing. A rule with a key the platform doesn't know, or a comparison with
   nothing to compare to, is refused at install.
+- **Every level of a rule takes only its own keys**: a rule `role`, `read`,
+  `list`, `write`; a read or list grant `visible` and `project`; a write grant
+  `visible` and `accept`; a visibility node is one leaf, one `all` or one
+  `any`. Anything else is refused at install, and a grant installed before
+  that check refuses every row.
 - **Who may write which rows is a restricted `write` grant**: `{"visible":
   <rule>, "accept": <schema>}`. A write passes when the rule holds on the
   stored row (if any) and on the row being stored, and the schema accepts the
   content, so `{"visible": {"field": "owner", "op": "eq", "principal": "uid"},
   "accept": …}` on `public` lets each account write its own rows and nobody
-  else's. Someone else's row answers 404, like a missing one. Don't use a
+  else's. Someone else's row answers 404, like a missing one, to a read, an
+  update and a delete alike. Don't use a
   `public` `write: "ALL"` with `derive: principal` for this: the derive fills
   only a missing field, so anyone could name someone else as the owner. Ids
-  are first come, first served, so give rows fresh, unguessable ids (not the
+  are first come, first served, so a create says whether an id is taken: it
+  lands on a free id and answers 404 on a taken one, and a create the schema
+  refuses answers 400 on a free id. Give rows fresh, unguessable ids (not the
   uid) and find an account's rows by listing; and `unique` checks every row,
   including ones the caller cannot see.
 
@@ -385,6 +416,18 @@ under the same version is a `409`.
 
 **Revoking never drops rows.** The collections become unreachable; the documents
 stay. A re-install restores the same library to the same data.
+
+**The blog and the asset manager install the same way** (D28). They ship as
+manifests in this repo, and a host has them only once installed:
+
+```bash
+bun scripts/install-manifest.js manifests/blog.json --production
+# → blog:post, blog:page, and the storage areas blog:public and blog:private
+bun scripts/install-manifest.js extensions/assets/manifest.json --production
+# → the asset manager's storage areas, assets:public and assets:private
+```
+
+On a sandbox, use `--alias <yours>` in place of `--production`.
 
 ---
 
@@ -500,6 +543,7 @@ document`, and `400` with schema details all say what they mean.
 | | |
 |---|---|
 | `/docs?p=…` | `c` limit (default 10), `f` comma-separated fields, `o` order — `o=date(desc)` |
+| `modifiedAfter` | `/docs?p=virta:task&modifiedAfter=2026-12-05T09:00:00Z`: documents edited after that time, newest first. A date alone, or a time with `Z` or `±hh:mm`; a bare time is refused, since it would be read in the server's zone |
 | `field=value` lookups | `/doc?p=virta:task/slug=ship-it` — only for fields in `unique` or `tagFields` |
 | sub-collections | `virta:task/abc/comment/xyz` works; declaring one in a manifest does not yet |
 | reserved fields | `_id`, `_collection`, `_path` are stripped from writes. `_created`, `_modified`, `_seq`, `_by` are endpoint-managed — stamped on the document and **hidden from your schema**, so `additionalProperties: false` works. You cannot set them. |
@@ -685,10 +729,9 @@ Said plainly, because a release that oversells itself wastes your time:
 | **Large files** | Uploads pass through a Cloud Function, so 25 MB is the ceiling. Signed direct uploads to Cloud Storage for larger files do not exist yet. |
 | **Sub-collections in manifests** | A manifest declares one segment. `virta:task/comment` works at runtime but cannot be declared. |
 | **Composite (tuple) uniqueness** | Not supported. `unique: ["a", "b"]` makes each field unique **on its own**; there is no "the pair is unique" constraint. That would need a composite index, which is a deployment. |
-| **`docs.ts` query port** | `/docs` still queries Firestore directly; the substrate port (#7) covers writes only. |
 | **Stored ajs** | Install v2. Grounded on tjs-lang, re-validated per ROADMAP before anything is built on it. |
 | **10 of the 12 universal-endpoint invariants** | Still `test.todo` (`isWriteAllowed`, procedures, capability VM enforcement, observability). They are acceptance criteria, not passing tests, so don't read a green suite as covering them. The no-op and server-written envelope invariants are real tests now. |
-| **The platform's own rules as data** | A host can serve `post`, `page`, `role` and the rest from stored configs (`PLATFORM_CONFIGS_FROM_REGISTRY=true`; loewald.com does). It is **off by default**. Before turning it on, run `scripts/seed-registry.js --alias <a> --apply` and then `--check`: with the switch on and the registry unseeded, those collections are inaccessible. |
+| **The platform's own rules as data** | A host can serve `role`, `module`, `config` and the platform's other collections from stored configs (`PLATFORM_CONFIGS_FROM_REGISTRY=true`; loewald.com does). It is **off by default**. Before turning it on, run `scripts/seed-registry.js --alias <a> --apply` and then `--check`: with the switch on and the registry unseeded, those collections are inaccessible. |
 
 ## Where to push hardest
 
@@ -704,469 +747,11 @@ Source: https://service-compris.tosijs.net/BETA/
 
 ---
 
-# Blog Component
-
-The built-in blog component (`src/blog.ts`) provides a complete blog system with editing, publishing, and SEO features.
-
-## Features
-
-- 📝 Markdown and HTML editing
-- 🖼️ Image uploads via asset manager
-- 🔗 SEO-friendly URLs with date-based paths
-- 📱 Responsive layout
-- 🌙 Dark mode support
-- 🔒 Role-based editing permissions
-- ⚡ Prefetch for fast loading
-- 🔍 Featured image extraction
-
-## Collection Definition
-
-The blog uses a `post` collection defined in `functions/src/blog.ts`:
-
-```typescript
-COLLECTIONS.post = {
-  unique: ['path'],
-  validate: async (post) => {
-    // Validation logic
-    if (!post.content?.trim()) {
-      return new Error('Post content is required')
-    }
-    return post
-  },
-  access: {
-    [ROLES.public]: {
-      read: async (post) => {
-        // Only show published posts (those with a date)
-        if (!post.date) {
-          return new Error('Post not published')
-        }
-        return post
-      },
-      list: async (post) => post.date ? post : undefined,
-    },
-    [ROLES.author]: {
-      read: ALL,
-      write: ALL,
-      list: ALL,
-    },
-  },
-}
-```
-
-### Post Document Structure
-
-```typescript
-interface Post {
-  id: string              // Auto-generated document ID
-  title: string           // Post title
-  path: string            // URL path (e.g., "my-first-post")
-  content: string         // Markdown or HTML content
-  format: 'markdown' | 'html'  // Content format
-  date?: string           // ISO date (presence = published)
-  author: string          // User ID of author
-  summary?: string        // Short description
-  keywords?: string[]     // Tags/keywords
-  imageUrl?: string       // Featured image URL
-}
-```
-
-## URL Structure
-
-Posts are accessible via date-based URLs:
-
-```
-/blog/2025/12/25/my-post-title
-```
-
-Or via query parameter:
-
-```
-/?p=post/path=my-post-title
-```
-
-The `postPathFromLocation()` function extracts the post path from the current URL.
-
-## Component Usage
-
-The blog component is a web component registered as `<xin-blog>`:
-
-```html
-<xin-blog></xin-blog>
-```
-
-It's typically loaded via the page component:
-
-```typescript
-xinPage({ page: { source: '<xin-blog></xin-blog>' } })
-```
-
-## Component Parts
-
-The blog component has several interactive parts accessible via `this.parts`:
-
-### `content` - Post Display
-
-The main content area showing the current post or post list.
-
-### `editor` - Edit Dialog
-
-Dialog for creating/editing posts. Includes:
-- Title input
-- Path input (auto-generated from title)
-- Content textarea (Markdown/HTML)
-- Format selector
-- Asset manager for uploads
-- Preview button
-- Publish/Save buttons
-
-### `assetManager` - File Uploads
-
-Embedded asset manager for uploading images to Cloud Storage.
-
-## State Management
-
-The component uses tosijs for reactive state:
-
-```typescript
-const { blog } = tosi({
-  blog: {
-    currentPost: {
-      id: null,
-      title: '',
-      content: '',
-      // ...
-    },
-    latestPosts: [],
-    recentPosts: [],
-  }
-})
-```
-
-State updates automatically trigger UI re-renders.
-
-## Key Methods
-
-### `loadPost(path: string)`
-
-Load a post by path:
-
-```typescript
-blog.loadPost('post/path=my-post')
-```
-
-### `editPost(post?: Post)`
-
-Open the editor:
-
-```typescript
-// Create new post
-blog.editPost()
-
-// Edit existing post
-blog.editPost(currentPost)
-```
-
-### `savePost()`
-
-Save the current post:
-
-```typescript
-await blog.savePost()
-```
-
-If `post.date` is set, the post is published.
-
-### `deletePost(id: string)`
-
-Delete a post:
-
-```typescript
-await blog.deletePost(postId)
-```
-
-### `onLinkClick(event: MouseEvent)`
-
-Handle internal link clicks for SPA navigation:
-
-```typescript
-// Attached to click events on post content
-blog.onLinkClick(event)
-```
-
-## Prefetch Integration
-
-The blog uses server-side prefetch to improve performance and SEO.
-
-In `functions/src/blog.ts`:
-
-```typescript
-onPrefetch(async (req, res, url, options) => {
-  // Fetch latest posts for homepage
-  const latestPosts = await getDocs(req, res, 'post', 6, false, 'date(desc)')
-  
-  // Fetch recent posts for sidebar
-  const recentPosts = await getDocs(
-    req, res, 
-    'post', 
-    30, 
-    ['title', 'date', 'path'], 
-    'date(desc)'
-  )
-  
-  // If viewing a specific post, fetch it
-  let currentPost = null
-  const match = url.pathname.match(/\/blog\/(\d{4})\/(\d{2})\/(\d{2})\/(.+)/)
-  if (match) {
-    const path = match[4]
-    currentPost = await getDoc(req, res, `post/path=${path}`)
-  }
-  
-  return {
-    latestPosts,
-    recentPosts,
-    currentPost,
-  }
-})
-```
-
-Client accesses prefetched data:
-
-```typescript
-import { prefetched } from './prefetched'
-
-blog.latestPosts = prefetched.latestPosts || []
-blog.currentPost = prefetched.currentPost || {}
-```
-
-## Caching
-
-Blog data is cached on the server for 1 hour:
-
-```typescript
-const BLOG_CACHE_DURATION = 3600 * 1000 // 1 hour
-
-if (
-  blogData.latestPosts.length === 0 ||
-  Date.now() - blogData.blogDataTimestamp > BLOG_CACHE_DURATION
-) {
-  // Refresh cache
-  blogData = await fetchLatestPosts()
-}
-```
-
-## SEO Features
-
-### Meta Tags
-
-The prefetch function updates meta tags for each post:
-
-```typescript
-options.title = `${post.title} | ${project.name}`
-options.description = post.summary || extractSummary(post.content)
-options.image = post.imageUrl || extractFirstImage(post.content)
-```
-
-### Sitemap
-
-Posts are included in the generated sitemap:
-
-```typescript
-// In functions/src/sitemap.ts
-const posts = await getDocs(req, res, 'post', false, ['path', 'date'])
-posts.forEach(post => {
-  sitemap.push({
-    url: `${baseUrl}/blog/${formatDate(post.date)}/${post.path}`,
-    lastmod: post.date,
-    changefreq: 'monthly',
-  })
-})
-```
-
-## Featured Images
-
-The blog automatically extracts the first image from post content:
-
-```typescript
-function extractFirstImage(content: string): string | null {
-  const imgMatch = content.match(/<img[^>]+src="([^"]+)"/)
-  if (imgMatch) return imgMatch[1]
-  
-  const mdMatch = content.match(/!\[.*?\]\((.*?)\)/)
-  if (mdMatch) return mdMatch[1]
-  
-  return null
-}
-```
-
-## Editing Flow
-
-1. User clicks "New Post" or "Edit" button
-2. `editPost()` opens dialog with asset manager
-3. User writes content in Markdown or HTML
-4. User uploads images via asset manager
-5. Asset URLs are inserted into content
-6. User clicks "Publish" (sets date) or "Save Draft"
-7. `savePost()` validates and saves via REST API
-8. Post appears immediately (or on refresh for new posts)
-
-## Customization
-
-### Change URL Pattern
-
-Edit `postPathFromLocation()` to use different URL structure:
-
-```typescript
-// Current: /blog/YYYY/MM/DD/slug
-// Custom: /posts/slug
-
-postPathFromLocation() {
-  const match = location.pathname.match(/^\/posts\/(.+)$/)
-  return match ? `post/path=${match[1]}` : null
-}
-```
-
-Update prefetch and sitemap accordingly.
-
-### Change Post Collection
-
-1. Update collection name in `COLLECTIONS`
-2. Update client code references to `fb.service.post`
-3. Update prefetch queries
-
-### Custom Fields
-
-Add fields to the post interface:
-
-```typescript
-// In validation
-validate: async (post) => {
-  post.readingTime = calculateReadingTime(post.content)
-  post.category = post.category || 'uncategorized'
-  return post
-}
-```
-
-Update editor UI to include new fields.
-
-### Styling
-
-The blog inherits from the global theme in `src/style.ts`.
-
-Override specific styles:
-
-```typescript
-const blogStyles = css`
-  .blog-post {
-    max-width: 800px;
-    margin: 0 auto;
-  }
-  
-  .blog-post h1 {
-    font-size: 2.5rem;
-    color: var(--text-color);
-  }
-`
-```
-
-## Markdown Rendering
-
-Posts use the `marked` library for Markdown:
-
-```typescript
-import { marked } from 'marked'
-
-const html = marked(post.content)
-```
-
-Configure marked options in `functions/package.json` dependencies or create a custom renderer.
-
-## Asset Management
-
-Images are uploaded to Firebase Cloud Storage:
-
-```
-/blog/{filename}
-```
-
-Storage rules (in `storage.rules`):
-
-```
-match /blog/{filename} {
-  allow read: if true;
-  allow write: if request.auth != null;
-}
-```
-
-The asset manager component handles:
-- File selection
-- Upload progress
-- URL generation
-- Insertion into content
-
-## Performance Tips
-
-1. **Limit post queries** - Don't load all posts at once
-2. **Use field filtering** - Only fetch needed fields for lists
-3. **Enable caching** - Server-side cache reduces Firestore reads
-4. **Lazy load images** - Use loading="lazy" on images
-5. **Prefetch data** - SSR prefetch reduces client queries
-
-## Example: Adding Categories
-
-1. **Update collection:**
-
-```typescript
-// functions/src/blog.ts
-COLLECTIONS.post = {
-  validate: async (post) => {
-    post.category = post.category || 'general'
-    return post
-  },
-  // ... rest of config
-}
-```
-
-2. **Update editor:**
-
-```typescript
-// src/blog.ts
-content() {
-  return div(
-    label('Category'),
-    select(
-      { bindValue: 'blog.currentPost.category' },
-      option({ value: 'general' }, 'General'),
-      option({ value: 'tech' }, 'Technology'),
-      option({ value: 'design' }, 'Design'),
-    ),
-    // ... rest of editor
-  )
-}
-```
-
-3. **Add category pages:**
-
-```typescript
-loadCategory(category: string) {
-  const categoryPosts = prefetched.latestPosts.filter(
-    p => p.category === category
-  )
-  blog.currentPosts = categoryPosts
-}
-```
-
-## Further Reading
-
-- [functions/src/blog.ts](../functions/src/blog.ts) - Server-side blog logic
-- [src/blog.ts](../src/blog.ts) - Client-side blog component
-- [FIRESTORE_API.md](./FIRESTORE_API.md) - REST API documentation
-- [PREFETCH.md](./PREFETCH.md) - Prefetch and SEO
-
-Source: https://service-compris.tosijs.net/BLOG_COMPONENT/
-
----
-
 # Cloud Functions
+
+> **Older reference.** Written before the platform's pivot and not yet rewritten:
+> where it differs from [BETA.md](https://service-compris.tosijs.net/BETA) or
+> [llms.txt](https://service-compris.tosijs.net/llms.txt), those are right.
 
 This project uses Firebase Cloud Functions v2 (2nd generation) exclusively. V2 functions run on Cloud Run and provide better performance, concurrency, and importantly, native support for Secret Manager.
 
@@ -1361,6 +946,10 @@ Source: https://service-compris.tosijs.net/CLOUD_FUNCTIONS/
 ---
 
 # ES Modules Endpoint
+
+> **Older reference.** Written before the platform's pivot and not yet rewritten:
+> where it differs from [BETA.md](https://service-compris.tosijs.net/BETA) or
+> [llms.txt](https://service-compris.tosijs.net/llms.txt), those are right.
 
 tosijs-platform provides a `/esm` endpoint for serving JavaScript ES modules stored in Firestore. This enables dynamic code loading without deploying new builds.
 
@@ -1569,571 +1158,11 @@ Source: https://service-compris.tosijs.net/ESM_MODULES/
 
 ---
 
-# Firestore REST API & Security
-
-tosijs-platform provides a secure REST API for Firestore access through Cloud Functions. This approach keeps your client bundle small and centralizes security logic on the server.
-
-## Why REST Instead of Firestore SDK?
-
-**Traditional Approach (Firestore SDK in browser):**
-- ❌ Large bundle size (~300KB+ for Firebase SDK)
-- ❌ Security rules in separate `.rules` file
-- ❌ Limited validation capabilities
-- ❌ Hard to implement field-level permissions
-
-**tosijs-platform Approach (REST API via Cloud Functions):**
-- ✅ Tiny client code (just fetch calls)
-- ✅ Server-side validation and transformation
-- ✅ Fine-grained access control (role-based, field-level)
-- ✅ TypeScript throughout
-- ✅ Easy to test and debug
-
-## Endpoints
-
-### `/doc` - Single Document Operations
-
-CRUD operations for individual documents.
-
-#### GET - Read Document
-
-```typescript
-// Client code
-const post = await fb.service.post['post-id'].get()
-
-// Equivalent to
-GET /doc/post/post-id
-Authorization: Bearer <firebase-id-token>
-```
-
-**Access Control:**
-1. Checks user roles
-2. Finds highest role with `read` permission
-3. Applies read filter (field masking, transformation)
-4. Returns filtered document or error
-
-#### POST - Create Document
-
-```typescript
-// Client code
-const newPost = await fb.service.post.post({
-  title: 'My Post',
-  content: 'Hello world',
-})
-
-// Equivalent to
-POST /doc/post
-Authorization: Bearer <firebase-id-token>
-Content-Type: application/json
-
-{
-  "title": "My Post",
-  "content": "Hello world"
-}
-```
-
-**Processing:**
-1. Validates data via collection's `validate()` function
-2. Checks unique field constraints
-3. Verifies user has `write` permission
-4. Creates document with auto-generated ID
-5. Returns created document
-
-#### PUT - Replace Document
-
-```typescript
-// Client code
-await fb.service.post['post-id'].put({
-  title: 'Updated Title',
-  content: 'New content',
-})
-
-// Equivalent to
-PUT /doc/post/post-id
-Authorization: Bearer <firebase-id-token>
-Content-Type: application/json
-
-{
-  "title": "Updated Title",
-  "content": "New content"
-}
-```
-
-**Processing:**
-1. Validates new data
-2. Checks unique constraints (excluding current doc)
-3. Verifies write permission
-4. Replaces entire document
-5. Returns updated document
-
-#### PATCH - Update Document
-
-```typescript
-// Client code
-await fb.service.post['post-id'].patch({
-  title: 'Just update the title',
-})
-
-// Equivalent to
-PATCH /doc/post/post-id
-Authorization: Bearer <firebase-id-token>
-Content-Type: application/json
-
-{
-  "title": "Just update the title"
-}
-```
-
-**Processing:**
-1. Fetches existing document
-2. Merges with provided fields
-3. Validates merged data
-4. Checks unique constraints
-5. Updates document
-6. Returns updated document
-
-#### DELETE - Delete Document
-
-```typescript
-// Client code
-await fb.service.post['post-id'].delete()
-
-// Equivalent to
-DELETE /doc/post/post-id
-Authorization: Bearer <firebase-id-token>
-```
-
-**Processing:**
-1. Verifies write permission
-2. Deletes document
-3. Returns success
-
-### `/docs` - Collection Queries
-
-Query and list documents from a collection.
-
-#### GET - List Documents
-
-```typescript
-// Client code
-const posts = await fb.service.post.get()
-
-// With limit
-const latest = await fb.service.post.get(10)
-
-// With specific fields
-const titles = await fb.service.post.get(10, ['title', 'date'])
-
-// With sorting
-const byDate = await fb.service.post.get(10, false, 'date(desc)')
-
-// Equivalent to
-GET /docs/post?limit=10&fields=title,date&sort=date(desc)
-Authorization: Bearer <firebase-id-token>
-```
-
-**Parameters:**
-- `limit` - Maximum number of documents (default: 100)
-- `fields` - Array of field names or `false` for all fields
-- `sort` - Sort expression: `field(asc)` or `field(desc)`
-
-**Processing:**
-1. Checks `list` permission for user's role
-2. Applies list filter to each document
-3. Filters out documents that return errors
-4. Applies field filtering if specified
-5. Sorts results
-6. Returns array of documents
-
-### `/user` - Current User Info
-
-Get current user's roles and permissions.
-
-```typescript
-// Client code
-const user = await fb.service.user.get()
-
-// Returns
-{
-  uid: 'user-id',
-  email: 'user@example.com',
-  roles: ['author', 'editor']
-}
-```
-
-## Security Model
-
-### Collection Configuration
-
-Collections are defined in `functions/src/` with security and validation rules:
-
-```typescript
-import { COLLECTIONS } from './collections'
-import { ROLES } from './roles'
-import { ALL } from './access'
-
-COLLECTIONS.post = {
-  // Unique field constraints
-  unique: ['path', 'title'],
-  
-  // Server-side validation
-  validate: async (data, userRoles) => {
-    if (!data.title?.trim()) {
-      return new Error('Title is required')
-    }
-    
-    // Transform data
-    data.slug = data.title.toLowerCase().replace(/\s+/g, '-')
-    
-    return data
-  },
-  
-  // Role-based access control
-  access: {
-    [ROLES.public]: {
-      // Public can read published posts only
-      read: async (post) => {
-        if (!post.date) {
-          return new Error('Not published')
-        }
-        // Hide author's email
-        delete post.authorEmail
-        return post
-      },
-      // Public can see published posts in lists
-      list: async (post) => {
-        return post.date ? post : undefined
-      },
-    },
-    
-    [ROLES.author]: {
-      // Authors can read all posts
-      read: ALL,
-      // Authors can see all posts
-      list: ALL,
-      // Authors can create/edit their own posts
-      write: async (post, userRoles, userId) => {
-        if (post.author === userId) {
-          return post
-        }
-        return new Error('Can only edit own posts')
-      },
-    },
-    
-    [ROLES.admin]: {
-      // Admins have full access
-      read: ALL,
-      write: ALL,
-      list: ALL,
-    },
-  },
-}
-```
-
-### Built-in Roles
-
-Defined in `functions/src/roles.ts`:
-
-```typescript
-export const ROLES = {
-  public: 'public',      // Unauthenticated users
-  author: 'author',      // Can create content
-  editor: 'editor',      // Can edit others' content
-  admin: 'admin',        // Can manage users and content
-  developer: 'developer', // Can access technical features
-  owner: 'owner',        // Full access
-}
-```
-
-Roles are hierarchical - access rules are checked in order from most restrictive to least restrictive.
-
-### Access Configuration Options
-
-#### 1. `ALL` - Full Access
-
-```typescript
-read: ALL  // Any user with this role can read
-```
-
-#### 2. Field Map - Restrict Fields
-
-```typescript
-read: {
-  title: true,
-  content: true,
-  author: true,
-  // authorEmail is hidden
-}
-```
-
-#### 3. Function - Dynamic Access
-
-```typescript
-read: async (doc, userRoles, userId) => {
-  // Return modified doc
-  if (doc.isPrivate && doc.author !== userId) {
-    return new Error('Access denied')
-  }
-  
-  delete doc.internalNotes
-  return doc
-}
-
-// For list operations
-list: async (doc, userRoles, userId) => {
-  // Return doc to include in list
-  // Return undefined to exclude
-  // Return Error to exclude silently
-  
-  if (doc.isPublished) {
-    return doc
-  }
-  return undefined
-}
-```
-
-### Validation Function
-
-The `validate` function runs before any write operation:
-
-```typescript
-validate: async (data, userRoles) => {
-  // Check required fields
-  if (!data.name) {
-    return new Error('Name is required')
-  }
-  
-  // Transform data
-  data.slug = slugify(data.name)
-  data.updatedAt = new Date().toISOString()
-  
-  // Prevent privilege escalation
-  if (data.role === 'owner' && !userRoles.includes('owner')) {
-    return new Error('Cannot create owner users')
-  }
-  
-  // Return modified data
-  return data
-}
-```
-
-### Unique Constraints
-
-Enforce uniqueness across the collection:
-
-```typescript
-COLLECTIONS.user = {
-  unique: ['email', 'username'],
-  // ...
-}
-```
-
-Unique checks:
-- Run after validation
-- Case-sensitive
-- Checked on POST, PUT, PATCH
-- Exclude current document on updates
-
-### Document Caching
-
-For frequently-read, rarely-changing documents (like configuration), enable TTL caching:
-
-```typescript
-COLLECTIONS.config = {
-  cacheLatencySeconds: 300, // Cache for 5 minutes
-  access: {
-    [ROLES.public]: {
-      read: ALL,
-      list: ALL,
-    },
-    // ...
-  },
-}
-```
-
-**How it works:**
-- Documents are cached in memory after the first read
-- Subsequent reads return cached data until TTL expires
-- Cache is per Cloud Function instance
-- Cache clears on cold starts (new instances)
-
-**When to use:**
-- Configuration documents that change rarely
-- Settings that can tolerate 1-5 minutes of staleness
-- High-traffic reads where Firestore latency matters
-
-**When NOT to use:**
-- User-specific data
-- Frequently updated documents
-- Data where freshness is critical
-
-**Example savings:**
-- Without cache: 10K requests/day × 5ms = ~50 seconds latency, ~$0.06 Firestore costs
-- With 5-minute cache: ~288 Firestore reads/day, negligible latency and costs
-
-## Sub-Collections
-
-Define access for nested collections:
-
-```typescript
-// Top-level posts
-COLLECTIONS.post = { /* ... */ }
-
-// Comments on posts
-COLLECTIONS['post/comment'] = {
-  access: {
-    [ROLES.public]: {
-      read: ALL,
-      list: ALL,
-    },
-    [ROLES.author]: {
-      write: ALL,
-    },
-  },
-}
-
-// Access as:
-// /doc/post/{postId}/comment/{commentId}
-// /docs/post/{postId}/comment
-```
-
-## Client Usage
-
-The `firebase.ts` client creates a dynamic proxy:
-
-```typescript
-// Auto-generates REST calls
-fb.service.post.get()                    // GET /docs/post
-fb.service.post['123'].get()             // GET /doc/post/123
-fb.service.post.post({ title: 'Hi' })   // POST /doc/post
-fb.service.post['123'].put({ ... })      // PUT /doc/post/123
-fb.service.post['123'].patch({ ... })    // PATCH /doc/post/123
-fb.service.post['123'].delete()          // DELETE /doc/post/123
-
-// Sub-collections
-fb.service.post['123'].comment.get()     // GET /docs/post/123/comment
-```
-
-## Error Handling
-
-Errors share one shape. `error` is a **stable code**; `message` is prose that may be
-reworded:
-
-```json
-{ "error": "schema", "message": "schema validation failed",
-  "details": [{ "path": "title", "message": "required" }] }
-```
-
-Switch on `error`, never on `message`. The full list of codes, their HTTP statuses and when
-each fires is the **Errors** table in [BETA.md](../BETA.md#errors), which is the 0.2.x
-contract (a test keeps that table and the code set identical). A `404 not-found` also covers
-"not visible to you" for non-privileged callers, by design.
-
-## Performance Considerations
-
-### Caching
-
-Use the built-in cache system for expensive queries:
-
-```typescript
-import { cachedQuery } from './cached-query'
-
-const result = await cachedQuery(
-  'blog-latest',           // Cache key
-  60 * 60 * 1000,         // TTL: 1 hour
-  async () => {            // Query function
-    return await getDocs(req, res, 'post', 10)
-  }
-)
-```
-
-### Pagination
-
-Limit queries to avoid timeouts:
-
-```typescript
-// Good: limited query
-const posts = await fb.service.post.get(20)
-
-// Bad: unlimited query (can timeout)
-const allPosts = await fb.service.post.get(false)
-```
-
-### Field Filtering
-
-Request only needed fields:
-
-```typescript
-// Good: only get needed fields
-const titles = await fb.service.post.get(10, ['title', 'date'])
-
-// Less efficient: get all fields
-const posts = await fb.service.post.get(10)
-```
-
-## Security Best Practices
-
-1. **Always validate server-side** - Never trust client data
-2. **Use validation functions** - Transform and sanitize before storage
-3. **Field-level filtering** - Hide sensitive data from unauthorized users
-4. **Unique constraints** - Prevent duplicate emails, usernames, etc.
-5. **Role hierarchy** - Order access rules from restrictive to permissive
-6. **Error messages** - Don't leak sensitive information
-7. **Rate limiting** - Consider adding rate limits for production
-
-## Testing Collections
-
-Test your collection configuration:
-
-```typescript
-// In functions/src/collections.ts
-COLLECTIONS.test = {
-  validate: async (data) => {
-    if (data.isInvalid) {
-      return new Error('Invalid data')
-    }
-    data.processed = true
-    return data
-  },
-  unique: ['uniqueField'],
-  access: {
-    [ROLES.public]: {
-      read: async (data) => {
-        delete data.secret
-        return data
-      },
-      write: ALL,
-      list: ALL,
-    },
-  },
-}
-```
-
-Then test with your client or curl:
-
-```bash
-# Create test document
-curl -X POST https://YOUR-PROJECT.cloudfunctions.net/doc/test \
-  -H "Authorization: Bearer YOUR_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"uniqueField": "test", "secret": "hidden"}'
-
-# Read it back (secret should be removed)
-curl https://YOUR-PROJECT.cloudfunctions.net/doc/test/DOCUMENT_ID \
-  -H "Authorization: Bearer YOUR_TOKEN"
-```
-
-## Further Reading
-
-- [functions/src/access.ts](../functions/src/access.ts) - Access control implementation
-- [functions/src/doc.ts](../functions/src/doc.ts) - Document endpoint
-- [functions/src/docs.ts](../functions/src/docs.ts) - Collection query endpoint
-- [functions/src/roles.ts](../functions/src/roles.ts) - Role definitions
-
-Source: https://service-compris.tosijs.net/FIRESTORE_API/
-
----
-
 # LLM Generation Endpoint
+
+> **Older reference.** Written before the platform's pivot and not yet rewritten:
+> where it differs from [BETA.md](https://service-compris.tosijs.net/BETA) or
+> [llms.txt](https://service-compris.tosijs.net/llms.txt), those are right.
 
 The `/gen` endpoint provides a simple interface for LLM text generation using Gemini or ChatGPT models.
 
@@ -2275,570 +1304,11 @@ Source: https://service-compris.tosijs.net/GEN_ENDPOINT/
 
 ---
 
-# Page Component
-
-The page component (`src/page.ts`) is a generic content renderer that displays HTML or embeds other components.
-
-## Overview
-
-`xin-page` is a custom web component that:
-- Renders arbitrary HTML content
-- Embeds custom components (like `<xin-blog>`)
-- Supports dynamic content loading
-- Handles navigation and scrolling
-
-## Basic Usage
-
-```typescript
-import { xinPage } from './page'
-
-// Render HTML
-xinPage({ 
-  page: { 
-    source: '<h1>Hello World</h1><p>This is a page.</p>' 
-  } 
-})
-
-// Embed a component
-xinPage({ 
-  page: { 
-    source: '<xin-blog></xin-blog>' 
-  } 
-})
-
-// Multiple components
-xinPage({ 
-  page: { 
-    source: `
-      <div class="welcome">
-        <h1>Welcome</h1>
-        <xin-blog></xin-blog>
-      </div>
-    ` 
-  } 
-})
-```
-
-## Page Object Structure
-
-```typescript
-interface Page {
-  source: string      // HTML content or component tags
-  title?: string      // Page title (updates document.title)
-  id?: string         // Optional page identifier
-}
-```
-
-## Component Definition
-
-The component is defined using tosijs:
-
-```typescript
-import { Component, elements } from 'tosijs'
-
-export class XinPage extends Component {
-  content = () => {
-    const { div } = elements
-    const page = this.initValue.page || { source: '' }
-    
-    return div(
-      {
-        class: 'xin-page',
-        bindUnsafeHTML: { page: 'source' }
-      }
-    )
-  }
-}
-
-Component.elementCreator({ XinPage })
-```
-
-## Key Features
-
-### 1. Unsafe HTML Binding
-
-The component uses `bindUnsafeHTML` to render arbitrary HTML:
-
-```typescript
-bindUnsafeHTML: { page: 'source' }
-```
-
-**Warning:** Only render trusted content. User-generated content should be sanitized.
-
-### 2. Dynamic Component Embedding
-
-When HTML includes custom element tags, they're automatically instantiated:
-
-```html
-<!-- This will create a functioning blog component -->
-<xin-blog></xin-blog>
-
-<!-- Multiple components work too -->
-<xin-blog></xin-blog>
-<xin-youtube video-id="dQw4w9WgXcQ"></xin-youtube>
-```
-
-### 3. Reactive Updates
-
-The page content updates reactively when the source changes:
-
-```typescript
-const pageState = tosi({ 
-  page: { 
-    source: '<h1>Initial</h1>' 
-  } 
-})
-
-// Later...
-pageState.page.source = '<h1>Updated</h1>' // UI updates automatically
-```
-
-## Use Cases
-
-### Static Pages
-
-Create an "About" page:
-
-```typescript
-// functions/src/page.ts
-COLLECTIONS.page = {
-  unique: ['path'],
-  access: {
-    [ROLES.public]: { read: ALL, list: ALL },
-    [ROLES.admin]: { write: ALL },
-  }
-}
-
-// In Firestore, create a document:
-{
-  path: 'about',
-  title: 'About Us',
-  content: `
-    <div class="about-page">
-      <h1>About Our Company</h1>
-      <p>We've been building great software since 2020...</p>
-    </div>
-  `
-}
-```
-
-Load and display:
-
-```typescript
-const aboutPage = await fb.service.page['page/path=about'].get()
-xinPage({ page: { source: aboutPage.content, title: aboutPage.title } })
-```
-
-### Landing Pages
-
-```typescript
-const landingPage = {
-  source: `
-    <div class="landing">
-      <header class="hero">
-        <h1>Welcome to Our Platform</h1>
-        <button onclick="window.scrollTo(0, 1000)">Get Started</button>
-      </header>
-      
-      <section class="features">
-        <div class="feature">
-          <h2>Fast</h2>
-          <p>Lightning-fast performance</p>
-        </div>
-        <div class="feature">
-          <h2>Secure</h2>
-          <p>Bank-level security</p>
-        </div>
-      </section>
-      
-      <xin-blog></xin-blog>
-    </div>
-  `
-}
-
-xinPage({ page: landingPage })
-```
-
-### Component Composition
-
-Combine multiple components:
-
-```typescript
-xinPage({ 
-  page: { 
-    source: `
-      <nav class="sidebar">
-        <xin-page-tree></xin-page-tree>
-      </nav>
-      <main>
-        <xin-blog></xin-blog>
-      </main>
-    ` 
-  } 
-})
-```
-
-## Styling
-
-Pages inherit global styles from `src/style.ts`.
-
-Add page-specific styles:
-
-```typescript
-// In style.ts
-const pageStyles = css`
-  .xin-page {
-    padding: var(--pad);
-    max-width: 1200px;
-    margin: 0 auto;
-  }
-  
-  .xin-page h1 {
-    font-size: 2rem;
-    margin-bottom: var(--spacing);
-  }
-  
-  .xin-page img {
-    max-width: 100%;
-    height: auto;
-  }
-`
-```
-
-Or use inline styles in the content:
-
-```html
-<style>
-  .custom-section {
-    background: var(--accent-color);
-    padding: 2rem;
-  }
-</style>
-<div class="custom-section">
-  <h2>Special Section</h2>
-</div>
-```
-
-## Navigation
-
-### Client-Side Routing
-
-Implement SPA navigation:
-
-```typescript
-function navigateToPage(pagePath: string) {
-  // Fetch page data
-  const page = await fb.service.page[`page/path=${pagePath}`].get()
-  
-  // Update page content
-  xinPage({ page: { source: page.content, title: page.title } })
-  
-  // Update URL
-  window.history.pushState({}, page.title, `/${pagePath}`)
-  
-  // Update document title
-  document.title = page.title
-}
-
-// Handle back/forward
-window.addEventListener('popstate', () => {
-  const path = location.pathname.slice(1)
-  navigateToPage(path)
-})
-```
-
-### Link Handling
-
-Intercept link clicks for SPA behavior:
-
-```typescript
-document.addEventListener('click', (e) => {
-  const link = e.target.closest('a')
-  if (!link || link.target === '_blank') return
-  
-  const href = link.getAttribute('href')
-  if (href.startsWith('/') && !href.startsWith('//')) {
-    e.preventDefault()
-    navigateToPage(href.slice(1))
-  }
-})
-```
-
-## Page Collection
-
-Create a collection for manageable pages:
-
-```typescript
-// functions/src/page.ts
-import { COLLECTIONS } from './collections'
-import { ROLES } from './roles'
-import { ALL } from './access'
-
-COLLECTIONS.page = {
-  unique: ['path'],
-  validate: async (page) => {
-    if (!page.title?.trim()) {
-      return new Error('Title is required')
-    }
-    if (!page.content?.trim()) {
-      return new Error('Content is required')
-    }
-    return page
-  },
-  access: {
-    [ROLES.public]: {
-      read: ALL,
-      list: ALL,
-    },
-    [ROLES.editor]: {
-      write: ALL,
-    },
-  },
-}
-```
-
-Document structure:
-
-```typescript
-interface PageDocument {
-  id: string
-  path: string         // URL path (e.g., "about", "contact")
-  title: string        // Page title
-  content: string      // HTML content
-  parent?: string      // Parent page ID (for hierarchical pages)
-  order?: number       // Sort order
-  published?: boolean  // Visibility flag
-}
-```
-
-## Page Editor
-
-Create a simple page editor:
-
-```typescript
-import { elements, Component } from 'tosijs'
-
-export class PageEditor extends Component {
-  content = () => {
-    const { div, label, input, textarea, button } = elements
-    
-    return div(
-      { class: 'page-editor' },
-      label('Title'),
-      input({ 
-        type: 'text',
-        bindValue: 'editor.page.title'
-      }),
-      
-      label('Path'),
-      input({ 
-        type: 'text',
-        bindValue: 'editor.page.path'
-      }),
-      
-      label('Content (HTML)'),
-      textarea({ 
-        bindValue: 'editor.page.content',
-        rows: 20
-      }),
-      
-      button({ 
-        onClick: () => this.savePage() 
-      }, 'Save'),
-      
-      button({ 
-        onClick: () => this.previewPage() 
-      }, 'Preview')
-    )
-  }
-  
-  async savePage() {
-    const page = this.parts.editor.page
-    if (page.id) {
-      await fb.service.page[page.id].put(page)
-    } else {
-      await fb.service.page.post(page)
-    }
-  }
-  
-  previewPage() {
-    const page = this.parts.editor.page
-    xinPage({ page: { source: page.content } })
-  }
-}
-```
-
-## Prefetch Integration
-
-Prefetch pages for SEO:
-
-```typescript
-// functions/src/page.ts
-import { onPrefetch } from './prefetch'
-
-onPrefetch(async (req, res, url, options) => {
-  // Extract page path from URL
-  const path = url.pathname.slice(1) || 'home'
-  
-  // Fetch page data
-  const page = await getDoc(req, res, `page/path=${path}`)
-  
-  if (page) {
-    options.title = page.title
-    options.description = extractDescription(page.content)
-  }
-  
-  return { page }
-})
-```
-
-Client receives prefetched page:
-
-```typescript
-import { prefetched } from './prefetched'
-
-if (prefetched.page) {
-  xinPage({ page: { source: prefetched.page.content } })
-}
-```
-
-## Security Considerations
-
-### XSS Prevention
-
-The component uses `bindUnsafeHTML`, which is vulnerable to XSS attacks.
-
-**Safe:** Admin-created content stored in Firestore
-
-```typescript
-// Admin creates page in editor
-const page = await fb.service.page['about'].get()
-xinPage({ page: { source: page.content } }) // Safe - admin content
-```
-
-**Unsafe:** User-generated content
-
-```typescript
-// DON'T DO THIS
-const userComment = getUserInput()
-xinPage({ page: { source: userComment } }) // DANGEROUS!
-```
-
-**Solution:** Sanitize user content or use text binding:
-
-```typescript
-import { sanitizeHtml } from 'some-sanitizer'
-
-const safeContent = sanitizeHtml(userComment)
-xinPage({ page: { source: safeContent } })
-```
-
-### Content Validation
-
-Validate pages server-side:
-
-```typescript
-validate: async (page) => {
-  // Strip dangerous tags
-  page.content = page.content.replace(/<script/gi, '&lt;script')
-  
-  // Limit size
-  if (page.content.length > 100000) {
-    return new Error('Content too large')
-  }
-  
-  return page
-}
-```
-
-## Advanced Usage
-
-### Template System
-
-Create reusable templates:
-
-```typescript
-const template = (content: string) => `
-  <div class="page-template">
-    <aside class="sidebar">
-      <xin-page-nav></xin-page-nav>
-    </aside>
-    <main>
-      ${content}
-    </main>
-  </div>
-`
-
-xinPage({ 
-  page: { 
-    source: template('<h1>Page Content</h1>') 
-  } 
-})
-```
-
-### Lazy Loading
-
-Load pages on-demand:
-
-```typescript
-async function loadPage(path: string) {
-  const loading = xinPage({ 
-    page: { source: '<div class="spinner">Loading...</div>' } 
-  })
-  
-  const page = await fb.service.page[`page/path=${path}`].get()
-  
-  xinPage({ page: { source: page.content, title: page.title } })
-}
-```
-
-### Page Hierarchy
-
-Implement nested pages:
-
-```typescript
-// Parent page
-{
-  path: 'docs',
-  title: 'Documentation',
-  content: '<h1>Docs</h1>'
-}
-
-// Child pages
-{
-  path: 'docs/getting-started',
-  parent: 'docs',
-  title: 'Getting Started',
-  content: '<h1>Getting Started</h1>'
-}
-```
-
-Build navigation:
-
-```typescript
-const pages = await fb.service.page.get()
-const tree = buildTree(pages)
-
-function buildTree(pages) {
-  const roots = pages.filter(p => !p.parent)
-  return roots.map(root => ({
-    ...root,
-    children: pages.filter(p => p.parent === root.id)
-  }))
-}
-```
-
-## Further Reading
-
-- [src/page.ts](../src/page.ts) - Page component implementation
-- [BLOG_COMPONENT.md](./BLOG_COMPONENT.md) - Blog component (similar pattern)
-- [PREFETCH.md](./PREFETCH.md) - SEO and prefetch
-
-Source: https://service-compris.tosijs.net/PAGE_COMPONENT/
-
----
-
 # Prefetch & SEO
+
+> **Older reference.** Written before the platform's pivot and not yet rewritten:
+> where it differs from [BETA.md](https://service-compris.tosijs.net/BETA) or
+> [llms.txt](https://service-compris.tosijs.net/llms.txt), those are right.
 
 tosijs-platform provides server-side prefetching for fast initial loads and SEO-friendly content.
 
@@ -3407,6 +1877,10 @@ Source: https://service-compris.tosijs.net/PREFETCH/
 
 # Schema Validation
 
+> **Older reference.** Written before the platform's pivot and not yet rewritten:
+> where it differs from [BETA.md](https://service-compris.tosijs.net/BETA) or
+> [llms.txt](https://service-compris.tosijs.net/llms.txt), those are right.
+
 tosijs-platform uses [tosijs-schema](https://www.npmjs.com/package/tosijs-schema) for schema-first type definitions and validation throughout the stack.
 
 ## Overview
@@ -3645,6 +2119,10 @@ Source: https://service-compris.tosijs.net/SCHEMA_VALIDATION/
 
 # Storage File Endpoint
 
+> **Older reference.** Written before the platform's pivot and not yet rewritten:
+> where it differs from [BETA.md](https://service-compris.tosijs.net/BETA) or
+> [llms.txt](https://service-compris.tosijs.net/llms.txt), those are right.
+
 The `/stored` endpoint serves files from the **legacy folders** of the default Cloud Storage
 bucket (`blog/`, `public/`, `users/`) via simple URL paths.
 
@@ -3791,11 +2269,17 @@ Source: https://service-compris.tosijs.net/STORED_ENDPOINT/
   keyed on the leftmost `X-Forwarded-For` entry, which on a direct
   `cloudfunctions.net` call is whatever the caller sent, so a new made-up
   address per request bypassed the 100-a-minute limit on every endpoint
-  (verified on the sandbox). It now counts the entry Google appends, and, for
-  a request through a Hosting rewrite (whose header Firebase Hosting rewrites
-  to client then edge), the client; a second, 30-times-higher ceiling per
-  connecting address bounds a caller who imitates Hosting. **Action:** deploy
-  functions.
+  (verified on the sandbox). It now counts the entry Google appends. A
+  request counts as coming through a Hosting rewrite (whose header Firebase
+  Hosting rewrites to client then edge, so the client is counted) only when
+  that entry is a Hosting edge: one of Google's own addresses, not Google
+  Cloud's, which is where every hosted request to loewald.com came from
+  (`functions/src/hosting-edges.ts`; the list is vendored and refreshed from
+  Google daily). Forging Hosting's headers from anywhere else counts the real
+  address. An IPv6 client counts as its /64. (For part of 2026-12-05,
+  loewald.com ran a shared ceiling per Hosting edge instead, which let one
+  client get every visitor behind its edge refused; 0.5.0 review B1.)
+  **Action:** deploy functions.
 
 ### Added
 
@@ -3822,7 +2306,7 @@ Source: https://service-compris.tosijs.net/STORED_ENDPOINT/
   would store, and its `accept` takes the content; a delete needs the stored
   row to be visible. Someone else's row is refused with the same opaque 404
   as a missing one: not "exists" to a POST, not a no-op for an identical
-  body. `/doc`, a `/docs` batch (all or nothing) and the transactional path
+  body, and an update or delete of an id nobody holds gets that 404 too. `/doc`, a `/docs` batch (all or nothing) and the transactional path
   of sequenced and immutable collections all enforce it; on `/doc` a
   restricted write commits transactionally, so the row it judged is the row
   it replaces. Until now a restricted write refused every write. Don't
@@ -3830,8 +2314,10 @@ Source: https://service-compris.tosijs.net/STORED_ENDPOINT/
   derive fills only a missing field. What a guard does not stop, by design:
   - **Ids are first come, first served.** Anyone may create a row at an id
     nobody holds, so an id derived from a uid (`library/<uid>`) can be taken
-    by someone else first, and a create answers 404 where the id is taken.
-    Give rows fresh, unguessable ids and find an account's rows by listing.
+    by someone else first, and a create answers 404 where the id is taken
+    (and, if the schema refuses it, 400 where it is free): a create says
+    whether an id is taken. Give rows fresh, unguessable ids and find an
+    account's rows by listing.
   - **`unique` sees every row.** A write refused as `unique` tells the caller
     that some row, perhaps one they cannot see, holds that value.
   - **An `includes` write rule lets any listed member list others**, which puts
@@ -3844,12 +2330,23 @@ Source: https://service-compris.tosijs.net/STORED_ENDPOINT/
   only when a live example renders; they grow 76 KB gzipped, and the entry is
   unchanged.
 
-- **A visibility rule that would fail open is refused at install**: an
-  unknown key (a misspelled `principle` compiled to `owner === undefined`), a
-  comparison with neither `value` nor `principal`, a `value` that is not a
-  string, number or boolean, and a `value` on `nonEmpty` or `absent`. An
-  installed manifest keeps running; the next install or upgrade of one that
-  breaks a rule is refused, naming it.
+- **A grant that would fail open is refused at install, and admits nothing
+  if it is already installed** (0.5.0 review B2). Each level of a rule is a
+  closed set: a rule takes `role`, `read`, `list` and `write`; a read or list
+  grant takes `visible` and `project`; a restricted write takes `visible` AND
+  `accept`, both required; a visibility node is one leaf, one `all` or one
+  `any`, never two; and a leaf takes `field`, `op`, `value` or `principal`.
+  Refused: an unknown key at any level (`visble`, a misspelled `principle`,
+  `principal` on the grant), a comparison with neither `value` nor
+  `principal`, a `value` that is not a string, number or boolean or one on
+  `nonEmpty` or `absent`, and the `schema` arm, which was never evaluated and
+  so granted every row. A restricted write with only `accept` saw every row,
+  so anyone, anonymous included, could replace or delete every row. A
+  manifest installed earlier is compiled without the validator, so the
+  compiler runs the same checks: a grant that fails them refuses every row
+  and logs why. **Action:** before deploying, check every installed manifest's
+  restricted write grants (any `write` that is not `"ALL"`) and visibility
+  rules against these rules; one that breaks them stops admitting on deploy.
 
 - `/docs?modifiedAfter=` refuses a time without a zone (400): it was read in
   the server's own zone, so hosts in different zones answered differently. A
@@ -3859,6 +2356,24 @@ Source: https://service-compris.tosijs.net/STORED_ENDPOINT/
   no lockfile there, and all three sit on the path that sanitizes a post's
   server-rendered HTML; a test now tries schemes hidden by tabs, newlines,
   entities and case.
+- **A `derive` op takes only its own keys, and each key only a value it can
+  mean** (0.4.0 review D5). A key nothing read used to install silently, so
+  `"requried": true` gave a byline rule that refused nothing. An installed
+  manifest keeps running; the next install or upgrade of one with an unknown
+  key, a missing one (`to`, `from`, `field`, `value`) or a value out of range
+  is refused, naming it. **Action:** check your manifests' `derive` before
+  upgrading them.
+- **`WriteOutcome` has a new rejection reason, `forbidden`** (npm package):
+  `runWritePipeline` returns it when a restricted write's guard refuses the
+  stored or the new row. A host answers it with the same opaque 404 as a
+  missing document. An exhaustive `switch` over `reason` needs the case.
+- `serve:local`'s dev identity tokens are signed with a key the host makes at
+  start (0.4.0 review S7). A token made up elsewhere, or kept from an earlier
+  start, is refused and its caller is anonymous: after restarting serve:local,
+  sign in again at `/__dev/login`.
+- Listing a storage area that answers 404 says what to check: whether the
+  area is installed on the host, and readable by the caller (`blobFiles`,
+  0.4.0 review D2).
 
 ### Fixed
 
@@ -3885,6 +2400,23 @@ Source: https://service-compris.tosijs.net/STORED_ENDPOINT/
 - Replacing the datastore empties the registry and document caches, which
   are keyed without it. A test starting another host in the same process was
   served the previous host's collections for up to 5 s.
+- The blog's drafts list missed drafts edited elsewhere (0.4.0 review C2).
+  It asked only for edits newer than the newest in its index, which mixes a
+  fresh page of published posts with an old cache. The watermark is now set
+  only by a complete download of the index, kept beside its cache, and moved
+  only by a refresh that came back complete.
+- A closed post editor stopped watching the page for dark-mode changes: each
+  one, and its CodeMirror, used to stay alive and be re-coloured on every
+  toggle. A closed asset manager drops its file list (0.4.0 review C8).
+- A blog URL naming a post that does not exist no longer reads the blog
+  page's stored render before answering 404 (0.4.0 review E3).
+- `scripts/deploy-rooms-host.ts` stages the executable in a private folder on
+  the preview box, checks its sha256 and installs it as root. It used fixed
+  names in the box's shared `/tmp`, and the executable kept the uploader's
+  ownership (0.4.0 review S5).
+- The README's links to docs the npm package leaves out (BETA, CHANGELOG,
+  DECISIONS, llms.txt) go to the doc site, so they work in `node_modules`
+  (0.4.0 review D6).
 
 ## 0.4.0 — 2026-12-04
 

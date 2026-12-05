@@ -50,15 +50,15 @@ export default defineSiteConfig({
     'BETA.md',
     'CHANGELOG.md',
     'DECISIONS.md',
-    'reference/FIRESTORE_API.md',
+    // FIRESTORE_API, BLOG_COMPONENT and PAGE_COMPONENT describe the model before
+    // the pivot (hierarchical roles, COLLECTIONS.post, page.ts) and stay off the
+    // site until they are rewritten (0.5.0 review M2). The rest carry a banner.
     'reference/CLOUD_FUNCTIONS.md',
     'reference/ESM_MODULES.md',
     'reference/PREFETCH.md',
     'reference/GEN_ENDPOINT.md',
     'reference/STORED_ENDPOINT.md',
     'reference/SCHEMA_VALIDATION.md',
-    'reference/BLOG_COMPONENT.md',
-    'reference/PAGE_COMPONENT.md',
   ],
   // The intermediate corpus goes in the gitignored build directory.
   docsJson: 'build/site-docs.json',

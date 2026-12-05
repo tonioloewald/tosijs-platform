@@ -51,8 +51,9 @@ loewald.com. Verified against a real deployed host by seven acceptance scripts
   by a field in `unique` or `tagFields`.
 - `/docs` — collection queries (`?p=`, `c=` limit, `f=` fields, `o=` order), the
   delta cursor (`since=<seq>` → `{rows, cursor, more}`), `modifiedAfter=<ISO time>`
-  (documents edited since, newest first), and `POST {writes:[…]}` for an atomic
-  multi-document commit.
+  (documents edited since, newest first; a date alone, or a time with `Z` or
+  `±hh:mm`, since a bare time would be read in the server's zone), and
+  `POST {writes:[…]}` for an atomic multi-document commit.
 - `/install` — `POST {manifest, approving?}` installs or upgrades; `GET` lists;
   `DELETE ?name=` revokes. Requires `configurator`, and specifically **not** `owner`.
   `GET ?name=<ns>` answers `{name, version, status}` to any authenticated
@@ -110,12 +111,22 @@ loewald.com. Verified against a real deployed host by seven acceptance scripts
   `{"field": "owner", "op": "eq", "principal": "uid"}` is "your own rows". A
   signed-in caller with no role document has a uid and no roles, so a `public`
   rule like that one is all an app with per-account data needs. Anonymous
-  matches no principal rule. Writes take the same rule: `write: {"visible":
+  matches no principal rule. Each level takes only its own keys (a node is
+  one leaf, one `all` or one `any`; a write grant needs both `visible` and
+  `accept`), and a grant that breaks that admits nothing. Writes take the
+  same rule: `write: {"visible":
   <rule>, "accept": <schema>}` admits a write when the rule holds on the stored
   row (if any) and on the new row, and the schema takes the content; someone
   else's row is a 404. Not `public` `write: "ALL"` plus `derive: principal`:
   the derive fills only a missing field, so anyone could name another owner.
   Ids are first come, first served: use fresh unguessable ids, not the uid.
+- **`derive` fills fields on write**, in order, from a closed set of ops, each
+  with a closed set of keys (a misspelled key is refused at install):
+  `{op: "slug", to, from, when?: "absent"|"always"}`, `{op: "shortId", to,
+  length?: 1-64}`, `{op: "now", to}`, `{op: "principal", to, field:
+  "uid"|"name"|"roleId", required?: true}` and `{op: "constant", to, value}`.
+  Each but `constant` fills only an empty field. `principal` with `required`
+  refuses a write that would leave `to` empty (a byline must name someone).
 - **A role pre-assigned by contact email resolves only for a VERIFIED email.**
   Password sign-up is enabled on provisioned hosts, so an unverified address is
   a claim anyone can make.

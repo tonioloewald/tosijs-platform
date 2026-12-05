@@ -28,11 +28,17 @@
   keyed on the leftmost `X-Forwarded-For` entry, which on a direct
   `cloudfunctions.net` call is whatever the caller sent, so a new made-up
   address per request bypassed the 100-a-minute limit on every endpoint
-  (verified on the sandbox). It now counts the entry Google appends, and, for
-  a request through a Hosting rewrite (whose header Firebase Hosting rewrites
-  to client then edge), the client; a second, 30-times-higher ceiling per
-  connecting address bounds a caller who imitates Hosting. **Action:** deploy
-  functions.
+  (verified on the sandbox). It now counts the entry Google appends. A
+  request counts as coming through a Hosting rewrite (whose header Firebase
+  Hosting rewrites to client then edge, so the client is counted) only when
+  that entry is a Hosting edge: one of Google's own addresses, not Google
+  Cloud's, which is where every hosted request to loewald.com came from
+  (`functions/src/hosting-edges.ts`; the list is vendored and refreshed from
+  Google daily). Forging Hosting's headers from anywhere else counts the real
+  address. An IPv6 client counts as its /64. (For part of 2026-12-05,
+  loewald.com ran a shared ceiling per Hosting edge instead, which let one
+  client get every visitor behind its edge refused; 0.5.0 review B1.)
+  **Action:** deploy functions.
 
 ### Added
 
@@ -59,7 +65,7 @@
   would store, and its `accept` takes the content; a delete needs the stored
   row to be visible. Someone else's row is refused with the same opaque 404
   as a missing one: not "exists" to a POST, not a no-op for an identical
-  body. `/doc`, a `/docs` batch (all or nothing) and the transactional path
+  body, and an update or delete of an id nobody holds gets that 404 too. `/doc`, a `/docs` batch (all or nothing) and the transactional path
   of sequenced and immutable collections all enforce it; on `/doc` a
   restricted write commits transactionally, so the row it judged is the row
   it replaces. Until now a restricted write refused every write. Don't
@@ -67,8 +73,10 @@
   derive fills only a missing field. What a guard does not stop, by design:
   - **Ids are first come, first served.** Anyone may create a row at an id
     nobody holds, so an id derived from a uid (`library/<uid>`) can be taken
-    by someone else first, and a create answers 404 where the id is taken.
-    Give rows fresh, unguessable ids and find an account's rows by listing.
+    by someone else first, and a create answers 404 where the id is taken
+    (and, if the schema refuses it, 400 where it is free): a create says
+    whether an id is taken. Give rows fresh, unguessable ids and find an
+    account's rows by listing.
   - **`unique` sees every row.** A write refused as `unique` tells the caller
     that some row, perhaps one they cannot see, holds that value.
   - **An `includes` write rule lets any listed member list others**, which puts
@@ -81,12 +89,23 @@
   only when a live example renders; they grow 76 KB gzipped, and the entry is
   unchanged.
 
-- **A visibility rule that would fail open is refused at install**: an
-  unknown key (a misspelled `principle` compiled to `owner === undefined`), a
-  comparison with neither `value` nor `principal`, a `value` that is not a
-  string, number or boolean, and a `value` on `nonEmpty` or `absent`. An
-  installed manifest keeps running; the next install or upgrade of one that
-  breaks a rule is refused, naming it.
+- **A grant that would fail open is refused at install, and admits nothing
+  if it is already installed** (0.5.0 review B2). Each level of a rule is a
+  closed set: a rule takes `role`, `read`, `list` and `write`; a read or list
+  grant takes `visible` and `project`; a restricted write takes `visible` AND
+  `accept`, both required; a visibility node is one leaf, one `all` or one
+  `any`, never two; and a leaf takes `field`, `op`, `value` or `principal`.
+  Refused: an unknown key at any level (`visble`, a misspelled `principle`,
+  `principal` on the grant), a comparison with neither `value` nor
+  `principal`, a `value` that is not a string, number or boolean or one on
+  `nonEmpty` or `absent`, and the `schema` arm, which was never evaluated and
+  so granted every row. A restricted write with only `accept` saw every row,
+  so anyone, anonymous included, could replace or delete every row. A
+  manifest installed earlier is compiled without the validator, so the
+  compiler runs the same checks: a grant that fails them refuses every row
+  and logs why. **Action:** before deploying, check every installed manifest's
+  restricted write grants (any `write` that is not `"ALL"`) and visibility
+  rules against these rules; one that breaks them stops admitting on deploy.
 
 - `/docs?modifiedAfter=` refuses a time without a zone (400): it was read in
   the server's own zone, so hosts in different zones answered differently. A
@@ -96,6 +115,24 @@
   no lockfile there, and all three sit on the path that sanitizes a post's
   server-rendered HTML; a test now tries schemes hidden by tabs, newlines,
   entities and case.
+- **A `derive` op takes only its own keys, and each key only a value it can
+  mean** (0.4.0 review D5). A key nothing read used to install silently, so
+  `"requried": true` gave a byline rule that refused nothing. An installed
+  manifest keeps running; the next install or upgrade of one with an unknown
+  key, a missing one (`to`, `from`, `field`, `value`) or a value out of range
+  is refused, naming it. **Action:** check your manifests' `derive` before
+  upgrading them.
+- **`WriteOutcome` has a new rejection reason, `forbidden`** (npm package):
+  `runWritePipeline` returns it when a restricted write's guard refuses the
+  stored or the new row. A host answers it with the same opaque 404 as a
+  missing document. An exhaustive `switch` over `reason` needs the case.
+- `serve:local`'s dev identity tokens are signed with a key the host makes at
+  start (0.4.0 review S7). A token made up elsewhere, or kept from an earlier
+  start, is refused and its caller is anonymous: after restarting serve:local,
+  sign in again at `/__dev/login`.
+- Listing a storage area that answers 404 says what to check: whether the
+  area is installed on the host, and readable by the caller (`blobFiles`,
+  0.4.0 review D2).
 
 ### Fixed
 
@@ -122,6 +159,23 @@
 - Replacing the datastore empties the registry and document caches, which
   are keyed without it. A test starting another host in the same process was
   served the previous host's collections for up to 5 s.
+- The blog's drafts list missed drafts edited elsewhere (0.4.0 review C2).
+  It asked only for edits newer than the newest in its index, which mixes a
+  fresh page of published posts with an old cache. The watermark is now set
+  only by a complete download of the index, kept beside its cache, and moved
+  only by a refresh that came back complete.
+- A closed post editor stopped watching the page for dark-mode changes: each
+  one, and its CodeMirror, used to stay alive and be re-coloured on every
+  toggle. A closed asset manager drops its file list (0.4.0 review C8).
+- A blog URL naming a post that does not exist no longer reads the blog
+  page's stored render before answering 404 (0.4.0 review E3).
+- `scripts/deploy-rooms-host.ts` stages the executable in a private folder on
+  the preview box, checks its sha256 and installs it as root. It used fixed
+  names in the box's shared `/tmp`, and the executable kept the uploader's
+  ownership (0.4.0 review S5).
+- The README's links to docs the npm package leaves out (BETA, CHANGELOG,
+  DECISIONS, llms.txt) go to the doc site, so they work in `node_modules`
+  (0.4.0 review D6).
 
 ## 0.4.0 — 2026-12-04
 

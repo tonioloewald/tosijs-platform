@@ -1,5 +1,9 @@
 # ES Modules Endpoint
 
+> **Older reference.** Written before the platform's pivot and not yet rewritten:
+> where it differs from [BETA.md](https://service-compris.tosijs.net/BETA) or
+> [llms.txt](https://service-compris.tosijs.net/llms.txt), those are right.
+
 tosijs-platform provides a `/esm` endpoint for serving JavaScript ES modules stored in Firestore. This enables dynamic code loading without deploying new builds.
 
 ## Overview

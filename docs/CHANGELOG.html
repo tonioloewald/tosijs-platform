@@ -36,12 +36,12 @@
   <meta property="og:description" content="- GET /doc confirmed that a document existed when its read rule refused the caller (every published version, through 0.4.0)." />
   <meta property="og:url" content="https://service-compris.tosijs.net/CHANGELOG/" />
   <meta name="twitter:card" content="summary" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Changelog","description":"- GET /doc confirmed that a document existed when its read rule refused the caller (every published version, through 0.4.0).","url":"https://service-compris.tosijs.net/CHANGELOG/","inLanguage":"en","dateModified":"2026-12-05T00:46:18+02:00","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Changelog","description":"- GET /doc confirmed that a document existed when its read rule refused the caller (every published version, through 0.4.0).","url":"https://service-compris.tosijs.net/CHANGELOG/","inLanguage":"en","dateModified":"2026-12-05T09:52:48+02:00","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
   <link rel="icon" href="service-compris.png" />
 <script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="no-code"</script>
 </head>
 <body>
-  <tosi-doc-system docs="docs.json?v=93eefdacb7f7" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
+  <tosi-doc-system docs="docs.json?v=a0b39049cb83" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
   <article class="doc-content" data-doc="CHANGELOG.md">
 <!--{"pin": "bottom", "order": 1}-->
 
@@ -71,11 +71,17 @@ it resolves to. <strong>Action:</strong> deploy functions.</li>
 keyed on the leftmost <code>X-Forwarded-For</code> entry, which on a direct
 <code>cloudfunctions.net</code> call is whatever the caller sent, so a new made-up
 address per request bypassed the 100-a-minute limit on every endpoint
-(verified on the sandbox). It now counts the entry Google appends, and, for
-a request through a Hosting rewrite (whose header Firebase Hosting rewrites
-to client then edge), the client; a second, 30-times-higher ceiling per
-connecting address bounds a caller who imitates Hosting. <strong>Action:</strong> deploy
-functions.</li>
+(verified on the sandbox). It now counts the entry Google appends. A
+request counts as coming through a Hosting rewrite (whose header Firebase
+Hosting rewrites to client then edge, so the client is counted) only when
+that entry is a Hosting edge: one of Google&#39;s own addresses, not Google
+Cloud&#39;s, which is where every hosted request to loewald.com came from
+(<code>functions/src/hosting-edges.ts</code>; the list is vendored and refreshed from
+Google daily). Forging Hosting&#39;s headers from anywhere else counts the real
+address. An IPv6 client counts as its /64. (For part of 2026-12-05,
+loewald.com ran a shared ceiling per Hosting edge instead, which let one
+client get every visitor behind its edge refused; 0.5.0 review B1.)
+<strong>Action:</strong> deploy functions.</li>
 </ul>
 <h3 id="added">Added</h3>
 <ul>
@@ -100,7 +106,7 @@ the caller&#39;s grants sees the stored row (if there is one) AND the row they
 would store, and its <code>accept</code> takes the content; a delete needs the stored
 row to be visible. Someone else&#39;s row is refused with the same opaque 404
 as a missing one: not &quot;exists&quot; to a POST, not a no-op for an identical
-body. <code>/doc</code>, a <code>/docs</code> batch (all or nothing) and the transactional path
+body, and an update or delete of an id nobody holds gets that 404 too. <code>/doc</code>, a <code>/docs</code> batch (all or nothing) and the transactional path
 of sequenced and immutable collections all enforce it; on <code>/doc</code> a
 restricted write commits transactionally, so the row it judged is the row
 it replaces. Until now a restricted write refused every write. Don&#39;t
@@ -108,8 +114,10 @@ approximate one with <code>public</code> <code>write: &quot;ALL&quot;</code> plu
 derive fills only a missing field. What a guard does not stop, by design:<ul>
 <li><strong>Ids are first come, first served.</strong> Anyone may create a row at an id
 nobody holds, so an id derived from a uid (<code>library/&lt;uid&gt;</code>) can be taken
-by someone else first, and a create answers 404 where the id is taken.
-Give rows fresh, unguessable ids and find an account&#39;s rows by listing.</li>
+by someone else first, and a create answers 404 where the id is taken
+(and, if the schema refuses it, 400 where it is free): a create says
+whether an id is taken. Give rows fresh, unguessable ids and find an
+account&#39;s rows by listing.</li>
 <li><strong><code>unique</code> sees every row.</strong> A write refused as <code>unique</code> tells the caller
 that some row, perhaps one they cannot see, holds that value.</li>
 <li><strong>An <code>includes</code> write rule lets any listed member list others</strong>, which puts
@@ -124,12 +132,23 @@ to 0.14.3 (GHSA-q4jm-6mqc-w3g2 affects it through 0.14.1). Those chunks load
 only when a live example renders; they grow 76 KB gzipped, and the entry is
 unchanged.</p>
 </li>
-<li><p><strong>A visibility rule that would fail open is refused at install</strong>: an
-unknown key (a misspelled <code>principle</code> compiled to <code>owner === undefined</code>), a
-comparison with neither <code>value</code> nor <code>principal</code>, a <code>value</code> that is not a
-string, number or boolean, and a <code>value</code> on <code>nonEmpty</code> or <code>absent</code>. An
-installed manifest keeps running; the next install or upgrade of one that
-breaks a rule is refused, naming it.</p>
+<li><p><strong>A grant that would fail open is refused at install, and admits nothing
+if it is already installed</strong> (0.5.0 review B2). Each level of a rule is a
+closed set: a rule takes <code>role</code>, <code>read</code>, <code>list</code> and <code>write</code>; a read or list
+grant takes <code>visible</code> and <code>project</code>; a restricted write takes <code>visible</code> AND
+<code>accept</code>, both required; a visibility node is one leaf, one <code>all</code> or one
+<code>any</code>, never two; and a leaf takes <code>field</code>, <code>op</code>, <code>value</code> or <code>principal</code>.
+Refused: an unknown key at any level (<code>visble</code>, a misspelled <code>principle</code>,
+<code>principal</code> on the grant), a comparison with neither <code>value</code> nor
+<code>principal</code>, a <code>value</code> that is not a string, number or boolean or one on
+<code>nonEmpty</code> or <code>absent</code>, and the <code>schema</code> arm, which was never evaluated and
+so granted every row. A restricted write with only <code>accept</code> saw every row,
+so anyone, anonymous included, could replace or delete every row. A
+manifest installed earlier is compiled without the validator, so the
+compiler runs the same checks: a grant that fails them refuses every row
+and logs why. <strong>Action:</strong> before deploying, check every installed manifest&#39;s
+restricted write grants (any <code>write</code> that is not <code>&quot;ALL&quot;</code>) and visibility
+rules against these rules; one that breaks them stops admitting on deploy.</p>
 </li>
 <li><p><code>/docs?modifiedAfter=</code> refuses a time without a zone (400): it was read in
 the server&#39;s own zone, so hosts in different zones answered differently. A
@@ -140,6 +159,28 @@ date alone is UTC; a time needs <code>Z</code> or an offset. The blog already se
 no lockfile there, and all three sit on the path that sanitizes a post&#39;s
 server-rendered HTML; a test now tries schemes hidden by tabs, newlines,
 entities and case.</p>
+</li>
+<li><p><strong>A <code>derive</code> op takes only its own keys, and each key only a value it can
+mean</strong> (0.4.0 review D5). A key nothing read used to install silently, so
+<code>&quot;requried&quot;: true</code> gave a byline rule that refused nothing. An installed
+manifest keeps running; the next install or upgrade of one with an unknown
+key, a missing one (<code>to</code>, <code>from</code>, <code>field</code>, <code>value</code>) or a value out of range
+is refused, naming it. <strong>Action:</strong> check your manifests&#39; <code>derive</code> before
+upgrading them.</p>
+</li>
+<li><p><strong><code>WriteOutcome</code> has a new rejection reason, <code>forbidden</code></strong> (npm package):
+<code>runWritePipeline</code> returns it when a restricted write&#39;s guard refuses the
+stored or the new row. A host answers it with the same opaque 404 as a
+missing document. An exhaustive <code>switch</code> over <code>reason</code> needs the case.</p>
+</li>
+<li><p><code>serve:local</code>&#39;s dev identity tokens are signed with a key the host makes at
+start (0.4.0 review S7). A token made up elsewhere, or kept from an earlier
+start, is refused and its caller is anonymous: after restarting serve:local,
+sign in again at <code>/__dev/login</code>.</p>
+</li>
+<li><p>Listing a storage area that answers 404 says what to check: whether the
+area is installed on the host, and readable by the caller (<code>blobFiles</code>,
+0.4.0 review D2).</p>
 </li>
 </ul>
 <h3 id="fixed">Fixed</h3>
@@ -167,6 +208,23 @@ only <code>ALL</code>; it now caches the stored document and filters each read.<
 <li>Replacing the datastore empties the registry and document caches, which
 are keyed without it. A test starting another host in the same process was
 served the previous host&#39;s collections for up to 5 s.</li>
+<li>The blog&#39;s drafts list missed drafts edited elsewhere (0.4.0 review C2).
+It asked only for edits newer than the newest in its index, which mixes a
+fresh page of published posts with an old cache. The watermark is now set
+only by a complete download of the index, kept beside its cache, and moved
+only by a refresh that came back complete.</li>
+<li>A closed post editor stopped watching the page for dark-mode changes: each
+one, and its CodeMirror, used to stay alive and be re-coloured on every
+toggle. A closed asset manager drops its file list (0.4.0 review C8).</li>
+<li>A blog URL naming a post that does not exist no longer reads the blog
+page&#39;s stored render before answering 404 (0.4.0 review E3).</li>
+<li><code>scripts/deploy-rooms-host.ts</code> stages the executable in a private folder on
+the preview box, checks its sha256 and installs it as root. It used fixed
+names in the box&#39;s shared <code>/tmp</code>, and the executable kept the uploader&#39;s
+ownership (0.4.0 review S5).</li>
+<li>The README&#39;s links to docs the npm package leaves out (BETA, CHANGELOG,
+DECISIONS, llms.txt) go to the doc site, so they work in <code>node_modules</code>
+(0.4.0 review D6).</li>
 </ul>
 <h2 id="040--2026-12-04">0.4.0 — 2026-12-04</h2>
 <p>The platform runs without Firebase, posts and pages become the blog&#39;s, and
@@ -1041,12 +1099,9 @@ on type mismatch rather than coercing.</li>
   <ul>
     <li><a class="doc-link" href="./">service-compris</a></li>
     <li><a class="doc-link" href="BETA/">Getting started</a></li>
-    <li><a class="doc-link" href="BLOG_COMPONENT/">Blog Component</a></li>
     <li><a class="doc-link" href="CLOUD_FUNCTIONS/">Cloud Functions</a></li>
     <li><a class="doc-link" href="ESM_MODULES/">ES Modules Endpoint</a></li>
-    <li><a class="doc-link" href="FIRESTORE_API/">Firestore REST API &amp; Security</a></li>
     <li><a class="doc-link" href="GEN_ENDPOINT/">LLM Generation Endpoint</a></li>
-    <li><a class="doc-link" href="PAGE_COMPONENT/">Page Component</a></li>
     <li><a class="doc-link" href="PREFETCH/">Prefetch &amp; SEO</a></li>
     <li><a class="doc-link" href="SCHEMA_VALIDATION/">Schema Validation</a></li>
     <li><a class="doc-link" href="STORED_ENDPOINT/">Storage File Endpoint</a></li>

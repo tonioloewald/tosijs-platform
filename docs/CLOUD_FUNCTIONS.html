@@ -36,16 +36,21 @@
   <meta property="og:description" content="The platform&#39;s Cloud Functions: what each endpoint does, and how they are deployed." />
   <meta property="og:url" content="https://service-compris.tosijs.net/CLOUD_FUNCTIONS/" />
   <meta name="twitter:card" content="summary" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Cloud Functions","description":"The platform's Cloud Functions: what each endpoint does, and how they are deployed.","url":"https://service-compris.tosijs.net/CLOUD_FUNCTIONS/","inLanguage":"en","dateModified":"2026-12-05T00:21:42+02:00","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Cloud Functions","description":"The platform's Cloud Functions: what each endpoint does, and how they are deployed.","url":"https://service-compris.tosijs.net/CLOUD_FUNCTIONS/","inLanguage":"en","dateModified":"2026-12-05T07:54:04.088Z","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
   <link rel="icon" href="service-compris.png" />
 <script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="no-code"</script>
 </head>
 <body>
-  <tosi-doc-system docs="docs.json?v=93eefdacb7f7" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
+  <tosi-doc-system docs="docs.json?v=a0b39049cb83" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
   <article class="doc-content" data-doc="CLOUD_FUNCTIONS.md">
 <!--{"description": "The platform's Cloud Functions: what each endpoint does, and how they are deployed."}-->
 
 <h1 id="cloud-functions">Cloud Functions</h1>
+<blockquote>
+<p><strong>Older reference.</strong> Written before the platform&#39;s pivot and not yet rewritten:
+where it differs from <a href="https://service-compris.tosijs.net/BETA">BETA.md</a> or
+<a href="https://service-compris.tosijs.net/llms.txt">llms.txt</a>, those are right.</p>
+</blockquote>
 <p>This project uses Firebase Cloud Functions v2 (2nd generation) exclusively. V2 functions run on Cloud Run and provide better performance, concurrency, and importantly, native support for Secret Manager.</p>
 <h2 id="why-v2-functions">Why v2 Functions?</h2>
 <ul>
@@ -227,12 +232,9 @@ firebase deploy <span class="token parameter variable">--only</span> functions:m
   <ul>
     <li><a class="doc-link" href="./">service-compris</a></li>
     <li><a class="doc-link" href="BETA/">Getting started</a></li>
-    <li><a class="doc-link" href="BLOG_COMPONENT/">Blog Component</a></li>
     <li><a class="doc-link current" href="CLOUD_FUNCTIONS/" aria-current="page">Cloud Functions</a></li>
     <li><a class="doc-link" href="ESM_MODULES/">ES Modules Endpoint</a></li>
-    <li><a class="doc-link" href="FIRESTORE_API/">Firestore REST API &amp; Security</a></li>
     <li><a class="doc-link" href="GEN_ENDPOINT/">LLM Generation Endpoint</a></li>
-    <li><a class="doc-link" href="PAGE_COMPONENT/">Page Component</a></li>
     <li><a class="doc-link" href="PREFETCH/">Prefetch &amp; SEO</a></li>
     <li><a class="doc-link" href="SCHEMA_VALIDATION/">Schema Validation</a></li>
     <li><a class="doc-link" href="STORED_ENDPOINT/">Storage File Endpoint</a></li>

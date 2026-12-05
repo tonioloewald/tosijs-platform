@@ -1,5 +1,9 @@
 # Storage File Endpoint
 
+> **Older reference.** Written before the platform's pivot and not yet rewritten:
+> where it differs from [BETA.md](https://service-compris.tosijs.net/BETA) or
+> [llms.txt](https://service-compris.tosijs.net/llms.txt), those are right.
+
 The `/stored` endpoint serves files from the **legacy folders** of the default Cloud Storage
 bucket (`blog/`, `public/`, `users/`) via simple URL paths.
 
