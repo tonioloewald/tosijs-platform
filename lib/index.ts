@@ -36,7 +36,7 @@
  * Everything is dependency-injected, so it runs in a test with no emulator, no
  * network and no clock.
  *
- * ## Stability (0.2.x to 0.5.x)
+ * ## Stability (0.2.x to 0.4.x)
  *
  * Settled, and changed within 0.2.x only to fix bugs: the exports below, the
  * `WriteOutcome` shape and its rejection reasons, the lattice-join semantics of
