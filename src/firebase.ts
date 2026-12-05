@@ -41,6 +41,7 @@ import {
 import { config, PRODUCTION_BASE } from './firebase-config'
 import { randomID } from './random-id'
 import { postNotification, makeSorter } from 'tosijs-ui'
+import { devTokenClaims } from '../functions/shared/dev-token'
 
 const defaultSort = makeSorter((r: any) => [r._created], false)
 
@@ -143,21 +144,17 @@ if (TEST_MODE) {
 }
 
 // `bun run serve:local`'s dev sign-in (/__dev/login, LOCAL hosts only): an
-// unsigned identity token kept in localStorage, sent in place of a Firebase ID
-// token. Read in TEST_MODE only; a production host would refuse it anyway.
+// identity token the local host signed, kept in localStorage and sent in place
+// of a Firebase ID token. Read in TEST_MODE only; a production host would
+// refuse it anyway.
 const DEV_IDENTITY_KEY = 'dev-identity-token'
 const DEV_LOGIN_PATH = '/__dev/login'
 const devIdentityToken = TEST_MODE
   ? globalThis.localStorage.getItem(DEV_IDENTITY_KEY)
   : null
 const devUser = (token: string) => {
-  let claims: Record<string, any> = {}
-  try {
-    const b64 = token.slice('dev.'.length).replace(/-/g, '+').replace(/_/g, '/')
-    claims = JSON.parse(atob(b64))
-  } catch {
-    // a malformed token: the server will treat the caller as anonymous
-  }
+  // A malformed token reads as no claims: the server treats it as anonymous.
+  const claims = (devTokenClaims(token) ?? {}) as Record<string, any>
   return {
     uid: claims.sub,
     email: claims.email ?? null,

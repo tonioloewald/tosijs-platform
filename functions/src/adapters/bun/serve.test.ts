@@ -19,7 +19,7 @@ const FIREBASE_JSON = join(__dirname, '../../../../firebase.json')
 const BLOG_MANIFEST = JSON.parse(readFileSync(join(__dirname, '../../../../manifests/blog.json'), 'utf-8'))
 
 test('dev identities are refused on anything but loopback', async () => {
-  await expect(serveLocal({ dataDir: tmpdir(), host: '0.0.0.0', port: 0 })).rejects.toThrow('unsigned')
+  await expect(serveLocal({ dataDir: tmpdir(), host: '0.0.0.0', port: 0 })).rejects.toThrow('anyone sign in as anyone')
 })
 
 test('a port in use: refuses, and leaves nothing installed', async () => {

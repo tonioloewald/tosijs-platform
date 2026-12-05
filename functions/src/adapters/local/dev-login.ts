@@ -62,7 +62,7 @@ async function page(req: Request, res: Response) {
 <style>body{font:15px system-ui;margin:2rem;max-width:60rem}td,th{padding:.3rem .6rem;text-align:left}
 input{font:inherit}</style>
 <h1>Dev sign-in</h1>
-<p>Local host only: these identities are unsigned. Pick a role document to act as its user.</p>
+<p>Local host only: anyone who reaches this page can sign in as anyone. Pick a role document to act as its user.</p>
 <table><tr><th>Role</th><th>Roles</th><th>uid</th><th>email</th></tr>
 ${rows || '<tr><td colspan="4">No role documents on this host.</td></tr>'}
 </table>

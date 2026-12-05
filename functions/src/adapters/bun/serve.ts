@@ -11,7 +11,7 @@
  * picks at /__dev/login (adapters/local/dev-login.ts). Game rooms are
  * WebSockets at /rooms (rooms-socket.ts, D26).
  *
- * Dev identities are unsigned, so they are only ever installed on a loopback
+ * Anyone who reaches /__dev/login can be anyone, so dev identities are only ever installed on a loopback
  * address; on any other the server refuses to start with them. Loopback alone
  * does not keep web pages out, so with them every request and socket must
  * also name loopback in `Host` and any `Origin` (local/loopback-guard.ts).
@@ -58,7 +58,7 @@ export async function serveLocal(options: LocalHostOptions): Promise<LocalHost> 
   const host = options.host ?? '127.0.0.1'
   const useDevIdentities = options.devIdentities ?? true
   if (useDevIdentities && !LOOPBACK.has(host)) {
-    throw new Error(`dev identities are unsigned: refusing to serve them on ${host} (use a loopback address)`)
+    throw new Error(`dev identities let anyone sign in as anyone: refusing to serve them on ${host} (use a loopback address)`)
   }
 
   mkdirSync(options.dataDir, { recursive: true })
