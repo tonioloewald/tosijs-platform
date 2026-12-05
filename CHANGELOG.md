@@ -137,8 +137,13 @@ GHSA-wp6r-3hfq-c5h3.
   `"requried": true` gave a byline rule that refused nothing. An installed
   manifest keeps running; the next install or upgrade of one with an unknown
   key, a missing one (`to`, `from`, `field`, `value`) or a value out of range
-  is refused, naming it. **Action:** check your manifests' `derive` before
-  upgrading them.
+  is refused, naming it. A derive op may not target a field starting with
+  `_` (the endpoint's `_by`, `_created`, `_modified`, `_seq`…): derive runs
+  after the stamps, so one could have forged provenance. An installed
+  manifest's malformed derive op now refuses every write to its collection,
+  and logs why, since installed manifests are compiled without the
+  validator. **Action:** check your manifests' `derive` before upgrading
+  them.
 - **Kernel (npm): `WriteOutcome` has a new rejection reason, `forbidden`, and
   `WritePipelineInput` a new, provisional `guards?: WriteGuard[]`** (the type
   is exported). `runWritePipeline` returns `forbidden` only when it is handed
