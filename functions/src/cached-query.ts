@@ -37,18 +37,35 @@ const SIMPLE_URL_CHECK = /^https?:\/\/[^\s]+$/
 /** A cached record is one document (Firestore's limit is 1 MiB). */
 const MAX_RESPONSE_BYTES = 1_000_000
 
-interface CachedRecord extends FirestoreDoc {
+export interface CachedRecord extends FirestoreDoc {
   url: string
   data: unknown
   timestamp: string
 }
 
-export function simpleUrlHash(url: string, algorithm = 'sha1') {
+/**
+ * The record's id. SHA-256 since 2026-12 (SHA-1 before, whose collisions can be
+ * made to order); records keyed the old way are simply never read again.
+ */
+export function simpleUrlHash(url: string, algorithm = 'sha256') {
   const hexHash = crypto.createHash(algorithm).update(url).digest('hex')
 
   const hashAsBigInt = BigInt(`0x${hexHash}`)
 
   return hashAsBigInt.toString(36)
+}
+
+/**
+ * The record, if it may answer for `url`: only for the URL it was stored for,
+ * so two URLs that share an id never get each other's data, and only for a day.
+ */
+export function cachedAnswer(
+  record: CachedRecord | null | undefined,
+  url: string,
+  now = Date.now()
+): CachedRecord | undefined {
+  if (!record?.timestamp || record.url !== url) return undefined
+  return now - new Date(record.timestamp).valueOf() < CACHE_DURATION_MS ? record : undefined
 }
 
 const compressResponse = compression()
@@ -76,11 +93,8 @@ export const handleCachedQuery: Handler = async (req, res) => {
   }
 
   const docId = simpleUrlHash(url)
-  const cached = await getRecord<CachedRecord>('cached-record', docId)
-  if (
-    cached?.timestamp &&
-    Date.now() - new Date(cached.timestamp).valueOf() < CACHE_DURATION_MS
-  ) {
+  const cached = cachedAnswer(await getRecord<CachedRecord>('cached-record', docId), url)
+  if (cached) {
     compressResponse(req, res, () => {
       res.json(cached.data)
     })

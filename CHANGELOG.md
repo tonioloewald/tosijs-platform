@@ -4,6 +4,13 @@
 
 ## Unreleased
 
+### Fixed
+
+- `/cachedQuery` serves a cached answer only for the URL it was stored for,
+  and keys its cache by SHA-256 of the URL instead of SHA-1. SHA-1 collisions
+  can be made to order, and two URLs sharing a key were served each other's
+  data. Answers cached under the old keys are fetched again once.
+
 ### Repository
 
 - `scripts/verify-rooms.ts` checks a running rooms host from outside the way
