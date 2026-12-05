@@ -19,6 +19,7 @@
         "prettier": "^2.8.8",
         "tjs-lang": "^0.14.2",
         "tosijs": "^1.10.13",
+        "tosijs-encrypt": "^2.1.0",
         "tosijs-schema": "^1.14.0",
         "tosijs-ui": "^1.20.0",
         "turndown": "^7.2.5",
@@ -387,6 +388,8 @@
     "to-regex-range": ["to-regex-range@5.0.1", "", { "dependencies": { "is-number": "^7.0.0" } }, "sha512-65P7iz6X5yEr1cwcgvQxbbIw7Uk3gOy5dIdtZ4rDveLqhrdJP+Li/Hx6tyK0NEb+2GCyneCMJiGqrADCSNk8sQ=="],
 
     "tosijs": ["tosijs@1.10.14", "", { "bin": { "tosijs": "dist/cli.mjs" } }, "sha512-p2qmGHUggm8DCrCecIKb0RYLFpmG+t4RlWqxOFAMWPlu0KsFSsahWf0MBU7/XJyImd71w8WLDafya2D/oHkijQ=="],
+
+    "tosijs-encrypt": ["tosijs-encrypt@2.1.0", "", {}, "sha512-s8y4a9d43iVtH57bou0iVBBpdYpioBOcjIWJ7VUj7r/GxfOi3atHW62iTyiXlWFu8ejRjBZ+y3yxyRtgU0Qofg=="],
 
     "tosijs-kilpi": ["tosijs-kilpi@1.0.1", "", {}, "sha512-WaYFCXNt63OJWo+ZXNuVM1S5YEytwHplLYq7Ez+dD0TmzJhHJnvpGigAN+CrupjJYRQSgcixrVK0o5IwuFX+FQ=="],
 

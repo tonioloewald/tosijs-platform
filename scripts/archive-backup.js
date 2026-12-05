@@ -31,11 +31,21 @@
  * So the default archive is exactly "the content, recoverable from anywhere".
  * `--include-roles` puts them in, and the run says loudly which it did.
  *
+ * ## Sealed (#4835)
+ *
+ * The archive and the mirrored blobs leave as AES-256-GCM ciphertext
+ * (`*.tjse`) under the project's key in the login Keychain (backup-crypto.js;
+ * `bun run backup:key` makes it, once). No key, no archive: the step fails
+ * rather than copy anything in the clear, unless `--plaintext` says to.
+ * `bun run backup:decrypt <file or folder>` opens them again; on a new Mac,
+ * paste the password manager's copy of the key with `--key-stdin`.
+ *
  * ## Usage
  *
  *   bun scripts/archive-backup.js                  # newest snapshot -> detected clouds
  *   bun scripts/archive-backup.js --dry-run
  *   bun scripts/archive-backup.js --include-roles
+ *   bun scripts/archive-backup.js --plaintext       # no sealing (and says so)
  *   bun scripts/archive-backup.js --to ~/somewhere # explicit destination (repeatable)
  *   bun scripts/archive-backup.js --keep 30        # prune archives at each destination
  *
@@ -49,7 +59,8 @@ import path from 'path'
 import { execFileSync } from 'child_process'
 import { fileURLToPath } from 'url'
 
-import { LOCAL_ONLY, collectionDir } from './backup-lib.js'
+import { LOCAL_ONLY, collectionDir, isArchiveName } from './backup-lib.js'
+import { BackupKeyError, SEALED, mirrorBlob, readBackupKey, sealFile } from './backup-crypto.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const projectRoot = path.resolve(__dirname, '..')
@@ -68,6 +79,7 @@ const all = (n) =>
 
 const DRY = has('dry-run')
 const INCLUDE_ROLES = has('include-roles')
+const PLAINTEXT = has('plaintext')
 const KEEP = Number(val('keep') ?? 30)
 const QUIET = has('quiet')
 const log = (...a) => {
@@ -156,11 +168,28 @@ if (!dests.length) {
   process.exit(1)
 }
 
-const archiveName = `${projectId}-${snapshot}.tar.gz`
-const staging = path.join(backupRoot, archiveName)
+// Sealed unless asked otherwise, and no key means no archive: a run that quietly
+// fell back to plaintext would undo the point of sealing on the night the
+// Keychain was locked.
+let key = null
+if (!PLAINTEXT) {
+  try {
+    key = readBackupKey(projectId)
+  } catch (e) {
+    if (!(e instanceof BackupKeyError)) throw e
+    console.error(`archive-backup: ${e.message}\n  (--plaintext archives without sealing)`)
+    process.exit(1)
+  }
+}
+
+const tarName = `${projectId}-${snapshot}.tar.gz`
+const archiveName = key ? tarName + SEALED : tarName
+const staging = path.join(backupRoot, tarName)
+const sealedStaging = path.join(backupRoot, archiveName)
 
 log(`snapshot    ${snapshot}`)
 log(`private     ${Object.keys(LOCAL_ONLY).join(', ')}: ${INCLUDE_ROLES ? 'INCLUDED (contact details and credentials leave this machine)' : 'excluded (stay local)'}`)
+log(`sealed      ${key ? 'yes: AES-256-GCM (tosijs-encrypt), key from the Keychain' : 'NO (--plaintext)'}`)
 log(`destinations ${dests.length}:`)
 for (const d of dests) log(`  ${d}`)
 
@@ -177,11 +206,12 @@ if (!DRY) {
   tarArgs.push(snapshot)
   execFileSync('tar', tarArgs)
   fs.chmodSync(staging, 0o600)
+  if (key) await sealFile(staging, sealedStaging, key)
 }
 
 const size = DRY
   ? 0
-  : fs.statSync(staging).size
+  : fs.statSync(sealedStaging).size
 log(
   DRY
     ? `  [dry-run] would create ${archiveName}`
@@ -198,16 +228,17 @@ for (const dest of dests) {
   }
   try {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-    fs.copyFileSync(staging, target)
+    fs.copyFileSync(sealedStaging, target)
     fs.chmodSync(target, 0o600)
     copied++
     log(`  -> ${target}`)
 
     // Prune this destination. Only ever touches files matching THIS project's
-    // archive pattern, so nothing else in the folder is at risk.
+    // archive pattern, so nothing else in the folder is at risk. Plain archives
+    // from before sealing age out with the rest.
     const mine = fs
       .readdirSync(dir)
-      .filter((f) => f.startsWith(`${projectId}-`) && f.endsWith('.tar.gz'))
+      .filter((f) => isArchiveName(projectId, f))
       .sort()
     const excess = mine.slice(0, Math.max(0, mine.length - KEEP))
     for (const f of excess) {
@@ -236,8 +267,13 @@ for (const dest of dests) {
  * manifest mentions it, and the destination does not hold every manifest — that
  * decision belongs to `backup-storage.js --gc`, locally, where it can see them
  * all.
+ *
+ * Sealed like the archive (`<md5>.tjse`), every blob, not only a private
+ * area's: which areas are private is a host's rules, not something a backup
+ * should guess. Blobs mirrored in the clear before sealing began (all public
+ * images then) stay as they are and are not sent again.
  */
-const mirrorBlobs = () => {
+const mirrorBlobs = async () => {
   const localObjects = path.join(backupRoot, 'storage', 'objects')
   if (!fs.existsSync(localObjects)) return
   for (const dest of dests) {
@@ -256,7 +292,7 @@ const mirrorBlobs = () => {
       for (const hex of fs.readdirSync(srcDir)) {
         const src = path.join(srcDir, hex)
         const dst = path.join(dstDir, hex)
-        if (fs.existsSync(dst)) {
+        if (fs.existsSync(dst) || fs.existsSync(dst + SEALED)) {
           present++
           continue
         }
@@ -264,8 +300,7 @@ const mirrorBlobs = () => {
         sent++
         if (DRY) continue
         fs.mkdirSync(dstDir, { recursive: true, mode: 0o700 })
-        fs.copyFileSync(src, dst)
-        fs.chmodSync(dst, 0o600)
+        await mirrorBlob(src, dst, key)
       }
     }
     log(
@@ -276,10 +311,11 @@ const mirrorBlobs = () => {
   }
 }
 
-mirrorBlobs()
+await mirrorBlobs()
 
 if (!DRY) {
   fs.unlinkSync(staging)
+  if (key) fs.unlinkSync(sealedStaging)
   if (copied === 0) {
     console.error('archive-backup: no destination accepted the archive')
     process.exit(1)

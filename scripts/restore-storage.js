@@ -110,7 +110,8 @@ if (missing.length || corrupt.length) {
         ? `  ${corrupt.length} corrupt (e.g. ${corrupt[0].name})\n`
         : '') +
       `\nBlobs live in ${objectsDir}, shared across snapshots. If this machine\n` +
-      `was rebuilt, copy storage-objects/ back from iCloud/Drive first.\n`
+      `was rebuilt, copy storage-objects/ back from iCloud/Drive first, and open\n` +
+      `the sealed ones: bun run backup:decrypt <that folder> [--key-stdin]\n`
   )
   process.exit(1)
 }

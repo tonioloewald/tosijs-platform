@@ -13,6 +13,18 @@
 
 ### Repository
 
+- The off-site backup is sealed. The nightly archive and newly mirrored file
+  blobs reach iCloud Drive and Google Drive as AES-256-GCM ciphertext
+  (`*.tjse`, tosijs-encrypt 2.1's byte API), under a key kept in the login
+  Keychain.
+  - `bun run backup:key` makes the key, once. Keep a copy in a password
+    manager, because the login Keychain doesn't sync between Macs.
+  - With no key, the archive step fails rather than copy anything in the
+    clear. `--plaintext` turns sealing off.
+  - Every run, `bun run backup:check` opens the newest archive in each cloud.
+  - `bun run backup:decrypt` opens archives and blob folders for a restore.
+    On a new Mac, `--key-stdin` takes the key from the password manager.
+  - Older plain archives are pruned on the usual schedule (#4835).
 - `scripts/verify-rooms.ts` checks a running rooms host from outside the way
   a game uses it: guests, a room, a message each way through the socket, a
   refusal for a non-member, and the close. `deploy-rooms-host.ts --go` runs it

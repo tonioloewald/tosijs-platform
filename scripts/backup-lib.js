@@ -57,6 +57,15 @@ export function selectCollections(ids) {
 }
 
 /**
+ * Is `file` one of this project's off-site archives? Plain (`.tar.gz`, before
+ * #4835 or `--plaintext`) or sealed (`.tar.gz.tjse`). The snapshot's timestamp
+ * comes right after the project id, so sorting the names sorts them by age
+ * whatever their ending, which is what pruning and the check rely on.
+ */
+export const isArchiveName = (projectId, file) =>
+  file.startsWith(`${projectId}-`) && (file.endsWith('.tar.gz') || file.endsWith('.tar.gz.tjse'))
+
+/**
  * A directory name for a collection. Collection ids may contain `:` (fine on
  * disk) but also `/`-free oddities; `.` and `..` and anything with a path
  * separator must never become a path.

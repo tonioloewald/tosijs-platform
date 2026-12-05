@@ -71,6 +71,8 @@ bun build              # Build client to dist/
 bun format             # Format code with Prettier
 bun run deploy         # THE deploy: whole host in order (indexes → functions+rules+hosting), then checks it
 bun run backup         # Snapshot production Firestore (always, before a production deploy; files are not included)
+bun run backup:key     # Once per Mac: the key the off-site archive is sealed with (copy it to a password manager: the Keychain doesn't sync)
+bun run backup:decrypt <file|folder> [--key-stdin]  # Open sealed off-site archives or blobs for a restore
 bun scripts/refresh-hosting-edges.ts  # Re-vendor the Hosting edge ranges the rate limit trusts (production also refreshes daily)
 bun run deploy:sandbox # Same, to the sandbox alias (refuses consumer/unmarked hosts, e.g. virta)
 bun deploy-functions   # Expert: functions only — ships no rules or headers changed alongside

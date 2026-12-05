@@ -17,7 +17,8 @@
  *   4. is the newest snapshot on disk stale? (independent of the status file,
  *      so a corrupt or hand-edited status cannot make things look fine)
  *   5. did the off-site archive keep up? (a local-only backup does not survive
- *      losing the machine, which is the whole point of the archive step)
+ *      losing the machine, which is the whole point of the archive step) And
+ *      is the newest one sealed, and does it open with the Keychain key?
  *
  * Exits 0 healthy, 1 otherwise, so it is usable in a chain or a prompt.
  *
@@ -32,6 +33,8 @@ import path from 'path'
 import { fileURLToPath } from 'url'
 
 import { readStatus, notify, STALE_HOURS } from './backup-run.js'
+import { isArchiveName } from './backup-lib.js'
+import { BackupKeyError, SEALED, openBytes, readBackupKey } from './backup-crypto.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const projectRoot = path.resolve(__dirname, '..')
@@ -116,24 +119,55 @@ const destinations = [
     : []),
 ].filter((d) => fs.existsSync(d))
 
+// The key, read once, and only if a sealed archive needs it.
+let keyOrError = null
+const backupKey = () => {
+  if (!keyOrError) {
+    try {
+      keyOrError = readBackupKey(projectId)
+    } catch (e) {
+      if (!(e instanceof BackupKeyError)) throw e
+      keyOrError = e
+    }
+  }
+  if (keyOrError instanceof Error) throw keyOrError
+  return keyOrError
+}
+
 let archivedAnywhere = false
 for (const dest of destinations) {
   const dir = path.join(dest, 'tosijs-platform-backups', projectId)
   if (!fs.existsSync(dir)) continue
   const archives = fs
     .readdirSync(dir)
-    .filter((f) => f.startsWith(`${projectId}-`) && f.endsWith('.tar.gz'))
+    .filter((f) => isArchiveName(projectId, f))
     .sort()
   if (!archives.length) continue
   archivedAnywhere = true
-  const age = hoursSince(
-    fs.statSync(path.join(dir, archives[archives.length - 1])).mtime.toISOString()
-  )
+  const newestArchive = path.join(dir, archives[archives.length - 1])
+  const age = hoursSince(fs.statSync(newestArchive).mtime.toISOString())
   const label = dest.includes('CloudDocs') ? 'iCloud' : 'Drive'
   if (age > STALE_HOURS) {
     problems.push(`${label} archive is ${age.toFixed(0)}h old`)
   } else {
     notes.push(`${label}: ${archives.length} archives, newest ${age.toFixed(1)}h`)
+  }
+  // An archive nobody can open is no backup, and a lost key is otherwise found
+  // on the day of the restore. So open the newest one, every time (#4835).
+  if (!newestArchive.endsWith(SEALED)) {
+    problems.push(`${label}: the newest archive is not sealed (archived with --plaintext, or before sealing began)`)
+    continue
+  }
+  try {
+    const tar = await openBytes(newestArchive, backupKey())
+    if (tar[0] === 0x1f && tar[1] === 0x8b) notes.push(`${label}: the newest archive opens with the Keychain key`)
+    else problems.push(`${label}: the newest archive opens, but what is inside is not a gzip`)
+  } catch (e) {
+    problems.push(
+      e instanceof BackupKeyError
+        ? `${label}: ${e.message}`
+        : `${label}: the newest archive does not open with the Keychain key (${e.message})`
+    )
   }
 }
 if (destinations.length && !archivedAnywhere) {
