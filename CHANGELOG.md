@@ -62,7 +62,7 @@
   would store, and its `accept` takes the content; a delete needs the stored
   row to be visible. Someone else's row is refused with the same opaque 404
   as a missing one: not "exists" to a POST, not a no-op for an identical
-  body. `/doc`, a `/docs` batch (all or nothing) and the transactional path
+  body, and an update or delete of an id nobody holds gets that 404 too. `/doc`, a `/docs` batch (all or nothing) and the transactional path
   of sequenced and immutable collections all enforce it; on `/doc` a
   restricted write commits transactionally, so the row it judged is the row
   it replaces. Until now a restricted write refused every write. Don't
@@ -70,8 +70,10 @@
   derive fills only a missing field. What a guard does not stop, by design:
   - **Ids are first come, first served.** Anyone may create a row at an id
     nobody holds, so an id derived from a uid (`library/<uid>`) can be taken
-    by someone else first, and a create answers 404 where the id is taken.
-    Give rows fresh, unguessable ids and find an account's rows by listing.
+    by someone else first, and a create answers 404 where the id is taken
+    (and, if the schema refuses it, 400 where it is free): a create says
+    whether an id is taken. Give rows fresh, unguessable ids and find an
+    account's rows by listing.
   - **`unique` sees every row.** A write refused as `unique` tells the caller
     that some row, perhaps one they cannot see, holds that value.
   - **An `includes` write rule lets any listed member list others**, which puts

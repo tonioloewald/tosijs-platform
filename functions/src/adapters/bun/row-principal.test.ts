@@ -243,6 +243,31 @@ describe('row visibility relative to the caller (#4449)', () => {
       expect(await stored('ll:shelf/ada')).toEqual(theirs)
     })
 
+    test("someone else's row and an id nobody holds get the same answer (0.5.0 review B3)", async () => {
+      // Whatever the method, the endpoint, the caller or the path a write
+      // takes: an answer that differed would say the row exists.
+      const answer = async (res: Response) => ({ status: res.status, body: (await res.text()).replaceAll(/b3-ada|nobody-[\w-]+/g, '<id>') })
+      for (const collection of ['ll:shelf', 'll:diary']) {
+        expect((await put(ada, 'POST', `${collection}/b3-ada`, { owner: 'ada' })).status).toBe(200)
+        for (const caller of [null, bob]) {
+          for (const method of ['PUT', 'PATCH']) {
+            const body = { owner: 'bob', shows: ['x'] }
+            const taken = await answer(await put(caller, method, `${collection}/b3-ada`, body))
+            const free = await answer(await put(caller, method, `${collection}/nobody-${method}`, body))
+            expect({ collection, caller: !!caller, method, ...free }).toEqual({ collection, caller: !!caller, method, ...taken })
+            expect(taken.status).toBe(404)
+            const batch = (p: string) => call('docs', 'POST', caller, '', { writes: [{ p, data: body, method }] })
+            const takenBatch = await answer(await batch(`${collection}/b3-ada`))
+            const freeBatch = await answer(await batch(`${collection}/nobody-batch-${method}`))
+            expect({ collection, caller: !!caller, method, ...freeBatch }).toEqual({ collection, caller: !!caller, method, ...takenBatch })
+          }
+          const del = async (p: string) => answer(await call('doc', 'DELETE', caller, `?p=${p}`))
+          expect(await del(`${collection}/nobody-delete`)).toEqual(await del(`${collection}/b3-ada`))
+        }
+        expect(await stored(`${collection}/b3-ada`)).toMatchObject({ owner: 'ada' })
+      }
+    })
+
     test('an account cannot hand its row to someone else', async () => {
       expect((await put(ada, 'PATCH', 'll:shelf/ada', { owner: 'bob' })).status).toBe(404)
       expect((await stored('ll:shelf/ada'))?.owner).toBe('ada')

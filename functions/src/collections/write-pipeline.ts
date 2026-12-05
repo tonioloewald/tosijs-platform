@@ -232,6 +232,11 @@ export async function runWritePipeline(
   if (admitted && admitted.length === 0) {
     return { status: 'rejected', reason: 'forbidden', message: 'not found' }
   }
+  // And an update of an id nobody holds gets that same answer, not "missing":
+  // the two told someone else's row from a free id (0.5.0 review B3).
+  if (guards && !exists && method !== 'POST') {
+    return { status: 'rejected', reason: 'forbidden', message: 'not found' }
+  }
 
   // Existence guards — POST creates, PUT/PATCH update.
   if (exists && method === 'POST') {

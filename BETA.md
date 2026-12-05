@@ -190,10 +190,13 @@ Rules worth knowing before you write one:
   stored row (if any) and on the row being stored, and the schema accepts the
   content, so `{"visible": {"field": "owner", "op": "eq", "principal": "uid"},
   "accept": …}` on `public` lets each account write its own rows and nobody
-  else's. Someone else's row answers 404, like a missing one. Don't use a
+  else's. Someone else's row answers 404, like a missing one, to a read, an
+  update and a delete alike. Don't use a
   `public` `write: "ALL"` with `derive: principal` for this: the derive fills
   only a missing field, so anyone could name someone else as the owner. Ids
-  are first come, first served, so give rows fresh, unguessable ids (not the
+  are first come, first served, so a create says whether an id is taken: it
+  lands on a free id and answers 404 on a taken one, and a create the schema
+  refuses answers 400 on a free id. Give rows fresh, unguessable ids (not the
   uid) and find an account's rows by listing; and `unique` checks every row,
   including ones the caller cannot see.
 
