@@ -236,3 +236,23 @@ describe("the proposer explains, and a review pack goes to another reviewer (#49
     expect(pack).not.toContain('XXXX-XXXX')
   })
 })
+
+describe('GET /install lists each grant, procedures included (#4913)', () => {
+  test("name, what it holds, invoke, fuel, and the same source hash /run logs; a malformed entry doesn't fail the listing", async () => {
+    const { installedEntry } = await import('./endpoint')
+    const { sourceHash } = await import('../procedures/declaration')
+    const source = 'function f({ input, caller }) { return { ok: true } }'
+    const entry = installedEntry({
+      name: 'shop',
+      activeVersion: '1.0.0',
+      status: 'active',
+      capabilities: {},
+      procedures: {
+        'procedure shop:echo': { kind: 'procedure', source, capabilities: ['shop:verifier'], invoke: [{ role: 'public' }], fuel: 1000 },
+        'procedure shop:odd': { kind: 'procedure' } as never,
+      },
+    })
+    expect(entry.procedures['shop:echo']).toEqual({ capabilities: ['shop:verifier'], invoke: ['public'], fuel: 1000, sourceHash: sourceHash(source) })
+    expect(entry.procedures['shop:odd']).toEqual({ capabilities: [], invoke: [], fuel: undefined, sourceHash: null })
+  })
+})

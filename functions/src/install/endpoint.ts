@@ -69,6 +69,31 @@ import { fail, noStore } from '../errors'
 const MANIFESTS = 'manifest'
 const GRANTS = 'grant'
 
+/**
+ * One grant as GET /install lists it, procedures included (D30). Tolerant of a
+ * record written some other way: one malformed entry must not fail the whole
+ * listing (#4913).
+ */
+export function installedEntry(g: Grant) {
+  return {
+    name: g.name,
+    version: g.activeVersion,
+    status: g.status,
+    capabilities: g.capabilities ?? [],
+    procedures: Object.fromEntries(
+      Object.entries(g.procedures ?? {}).map(([key, p]) => [
+        key.replace(/^procedure /, ''),
+        {
+          capabilities: Array.isArray(p?.capabilities) ? p.capabilities : [],
+          invoke: Array.isArray(p?.invoke) ? p.invoke.map((r) => String(r?.role ?? '?')) : [],
+          fuel: p?.fuel,
+          sourceHash: typeof p?.source === 'string' ? sourceHash(p.source) : null,
+        },
+      ])
+    ),
+  }
+}
+
 const validateOptions = {
   unenforced: (schema: unknown) =>
     unenforcedKeywords(schema as never) as string[],
@@ -446,23 +471,7 @@ export const handleInstall: Handler = async (request, response: Response) => {
     switch (req.method) {
       case 'GET': {
         const grants = await dataStore.query(GRANTS, { orderBy: '~' })
-        response.json({
-          installed: grants.map((d) => {
-            const g = d.data as unknown as Grant
-            return {
-              name: g.name,
-              version: g.activeVersion,
-              status: g.status,
-              capabilities: g.capabilities ?? [],
-              procedures: Object.fromEntries(
-                Object.entries(g.procedures ?? {}).map(([key, p]) => [
-                  key.replace(/^procedure /, ''),
-                  { capabilities: p.capabilities, invoke: p.invoke.map((r) => r.role), fuel: p.fuel, sourceHash: sourceHash(p.source) },
-                ])
-              ),
-            }
-          }),
-        })
+        response.json({ installed: grants.map((d) => installedEntry(d.data as unknown as Grant)) })
         return
       }
 
