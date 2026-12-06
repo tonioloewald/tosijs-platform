@@ -30,6 +30,9 @@
     entitlement, from what Apple signed, in order of Apple's `signedDate`.
   - **`GET /user`** now includes `accountToken` for a signed-in caller: the
     UUID an app sets as StoreKit's `appAccountToken`.
+  - **A purchase made before sign-in** (no token) is claimed by the first
+    signed-in caller to post it: `entitlementClaim({ handle })` (#4871). Later
+    notifications for the purchase follow the claim.
   - BETA.md "Stored procedures, and purchases from the App Store".
 - **The `outbound` capability, enforced: public feeds for a host's site
   (#4841).** A manifest declares what may be fetched (`accept: ["rss",

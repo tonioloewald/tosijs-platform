@@ -32,7 +32,7 @@ export const PROCEDURE_MAX_TESTS = 50
 /** Capability kinds a procedure may hold, and the atoms each gives it. */
 export const PROCEDURE_ATOMS: Record<string, readonly string[]> = {
   appstore: ['appstoreNotification', 'appstoreTransaction'],
-  entitlement: ['entitlementApply'],
+  entitlement: ['entitlementApply', 'entitlementClaim'],
 }
 export const PROCEDURE_CAPABILITY_KINDS = Object.keys(PROCEDURE_ATOMS)
 

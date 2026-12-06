@@ -769,7 +769,9 @@ A whole working example, with its tests, is `functions/src/procedures/procedures
    payload says which environment it came from.
 3. **At purchase,** the app can also post the signed transaction to a second
    procedure that calls `appstoreTransaction({ signedTransaction })`, so the
-   account knows at once.
+   account knows at once. A purchase made **before sign-in** carries no token:
+   when the signed-in app posts it, the procedure calls `entitlementClaim` to
+   give it to the caller (below), then `entitlementApply` as usual.
 4. **Reading.** The app reads `GET /docs?p=<ns>:entitlement`, which (with the
    rule above) returns only the caller's rows.
 
@@ -784,8 +786,9 @@ The atoms:
   `notificationUUID`, `signedDate`, `productId`, `type`,
   `originalTransactionId`, `transactionId`, `purchaseDate`, `expiresDate`,
   `revocationDate`, `revocationReason`, `inAppOwnershipType`,
-  `autoRenewStatus`, plus `environment`, `account` (whether the purchase's
-  token names an account here) and a `handle`.
+  `autoRenewStatus`, plus `environment`, `hasAccountToken` (whether the app
+  set one on the purchase), `account` (whether the purchase belongs to an
+  account here: its token's, or whoever claimed it) and a `handle`.
 - **`entitlementApply({ handle, entitlement, action })`**, with `action`
   `grant` or `revoke`, writes `<collection>/<uid>_<entitlement>`:
   `{ uid, entitlement, source, environment, productId, originalTransactionId,
@@ -800,6 +803,19 @@ The atoms:
     now. The reader works that out.
   - **Who writes:** only this capability. The manifest is refused if any role
     may write its collection.
+- **`entitlementClaim({ handle })`** gives a purchase made before sign-in to
+  the caller. It answers `{ claimed: true }`, or `{ claimed: false, reason }`
+  with `not-a-transaction`, `not-signed-in`, `has-token` or `claimed`.
+  - **Only** for a handle from `appstoreTransaction` (never a notification),
+    whose purchase has no token, for a signed-in caller. The account is the
+    endpoint's verified caller; a procedure can't name one.
+  - **The first claim wins**, on the store, environment and
+    `originalTransactionId`. Someone else posting the same signed transaction
+    later finds it already belongs to its claimant: `account` is true, and
+    `entitlementApply` records it for the claimant, never for them.
+  - **Afterwards** the purchase resolves to the claimant everywhere: the same
+    run's `entitlementApply`, and every later notification for it (renewals
+    keep the `originalTransactionId`). Claims live in `system:purchase-claim`.
 - **Sandbox purchases** (TestFlight) arrive with `environment: "Sandbox"`. List
   only `"Production"` to refuse them, or let the procedure decide from the
   facts.
