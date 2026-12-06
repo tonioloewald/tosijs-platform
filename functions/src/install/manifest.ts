@@ -30,7 +30,7 @@
 
 import { blobLimitsProblems } from '../collections/blob'
 import { isOutboundRead, outboundProblems } from './outbound-capability'
-import { procedureProblems, type ProcedureDeclaration } from '../procedures/declaration'
+import { descriptionProblem, procedureProblems, type ProcedureDeclaration } from '../procedures/declaration'
 import { appstoreProblems, entitlementProblems } from '../procedures/kinds'
 import {
   refuseDeclaration,
@@ -792,6 +792,9 @@ export function validateManifest(
           )
         }
 
+        // What the proposer says it is for (#4921): shown, never enforced.
+        const described = descriptionProblem(cap.description, where)
+        if (described) fail(described)
         if (cap.kind === 'outbound') for (const p of outboundProblems(cap, where)) fail(p)
         if (cap.kind === 'appstore') for (const p of appstoreProblems(cap, where)) fail(p)
         if (cap.kind === 'entitlement') {

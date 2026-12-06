@@ -244,6 +244,18 @@ export interface CapabilityEntry {
  * approve without reading. Array order is preserved, because an access LIST is
  * a sequence.
  */
+/**
+ * A declaration as approval compares it: without the proposer's `description`
+ * (#4921), which explains and grants nothing, so rewording it is not a change
+ * to approve.
+ */
+export const approvable = (declaration: unknown): string => {
+  if (!declaration || typeof declaration !== 'object') return canonical(declaration)
+  const rest = { ...(declaration as Record<string, unknown>) }
+  delete rest.description
+  return canonical(rest)
+}
+
 export function addedCapabilities(
   granted: Record<string, CapabilityDeclaration> = {},
   requested: Record<string, CapabilityDeclaration> = {}
@@ -251,7 +263,7 @@ export function addedCapabilities(
   return Object.entries(requested)
     .filter(([name, capability]) => {
       const already = granted[name]
-      return already === undefined || canonical(already) !== canonical(capability)
+      return already === undefined || approvable(already) !== approvable(capability)
     })
     .map(([name, capability]) => ({ name, capability }))
 }
@@ -322,7 +334,7 @@ export function decideInstall(input: InstallInput): InstallDecision {
   const outstanding = added.filter(
     ({ name, capability }) =>
       approving[name] === undefined ||
-      canonical(approving[name]) !== canonical(capability)
+      approvable(approving[name]) !== approvable(capability)
   )
   // A new install is always an approval event; an upgrade only when it asks for
   // something new. This is the clause that lets routine upgrades be routine.

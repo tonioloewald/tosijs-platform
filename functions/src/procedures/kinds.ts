@@ -56,7 +56,7 @@ function closedKeys(cap: Record<string, unknown>, keys: string[], where: string)
 }
 
 export function appstoreProblems(cap: Record<string, unknown>, where: string): string[] {
-  const problems = closedKeys(cap, ['kind', 'bundleId', 'appAppleId', 'environments'], where)
+  const problems = closedKeys(cap, ['kind', 'bundleId', 'appAppleId', 'environments', 'description'], where)
   if (typeof cap.bundleId !== 'string' || !BUNDLE_ID.test(cap.bundleId)) {
     problems.push(`${where}.bundleId: the app's bundle identifier, e.g. "com.example.app"`)
   }
@@ -82,7 +82,7 @@ export const isAppStoreCapability = (cap: unknown): cap is AppStoreCapability =>
  * could write it could grant itself anything.
  */
 export function entitlementProblems(cap: Record<string, unknown>, where: string, collections: Record<string, unknown>): string[] {
-  const problems = closedKeys(cap, ['kind', 'collection', 'names'], where)
+  const problems = closedKeys(cap, ['kind', 'collection', 'names', 'description'], where)
   const names = cap.names
   if (!Array.isArray(names) || names.length === 0 || new Set(names).size !== names.length || names.some((n) => typeof n !== 'string' || !ENTITLEMENT_NAME.test(n))) {
     problems.push(`${where}.names: the entitlements it may record, each once (lower case: a letter, then letters, digits, _ or -)`)

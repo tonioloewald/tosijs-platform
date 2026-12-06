@@ -21,6 +21,9 @@
  * - **tests:** at least one. They run at install against the platform's mocks,
  *   and a procedure whose tests fail is not installed (D12).
  * - **fuel:** the VM budget per run (default 1000, at most 5000).
+ * - **description** (optional): what the proposer says it does, shown on the
+ *   approval page and in the review pack as their words (#4921). Not part of
+ *   what is approved: changing it changes nothing the procedure does.
  */
 import { createHash } from 'crypto'
 import { refuseDeclaration } from '../collections/namespace'
@@ -35,6 +38,16 @@ export const PROCEDURE_MAX_SOURCE_BYTES = 8192
 export const PROCEDURE_DEFAULT_FUEL = 1000
 export const PROCEDURE_MAX_FUEL = 5000
 export const PROCEDURE_MAX_TESTS = 50
+/** A proposer's explanation of a procedure or a capability (#4921). */
+export const DESCRIPTION_MAX_CHARS = 2000
+
+/** Why a `description` can't be installed, or null. */
+export const descriptionProblem = (value: unknown, where: string): string | null =>
+  value === undefined
+    ? null
+    : typeof value !== 'string' || value.trim() === '' || value.length > DESCRIPTION_MAX_CHARS
+      ? `${where}.description: plain text, 1 to ${DESCRIPTION_MAX_CHARS} characters`
+      : null
 
 /** Capability kinds a procedure may hold, and the atoms each gives it. */
 export const PROCEDURE_ATOMS: Record<string, readonly string[]> = {
@@ -70,6 +83,7 @@ export interface ProcedureDeclaration {
   invoke: Array<{ role: string }>
   tests: ProcedureTest[]
   fuel?: number
+  description?: string
 }
 
 /**
@@ -96,7 +110,7 @@ export const approvalOf = (decl: ProcedureDeclaration): ProcedureApproval => ({
 /** The name an approval entry goes by beside capabilities (a space, so no capability can collide). */
 export const approvalName = (procedure: string): string => `procedure ${procedure}`
 
-const DECL_KEYS = ['source', 'capabilities', 'invoke', 'tests', 'fuel']
+const DECL_KEYS = ['source', 'capabilities', 'invoke', 'tests', 'fuel', 'description']
 const TEST_KEYS = ['name', 'input', 'caller', 'given', 'expect']
 const EXPECT_KEYS = ['result', 'error', 'calls']
 
@@ -165,6 +179,9 @@ export function procedureProblems(
         }
       })
     }
+
+    const described = descriptionProblem(raw.description, where)
+    if (described) problems.push(described)
 
     if (raw.fuel !== undefined && (!Number.isInteger(raw.fuel) || (raw.fuel as number) < 1 || (raw.fuel as number) > PROCEDURE_MAX_FUEL)) {
       problems.push(`${where}.fuel: a whole number from 1 to ${PROCEDURE_MAX_FUEL}`)

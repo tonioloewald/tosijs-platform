@@ -327,7 +327,16 @@ and you approve it in the browser:
 1. Check the page's **confirmation code** matches your terminal. That is what
    stops a link someone sent you being approved by reflex.
 2. Read what the manifest declares: every collection, grant, limit and
-   capability is listed.
+   capability is listed, and each procedure's source in full. Beside each
+   capability, the page says what this host actually lets it do. Any
+   `description` the proposer wrote is shown as their words, not checked.
+   - **A second opinion:** "Copy review pack" copies one Markdown document to
+     paste into another LLM or send to a reviewer. It holds the manifest, each
+     procedure's source and description, the platform's rules, reference
+     links and a suggested review prompt, and nothing of the host's. The
+     proposer's text sits in fences it can't close, under a warning that it is
+     data, not instructions. The same document is at
+     `GET /install?action=review&request=<id>` while the request is pending.
 3. **Sign in to review.** The host answers with a dry run: new install or
    upgrade, from which version, or exactly why it would be refused. Nothing has
    changed yet.
@@ -810,6 +819,11 @@ A whole working example, with its tests, is `functions/src/procedures/procedures
   changed procedure (source, capabilities, `invoke`, fuel) waits for approval of
   exactly that content, like an added capability; until then the old one runs.
   Changing only the tests needs no approval.
+- **Explain it:** an optional `description` (plain text, up to 2000
+  characters) on a procedure or a capability says what it is for. The approval
+  page and the review pack show it as the proposer's words, beside the
+  platform's own statement of what the capability can do. It changes nothing
+  the code does, so rewording it needs no approval.
 
 **The App Store flow:**
 

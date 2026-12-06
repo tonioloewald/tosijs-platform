@@ -59,6 +59,7 @@ import {
   type CapabilityDeclaration,
 } from './manifest'
 import { sourceHash } from '../procedures/declaration'
+import { reviewPack } from './review-pack'
 import { ManifestConflict } from './manifest-identity'
 import { commitInstall, updateProposalIf } from './install-store'
 import { createDocument, newDocId } from '../collections/store'
@@ -264,6 +265,20 @@ async function handleProposal(
       .status(proposal ? 200 : 404)
       .type('html')
       .send(proposalPage(proposal, proposalState(proposal, Date.now()), requestId))
+    return true
+  }
+
+  // The review pack (#4921): the manifest and the platform's rules as Markdown,
+  // for another reviewer. Only while the proposal is pending.
+  if (req.method === 'GET' && action === 'review') {
+    const proposal = await readProposal(requestId)
+    if (!proposal || proposalState(proposal, Date.now()) !== 'pending') {
+      fail(response, 404, 'not-found', 'no pending install request with that id')
+      return true
+    }
+    noStore(response)
+    response.set('X-Content-Type-Options', 'nosniff')
+    response.status(200).type('text/markdown; charset=utf-8').send(reviewPack(proposal.manifest, { expiresAt: proposal.expiresAt }))
     return true
   }
 

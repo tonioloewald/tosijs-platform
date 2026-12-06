@@ -131,7 +131,7 @@ export function refusedUrl(refuse: OutboundRefuse | undefined, url: URL): string
   return null
 }
 
-const READ_KEYS = ['kind', 'accept', 'maxBytes', 'perHostPerMinute', 'host', 'refuse', 'access']
+const READ_KEYS = ['kind', 'accept', 'maxBytes', 'perHostPerMinute', 'host', 'refuse', 'access', 'description']
 
 const wholeIn = (value: unknown, min: number, max: number) =>
   Number.isInteger(value) && (value as number) >= min && (value as number) <= max

@@ -374,6 +374,29 @@ describe('approval (D30): procedures are approved by content, as capabilities ar
     const testsOnly = manifest({ version: '1.1.0' }, { tests: [TESTS[0]] })
     expect(decide(testsOnly, first, manifest()).status).toBe('upgraded')
   })
+
+  test("a proposer's description explains and grants nothing, so rewording it needs no approval (#4921)", () => {
+    const first = (decide(manifest(), null, null) as { records: { grant: { data: Grant } } }).records.grant.data
+    const reworded = manifest(
+      {
+        version: '1.1.0',
+        capabilities: {
+          ...manifest().capabilities,
+          'shop:appstore': { ...(manifest().capabilities?.['shop:appstore'] as object), description: 'Checks what Apple signed.' } as never,
+        },
+      },
+      { description: 'Turns Apple\'s notifications into entitlements.' }
+    )
+    expect(problemsOf(reworded)).toBe('')
+    expect(decide(reworded, first, manifest()).status).toBe('upgraded')
+  })
+
+  test('a description is plain text, and capped', () => {
+    expect(problemsOf(manifest({}, { description: 42 }))).toContain('.description: plain text')
+    expect(problemsOf(manifest({}, { description: 'x'.repeat(2001) }))).toContain('.description: plain text')
+    const cap = manifest({ capabilities: { ...manifest().capabilities, 'shop:entitlements': { kind: 'entitlement', collection: 'shop:entitlement', names: ['cloud'], description: '' } } })
+    expect(problemsOf(cap)).toContain('["shop:entitlements"].description')
+  })
 })
 
 // --- Apple ------------------------------------------------------------------

@@ -24,6 +24,8 @@ const escape = (value: unknown): string =>
   )
 
 const STYLE = `
+.said { white-space:pre-wrap; border-left:3px solid var(--line); padding-left:.75rem; margin:.5rem 0 }
+.platform { font-size:.9rem; color:var(--muted); margin:.5rem 0 }
 :root { color-scheme: light dark; --fg:#111; --bg:#fff; --muted:#666; --line:#ddd;
   --warn-bg:#fff4e5; --warn-fg:#7a4100; }
 @media (prefers-color-scheme: dark) { :root { --fg:#eee; --bg:#16181c; --muted:#9aa;
@@ -84,9 +86,15 @@ export function proposalPage(proposal: Proposal | null, state: ProposalState | '
         )
         .join('')
     : '<section><p class="muted">This manifest declares no collections.</p></section>'
+  // The proposer's words beside the platform's: a claim and what the host enforces (#4921).
+  const said = (text: string | undefined, label: string) =>
+    text ? `<p class="muted">${label} (the proposer's words, not checked):</p><p class="said">${escape(text)}</p>` : ''
   const capabilities = s.capabilities.length
     ? `<section><h2>Capabilities it asks for</h2><ul>${s.capabilities
-        .map((c) => `<li><code>${escape(c.name)}</code> — ${escape(c.kind)}</li>`)
+        .map(
+          (c) => `<li><code>${escape(c.name)}</code> — ${escape(c.kind)}
+<p class="platform">What this host lets it do: ${escape(c.platform)}</p>${said(c.description, 'What it is for')}</li>`
+        )
         .join('')}</ul></section>`
     : ''
   // Stored code, shown whole: what it holds, who may call it, its budget and
@@ -94,7 +102,7 @@ export function proposalPage(proposal: Proposal | null, state: ProposalState | '
   const procedures = s.procedures.length
     ? `<section><h2>Code it installs (procedures)</h2>${s.procedures
         .map(
-          (p) => `<section><h3><code>${escape(p.name)}</code></h3><ul>
+          (p) => `<section><h3><code>${escape(p.name)}</code></h3>${said(p.description, 'What it does')}<ul>
 <li>holds: ${p.capabilities.length ? p.capabilities.map((c) => `<code>${escape(c)}</code>`).join(', ') : 'no capabilities'}</li>
 <li>may be called by: ${escape(p.invoke.join(', ') || 'nobody')}</li>
 <li>fuel per run: ${escape(p.fuel)}; ${escape(p.tests)} test(s), run before it installs</li>
@@ -117,6 +125,11 @@ export function proposalPage(proposal: Proposal | null, state: ProposalState | '
   ${procedures}
   <p class="muted">Request expires ${escape(proposal.expiresAt)}. Installing makes these collections reachable under
      exactly these rules. It deletes nothing.</p>
+  <section><h2>A second opinion</h2>
+  <p class="muted">Everything above, the platform's rules and reference links, as one document to paste into another
+     LLM or send to a reviewer. It holds nothing of this host's but the manifest.</p>
+  <div class="row"><button id="copy-review">Copy review pack</button>
+  <a id="review-link" href="/install?action=review&amp;request=${escape(encodeURIComponent(requestId))}">Open it as text</a></div></section>
   <div class="row">
     <button class="primary" id="review" disabled>Sign in to review</button>
     <button class="primary" id="install" hidden>Install</button>
@@ -136,6 +149,21 @@ const install = document.getElementById('install')
 const deny = document.getElementById('deny')
 // Text only, always: nothing from the host or the manifest is set as HTML.
 const say = (...lines) => { status.replaceChildren(...lines.map((l) => Object.assign(document.createElement('p'), { textContent: l }))) }
+
+// The review pack, copied as text (#4921). Wired before sign-in loads: it needs none.
+const copyReview = document.getElementById('copy-review')
+copyReview.onclick = async () => {
+  try {
+    const text = await fetch('/install?action=review&request=' + encodeURIComponent(REQUEST)).then((r) => {
+      if (!r.ok) throw new Error('the request is no longer pending')
+      return r.text()
+    })
+    await navigator.clipboard.writeText(text)
+    copyReview.textContent = 'Copied'
+  } catch (e) {
+    copyReview.textContent = 'Could not copy: ' + (e && e.message ? e.message : 'try the link')
+  }
+}
 
 const config = await fetch('/authorize?action=config').then(r => r.json())
 const auth = getAuth(initializeApp(config))

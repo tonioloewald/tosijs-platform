@@ -26,6 +26,7 @@ import { createHash } from 'crypto'
 import type { CapabilityEntry } from './apply'
 import type { CapabilityDeclaration } from './manifest'
 import { PROCEDURE_DEFAULT_FUEL, sourceHash } from '../procedures/declaration'
+import { platformStatement } from './capability-statements'
 
 /** How long a proposal can be approved. */
 export const PROPOSAL_TTL_MS = 10 * 60 * 1000
@@ -150,12 +151,13 @@ export interface ManifestSummary {
     access: string[]
     notes: string[]
   }>
-  capabilities: Array<{ name: string; kind: string }>
+  /** Each capability: the proposer's `description`, and the platform's statement of what it grants (#4921). */
+  capabilities: Array<{ name: string; kind: string; description?: string; platform: string }>
   /**
    * Stored code (D30): everything that decides what it does, shown whole, so
    * approving a manifest never approves code nobody saw (0.7.0 review M3).
    */
-  procedures: Array<{ name: string; capabilities: string[]; invoke: string[]; fuel: number; sourceHash: string; source: string; tests: number }>
+  procedures: Array<{ name: string; capabilities: string[]; invoke: string[]; fuel: number; sourceHash: string; source: string; tests: number; description?: string }>
 }
 
 const rights = (grant: Record<string, unknown>): string => {
@@ -195,6 +197,8 @@ export function summarize(manifest: unknown): ManifestSummary {
   const capabilities = Object.entries((m.capabilities ?? {}) as Record<string, any>).map(([name, c]) => ({
     name,
     kind: String(c?.kind ?? '?'),
+    ...(typeof c?.description === 'string' ? { description: c.description } : {}),
+    platform: platformStatement(c && typeof c === 'object' ? c : {}),
   }))
   const procedures = Object.entries((m.procedures ?? {}) as Record<string, any>).map(([name, p]) => {
     const source = typeof p?.source === 'string' ? p.source : ''
@@ -206,6 +210,7 @@ export function summarize(manifest: unknown): ManifestSummary {
       sourceHash: sourceHash(source),
       source,
       tests: Array.isArray(p?.tests) ? p.tests.length : 0,
+      ...(typeof p?.description === 'string' ? { description: p.description } : {}),
     }
   })
   return {

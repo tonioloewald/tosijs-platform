@@ -2,6 +2,19 @@
 
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Install approval: the proposer explains, and a review pack goes to a second
+  reviewer (#4921).** A procedure or capability may carry a `description`, shown
+  on the approval page as the proposer's words, beside the platform's own
+  statement of what that capability can do. Rewording it needs no approval.
+  "Copy review pack" copies one Markdown document for another LLM or reviewer:
+  the manifest, every procedure's source and description, the platform's rules,
+  references and a review prompt, with the proposer's text fenced as data. Also
+  at `GET /install?action=review&request=<id>` while the request is pending.
+
 ## 0.7.0 — 2026-12-06
 
 A manifest can carry code: **stored procedures**, ajs run on tjs-lang's VM with
