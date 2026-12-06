@@ -2,6 +2,110 @@
 
 # Changelog
 
+## Unreleased
+
+## 0.6.0 — 2026-12-06
+
+A host can run where its data must stay, and beside an app in that app's own
+Firebase project. You choose the functions' region once, and everything
+follows it (#4844). A host sharing an app's project gets its own database,
+bucket and codebase (#4845). It can't reach the app's functions, data, rules,
+claims or default resources by any route the two pre-tag reviews found. Every
+script that writes to a host now checks that host's marker by one rule. Off-site
+backups are encrypted, and `/cachedQuery` no longer trusts SHA-1.
+
+### Upgrading a host
+
+- **Action:** deploy functions (`bun run deploy`, after `bun run backup`).
+  That is all an existing host needs: with no `HOST_*` settings, it stays where
+  it is and owns its project as before.
+- The `/cachedQuery` fix below takes effect only once functions are deployed.
+- Scripts that write to a host now need its `system:host/identity` marker, with
+  its alias, in the database they touch. Production is exempt. Hosts made by
+  the provisioner carry one already.
+
+### Added
+
+- A host chooses its functions' region (#4844). `provision-sandbox.js
+  --functions-region europe-west1` records `HOST_REGION` in the host's
+  `functions/.env` file.
+  - The functions deploy there, the client config points there, and every
+    script finds the host there. Hosting's rewrites follow the functions.
+  - A malformed region fails the deploy, and the provisioner refuses to move a
+    host that already names a region.
+  - Without it, the functions stay in us-central1, so existing hosts don't
+    change.
+  - A test fails if running code names us-central1 anywhere but the one
+    default.
+- A host can share a Firebase project with an app (#4845).
+  `provision-sandbox.js --shared <name>` gives it its own named Firestore
+  database, bucket and functions codebase, and no Hosting (or a second site).
+  - `deploy.js` deploys it from a generated config naming only those and the
+    platform's functions, so the app's rules, indexes and site are out of
+    reach.
+  - `deploy.js` and the provisioner run the same checks before any deploy.
+    - No function of ours may already belong to another codebase in the
+      region. The firebase CLI itself would silently take it over.
+    - The database the deploy writes must carry this host's marker, naming
+      its alias. `deploy.js` holds to this even under `--i-own-this-host`.
+      The provisioner marks the host first and refuses a database marked for
+      another one.
+  - Every script that writes to a host checks that host's marker by the same
+    rule. That covers claims, resets, migrations, seeding, URL signing and
+    the test probes. No marker, or another alias's, is refused whatever the
+    flags. `--i-own-this-host` overrides only a `consumer` marker. Resets
+    run only on a platform sandbox. So a missing or misread `.env` can't
+    fall back onto the app's resources.
+  - The provisioner sets up a host that owns its project only if the
+    project is already that host's or provably empty: no data, functions,
+    Hosting release or stored files. Anything it can't check counts as a
+    refusal.
+  - The `.env` file is read with the firebase CLI's own grammar.
+  - A shared host writes no `roles` claim on the project-wide user pool, and
+    its storage rules trust none.
+  - The adapters reach Firestore and Storage only through accessors that know
+    which database and bucket are the host's.
+  - Every script passes the alias it resolved, so one project can hold two
+    hosts.
+  - Its isolation from the app is in code, not IAM. It runs as the project's
+    default compute service account, and provisioning grants that account
+    Token Creator. A host-only service account is not built yet.
+  - Checked on the sandbox, which now also holds a shared host in europe-west1
+    beside its own. Each host's deploys left the other's functions, rules,
+    indexes and data untouched. The claim and the first install worked on the
+    shared host, which has no Hosting.
+
+### Fixed
+
+- `/cachedQuery` serves a cached answer only for the URL it was stored for,
+  and keys its cache by SHA-256 of the URL instead of SHA-1. SHA-1 collisions
+  can be made to order, and two URLs sharing a key were served each other's
+  data. Answers cached under the old keys are fetched again once.
+  - **Affected:** every release through 0.5.0, on hosts that deploy the site
+    functions (`cachedQuery` is one). Platform-only hosts don't have it.
+  - **Action:** deploy functions.
+
+### Repository
+
+- The off-site backup is sealed. The nightly archive and newly mirrored file
+  blobs reach iCloud Drive and Google Drive as AES-256-GCM ciphertext
+  (`*.tjse`, tosijs-encrypt 2.1's byte API), under a key kept in the login
+  Keychain.
+  - `bun run backup:key` makes the key, once. Keep a copy in a password
+    manager, because the login Keychain doesn't sync between Macs.
+  - With no key, the archive step fails rather than copy anything in the
+    clear. `--plaintext` turns sealing off.
+  - Every run, `bun run backup:check` opens the newest archive in each cloud.
+  - `bun run backup:decrypt` opens archives and blob folders for a restore.
+    On a new Mac, `--key-stdin` takes the key from the password manager.
+  - Older plain archives are pruned on the usual schedule (#4835).
+- `scripts/verify-rooms.ts` checks a running rooms host from outside the way
+  a game uses it: guests, a room, a message each way through the socket, a
+  refusal for a non-member, and the close. `deploy-rooms-host.ts --go` runs it
+  after the health check, and a test runs it against an in-process host. The
+  relay's connection-cap tests now try past each cap and wait for the
+  refusal, so removing a cap or its release fails them (0.5.0 review).
+
 ## 0.5.0 — 2026-12-05
 
 Rows relative to the caller: a visibility or write rule can compare a row to

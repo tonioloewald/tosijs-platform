@@ -36,12 +36,12 @@
   <meta property="og:description" content="Stand up a host on a blank Firebase project, claim it, write a manifest and install it." />
   <meta property="og:url" content="https://service-compris.tosijs.net/BETA/" />
   <meta name="twitter:card" content="summary" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Getting started","description":"Stand up a host on a blank Firebase project, claim it, write a manifest and install it.","url":"https://service-compris.tosijs.net/BETA/","inLanguage":"en","dateModified":"2026-12-05T09:44:23+02:00","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Getting started","description":"Stand up a host on a blank Firebase project, claim it, write a manifest and install it.","url":"https://service-compris.tosijs.net/BETA/","inLanguage":"en","dateModified":"2026-12-06T05:55:01+02:00","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
   <link rel="icon" href="../service-compris.png" />
 <script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="no-code"</script>
 </head>
 <body>
-  <tosi-doc-system docs="../docs.json?v=1bf0c7a903b1" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
+  <tosi-doc-system docs="../docs.json?v=63c71eb17efa" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
   <article class="doc-content" data-doc="BETA.md">
 <!--{"title": "Getting started", "pin": "top", "order": 1, "description": "Stand up a host on a blank Firebase project, claim it, write a manifest and install it."}-->
 
@@ -70,6 +70,67 @@ install. Drop the flag only if you want this repo&#39;s own site too.</p>
 <p>This links billing, enables the APIs, creates Firestore and a web app,
 generates the client config, deploys, grants the public invoker bindings, and
 seeds. It is idempotent — re-running is safe.</p>
+<p><strong>Choosing a region.</strong> The functions run in us-central1 unless you choose
+otherwise. For a host whose data stays in the EU, for example:</p>
+<pre><code class="language-bash" data-highlighted>bun scripts/provision-sandbox.js <span class="token parameter variable">--alias</span> mine <span class="token parameter variable">--project</span> <span class="token operator">&lt;</span>id<span class="token operator">></span> <span class="token parameter variable">--profile</span> platform <span class="token punctuation">\</span>
+  <span class="token parameter variable">--location</span> europe-west1 --functions-region europe-west1 <span class="token parameter variable">--apply</span>
+</code></pre>
+<p><code>--location</code> places the Firestore database; <code>--functions-region</code> places the
+functions. The provisioner records the functions&#39; region as <code>HOST_REGION</code> in
+the host&#39;s <code>functions/.env.&lt;alias&gt;</code>. From then on the functions deploy there,
+the client config points there, and every script finds the host there. Hosting&#39;s
+rewrites follow the functions by themselves. Choose the region when you first
+provision: the provisioner refuses to change one it has already recorded.
+Moving a live host deletes its functions in the old region and creates them in
+the new one, so their URLs change under every client. That&#39;s a deliberate
+operation of its own.</p>
+<p><strong>Sharing a project with an app.</strong> A host can go into a Firebase project an app
+already uses, so the app&#39;s own sign-ins are the host&#39;s. It must not deploy over
+the app. Our rules are deny-all and would cut off the app&#39;s clients. And a
+<code>--force</code> deploy deletes every function in its codebase, and every index in its
+database, that its source doesn&#39;t name. So a shared host owns its own of each:</p>
+<pre><code class="language-bash" data-highlighted>bun scripts/provision-sandbox.js <span class="token parameter variable">--alias</span> <span class="token function">sync</span> <span class="token parameter variable">--project</span> <span class="token operator">&lt;</span>app's project<span class="token operator">></span> <span class="token parameter variable">--profile</span> platform <span class="token punctuation">\</span>
+  <span class="token parameter variable">--shared</span> <span class="token function">sync</span> <span class="token parameter variable">--location</span> europe-west1 --functions-region europe-west1 <span class="token parameter variable">--apply</span>
+</code></pre>
+<p>This records, beside <code>HOST_REGION</code>:</p>
+<ul>
+<li><code>HOST_DATABASE=sync</code>, a named Firestore database;</li>
+<li><code>HOST_BUCKET=&lt;project&gt;-sync</code>, a bucket of its own, linked to Firebase;</li>
+<li><code>HOST_CODEBASE=sync</code>;</li>
+<li><code>HOST_SITE=none</code>, meaning no Hosting. <code>--site &lt;id&gt;</code> gives it a second site
+instead.</li>
+</ul>
+<p><code>bun scripts/deploy.js --alias sync --i-own-this-host</code> then deploys from a
+generated <code>firebase.sync.json</code>. (The provisioner marks a platform host
+<code>consumer</code>, which is why the flag is needed.) The config names only those
+resources, and only the platform&#39;s functions. Its storage rules let clients
+reach nothing directly; the host serves its files through <code>/blob</code>.</p>
+<p>What the deploy and the provisioner check first, and refuse on:</p>
+<ul>
+<li><strong>Function names.</strong> A function belongs to one codebase per region. The
+firebase CLI does not refuse a same-named function of another codebase: it
+silently takes it over. So both scripts list the region&#39;s functions first,
+and refuse if any of ours is already the app&#39;s (<code>doc</code>, <code>docs</code>, <code>user</code>,
+<code>hello</code>, <code>claim</code>, <code>install</code>, <code>token</code>, <code>authorize</code>, <code>blob</code>).</li>
+<li><strong>Whose database this is.</strong> The database the deploy would write must carry
+this host&#39;s marker, naming its alias, even under <code>--i-own-this-host</code>. A host
+whose <code>.env</code> went missing would otherwise aim at the app&#39;s (default)
+database. Every other script that writes to a host (claims, resets,
+migrations, seeding, URL signing) checks the same marker by the same rule.</li>
+<li><strong>Half-shared settings.</strong> Set all four or none: a named database with the
+default codebase would still delete the app&#39;s functions.</li>
+<li><strong>Existing resources.</strong> An existing database or bucket of the chosen name is
+refused unless it is already this host&#39;s. So is the app&#39;s default bucket or
+site named as the host&#39;s.</li>
+</ul>
+<p>A shared host also writes no <code>roles</code> claim: Auth is one user pool per project,
+and the claim would reach the app and every other host there.</p>
+<p><strong>Its isolation from the app is in code, not in IAM.</strong> The host runs as the
+project&#39;s default compute service account, which is normally the app&#39;s runtime
+identity too, with access to the whole project. Provisioning also grants that
+account Token Creator on itself, which <code>/blob</code>&#39;s signed URLs need; the app&#39;s
+functions gain that ability as well. A host-only service account is not built
+yet.</p>
 <p><strong>One step it cannot do:</strong> enabling Google sign-in needs an OAuth client that
 Firebase only provisions through console flows. The script prints the exact URL
 and stops rather than pretending. Until you click it, nobody can sign in.</p>
@@ -119,7 +180,7 @@ that verified account can complete the claim, and only within the hour. The
 nonce rotates on success, so the ceremony is not replayable, and it is
 re-runnable as break-glass if the configurator loses their account.</p>
 <p><strong>By hand</strong>, if you would rather see every step (it is the same ceremony):</p>
-<pre><code class="language-bash" data-highlighted><span class="token function">curl</span> https://us-central1-<span class="token operator">&lt;</span>project<span class="token operator">></span>.cloudfunctions.net/claim
+<pre><code class="language-bash" data-highlighted><span class="token function">curl</span> https://<span class="token operator">&lt;</span>region<span class="token operator">></span>-<span class="token operator">&lt;</span>project<span class="token operator">></span>.cloudfunctions.net/claim   <span class="token comment"># us-central1 unless you chose a region</span>
 <span class="token comment"># → { "nonce": "…", "writeTo": { "collection": "system:claim", "document": "current", "field": "proof" } }</span>
 </code></pre>
 <p>Write that nonce into the <code>proof</code> field of <code>system:claim/current</code> — Firebase
@@ -596,7 +657,7 @@ any catch-all rewrite.</li>
 cannot turn a collection into a storage area or back.</p>
 <hr>
 <h2 id="6-give-an-agent-its-own-identity">6. Give an agent its own identity</h2>
-<pre><code class="language-bash" data-highlighted>bun scripts/cli-login.js <span class="token parameter variable">--host</span> https://us-central1-<span class="token operator">&lt;</span>project<span class="token operator">></span>.cloudfunctions.net <span class="token punctuation">\</span>
+<pre><code class="language-bash" data-highlighted>bun scripts/cli-login.js <span class="token parameter variable">--host</span> https://<span class="token operator">&lt;</span>region<span class="token operator">></span>-<span class="token operator">&lt;</span>project<span class="token operator">></span>.cloudfunctions.net <span class="token punctuation">\</span>
   <span class="token parameter variable">--label</span> <span class="token string">"ci × virta"</span> <span class="token parameter variable">--roles</span> author <span class="token parameter variable">--collections</span> virta:task
 </code></pre>
 <p>Opens a browser, you approve, the token lands in <code>~/local-secrets/</code> at <code>0600</code>.

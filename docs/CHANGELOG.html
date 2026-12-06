@@ -27,25 +27,135 @@
   <link rel="stylesheet" href="doc-system.css?v=6e91b274db43" data-tosi-doc-system />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
   <title>Changelog — service-compris</title>
-  <meta name="description" content="Rows relative to the caller: a visibility or write rule can compare a row to who is asking, so each account reads and writes its own rows, enforced on…" />
+  <meta name="description" content="A host can run where its data must stay, and beside an app in that app&#39;s own Firebase project. You choose the functions&#39; region once, and everything…" />
   <link rel="canonical" href="https://service-compris.tosijs.net/CHANGELOG/" />
   <link rel="alternate" type="text/markdown" href="index.md" title="Changelog — service-compris (markdown)" />
   <meta property="og:type" content="article" />
   <meta property="og:site_name" content="service-compris" />
   <meta property="og:title" content="Changelog — service-compris" />
-  <meta property="og:description" content="Rows relative to the caller: a visibility or write rule can compare a row to who is asking, so each account reads and writes its own rows, enforced on…" />
+  <meta property="og:description" content="A host can run where its data must stay, and beside an app in that app&#39;s own Firebase project. You choose the functions&#39; region once, and everything…" />
   <meta property="og:url" content="https://service-compris.tosijs.net/CHANGELOG/" />
   <meta name="twitter:card" content="summary" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Changelog","description":"Rows relative to the caller: a visibility or write rule can compare a row to who is asking, so each account reads and writes its own rows, enforced on…","url":"https://service-compris.tosijs.net/CHANGELOG/","inLanguage":"en","dateModified":"2026-12-05T08:29:56.863Z","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Changelog","description":"A host can run where its data must stay, and beside an app in that app's own Firebase project. You choose the functions' region once, and everything…","url":"https://service-compris.tosijs.net/CHANGELOG/","inLanguage":"en","dateModified":"2026-12-06T06:01:21+02:00","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
   <link rel="icon" href="service-compris.png" />
 <script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="no-code"</script>
 </head>
 <body>
-  <tosi-doc-system docs="docs.json?v=1bf0c7a903b1" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
+  <tosi-doc-system docs="docs.json?v=63c71eb17efa" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
   <article class="doc-content" data-doc="CHANGELOG.md">
 <!--{"pin": "bottom", "order": 1}-->
 
 <h1 id="changelog">Changelog</h1>
+<h2 id="unreleased">Unreleased</h2>
+<h2 id="060--2026-12-06">0.6.0 — 2026-12-06</h2>
+<p>A host can run where its data must stay, and beside an app in that app&#39;s own
+Firebase project. You choose the functions&#39; region once, and everything
+follows it (#4844). A host sharing an app&#39;s project gets its own database,
+bucket and codebase (#4845). It can&#39;t reach the app&#39;s functions, data, rules,
+claims or default resources by any route the two pre-tag reviews found. Every
+script that writes to a host now checks that host&#39;s marker by one rule. Off-site
+backups are encrypted, and <code>/cachedQuery</code> no longer trusts SHA-1.</p>
+<h3 id="upgrading-a-host">Upgrading a host</h3>
+<ul>
+<li><strong>Action:</strong> deploy functions (<code>bun run deploy</code>, after <code>bun run backup</code>).
+That is all an existing host needs: with no <code>HOST_*</code> settings, it stays where
+it is and owns its project as before.</li>
+<li>The <code>/cachedQuery</code> fix below takes effect only once functions are deployed.</li>
+<li>Scripts that write to a host now need its <code>system:host/identity</code> marker, with
+its alias, in the database they touch. Production is exempt. Hosts made by
+the provisioner carry one already.</li>
+</ul>
+<h3 id="added">Added</h3>
+<ul>
+<li>A host chooses its functions&#39; region (#4844). <code>provision-sandbox.js --functions-region europe-west1</code> records <code>HOST_REGION</code> in the host&#39;s
+<code>functions/.env</code> file.<ul>
+<li>The functions deploy there, the client config points there, and every
+script finds the host there. Hosting&#39;s rewrites follow the functions.</li>
+<li>A malformed region fails the deploy, and the provisioner refuses to move a
+host that already names a region.</li>
+<li>Without it, the functions stay in us-central1, so existing hosts don&#39;t
+change.</li>
+<li>A test fails if running code names us-central1 anywhere but the one
+default.</li>
+</ul>
+</li>
+<li>A host can share a Firebase project with an app (#4845).
+<code>provision-sandbox.js --shared &lt;name&gt;</code> gives it its own named Firestore
+database, bucket and functions codebase, and no Hosting (or a second site).<ul>
+<li><code>deploy.js</code> deploys it from a generated config naming only those and the
+platform&#39;s functions, so the app&#39;s rules, indexes and site are out of
+reach.</li>
+<li><code>deploy.js</code> and the provisioner run the same checks before any deploy.<ul>
+<li>No function of ours may already belong to another codebase in the
+region. The firebase CLI itself would silently take it over.</li>
+<li>The database the deploy writes must carry this host&#39;s marker, naming
+its alias. <code>deploy.js</code> holds to this even under <code>--i-own-this-host</code>.
+The provisioner marks the host first and refuses a database marked for
+another one.</li>
+</ul>
+</li>
+<li>Every script that writes to a host checks that host&#39;s marker by the same
+rule. That covers claims, resets, migrations, seeding, URL signing and
+the test probes. No marker, or another alias&#39;s, is refused whatever the
+flags. <code>--i-own-this-host</code> overrides only a <code>consumer</code> marker. Resets
+run only on a platform sandbox. So a missing or misread <code>.env</code> can&#39;t
+fall back onto the app&#39;s resources.</li>
+<li>The provisioner sets up a host that owns its project only if the
+project is already that host&#39;s or provably empty: no data, functions,
+Hosting release or stored files. Anything it can&#39;t check counts as a
+refusal.</li>
+<li>The <code>.env</code> file is read with the firebase CLI&#39;s own grammar.</li>
+<li>A shared host writes no <code>roles</code> claim on the project-wide user pool, and
+its storage rules trust none.</li>
+<li>The adapters reach Firestore and Storage only through accessors that know
+which database and bucket are the host&#39;s.</li>
+<li>Every script passes the alias it resolved, so one project can hold two
+hosts.</li>
+<li>Its isolation from the app is in code, not IAM. It runs as the project&#39;s
+default compute service account, and provisioning grants that account
+Token Creator. A host-only service account is not built yet.</li>
+<li>Checked on the sandbox, which now also holds a shared host in europe-west1
+beside its own. Each host&#39;s deploys left the other&#39;s functions, rules,
+indexes and data untouched. The claim and the first install worked on the
+shared host, which has no Hosting.</li>
+</ul>
+</li>
+</ul>
+<h3 id="fixed">Fixed</h3>
+<ul>
+<li><code>/cachedQuery</code> serves a cached answer only for the URL it was stored for,
+and keys its cache by SHA-256 of the URL instead of SHA-1. SHA-1 collisions
+can be made to order, and two URLs sharing a key were served each other&#39;s
+data. Answers cached under the old keys are fetched again once.<ul>
+<li><strong>Affected:</strong> every release through 0.5.0, on hosts that deploy the site
+functions (<code>cachedQuery</code> is one). Platform-only hosts don&#39;t have it.</li>
+<li><strong>Action:</strong> deploy functions.</li>
+</ul>
+</li>
+</ul>
+<h3 id="repository">Repository</h3>
+<ul>
+<li>The off-site backup is sealed. The nightly archive and newly mirrored file
+blobs reach iCloud Drive and Google Drive as AES-256-GCM ciphertext
+(<code>*.tjse</code>, tosijs-encrypt 2.1&#39;s byte API), under a key kept in the login
+Keychain.<ul>
+<li><code>bun run backup:key</code> makes the key, once. Keep a copy in a password
+manager, because the login Keychain doesn&#39;t sync between Macs.</li>
+<li>With no key, the archive step fails rather than copy anything in the
+clear. <code>--plaintext</code> turns sealing off.</li>
+<li>Every run, <code>bun run backup:check</code> opens the newest archive in each cloud.</li>
+<li><code>bun run backup:decrypt</code> opens archives and blob folders for a restore.
+On a new Mac, <code>--key-stdin</code> takes the key from the password manager.</li>
+<li>Older plain archives are pruned on the usual schedule (#4835).</li>
+</ul>
+</li>
+<li><code>scripts/verify-rooms.ts</code> checks a running rooms host from outside the way
+a game uses it: guests, a room, a message each way through the socket, a
+refusal for a non-member, and the close. <code>deploy-rooms-host.ts --go</code> runs it
+after the health check, and a test runs it against an in-process host. The
+relay&#39;s connection-cap tests now try past each cap and wait for the
+refusal, so removing a cap or its release fails them (0.5.0 review).</li>
+</ul>
 <h2 id="050--2026-12-05">0.5.0 — 2026-12-05</h2>
 <p>Rows relative to the caller: a visibility or write rule can compare a row to
 who is asking, so each account reads and writes its own rows, enforced on
@@ -54,7 +164,7 @@ rule is now a closed set, refused at install and refused again when an
 installed manifest is compiled. Four holes in published versions are closed
 (below), the rate limit can no longer be dodged by naming another address,
 and the rooms host gets per-member rates and connection caps.</p>
-<h3 id="upgrading-a-host">Upgrading a host</h3>
+<h3 id="upgrading-a-host-1">Upgrading a host</h3>
 <p>Run <code>bun run deploy</code> (functions changed; rules and hosting did not, but the
 whole set is the safe path), after <code>bun run backup</code>.</p>
 <ul>
@@ -110,7 +220,7 @@ loewald.com ran a shared ceiling per Hosting edge instead, which let one
 client get every visitor behind its edge refused; 0.5.0 review B1.)
 <strong>Action:</strong> deploy functions.</li>
 </ul>
-<h3 id="added">Added</h3>
+<h3 id="added-1">Added</h3>
 <ul>
 <li><strong>Row visibility relative to the caller</strong> (#4449). A visibility rule can
 compare a row to the caller instead of a constant:
@@ -235,7 +345,7 @@ area is installed on the host, and readable by the caller (<code>blobFiles</code
 0.4.0 review D2).</p>
 </li>
 </ul>
-<h3 id="fixed">Fixed</h3>
+<h3 id="fixed-1">Fixed</h3>
 <ul>
 <li><strong>A rooms member&#39;s message rate is theirs, not each socket&#39;s.</strong> Every
 connection a uid holds in a room draws on one bucket; a uid may hold 4
@@ -325,7 +435,7 @@ rooms host read up to 32 MB of body on any path for anyone (now 4 KB, on its
 two routes that take one), and <code>serve:local</code>&#39;s unsigned dev identities could
 be used by any web page (it now answers only loopback names, and only pages
 served from the same machine).</p>
-<h3 id="added-1">Added</h3>
+<h3 id="added-2">Added</h3>
 <ul>
 <li><strong><code>bun run serve:local</code>: the whole platform in one Bun process</strong>, with no
 Firebase and no emulators: every endpoint and the site, documents and the
@@ -462,7 +572,7 @@ authorization request&#39;s label and caveats together at most 4 KB.</li>
 <li>Approving a proposed upgrade whose new capabilities are still not approved
 answers <code>409 conflict</code>; it was reported as installed.</li>
 </ul>
-<h3 id="fixed-1">Fixed</h3>
+<h3 id="fixed-2">Fixed</h3>
 <ul>
 <li><strong>Google sign-in never worked on the <code>/authorize</code>, <code>/claim</code> and <code>/install</code>
 pages.</strong> Their CSP blocked the loader popup sign-in needs
@@ -494,7 +604,7 @@ beside it, at <code>/token</code> and when an <code>/authorize</code> request st
 consent page shows both. Tokens minted before this keep exactly what they
 were approved with: mint a new one to list.</li>
 </ul>
-<h3 id="upgrading-a-host-1">Upgrading a host</h3>
+<h3 id="upgrading-a-host-2">Upgrading a host</h3>
 <p>Run <code>bun run deploy</code> (or deploy functions, rules <strong>and hosting</strong>: this release
 changes all three).</p>
 <ul>
@@ -540,7 +650,7 @@ the flag is set (a few small writes on each post, page or config save).</p>
 </ul>
 <h2 id="030--2026-09-30">0.3.0 — 2026-09-30</h2>
 <p>File storage: <strong>storage areas</strong> and the <code>/blob</code> endpoint (board #1136).</p>
-<h3 id="added-2">Added</h3>
+<h3 id="added-3">Added</h3>
 <ul>
 <li><strong>Storage areas.</strong> A manifest collection with <code>blob: {maxBytes, contentTypes?}</code>
 stores files; its access rules are the files&#39; access rules, and public vs
@@ -581,7 +691,7 @@ grants nothing; declare a storage area instead. It is still accepted.</li>
 metadata is written only through <code>/blob</code>.</li>
 <li>A manifest upgrade cannot turn a collection into a storage area, or back.</li>
 </ul>
-<h3 id="fixed-2">Fixed</h3>
+<h3 id="fixed-3">Fixed</h3>
 <ul>
 <li><strong>SSR rendered posts with the site&#39;s generic title on a fresh instance.</strong>
 The blog&#39;s prefetch handler read the resolved page from a module global that
@@ -598,7 +708,7 @@ via <code>/stored</code>. Hosting now sandboxes <code>/blob/**</code> and <code>
 <li><strong>Social previews:</strong> <code>og:url</code> and <code>og:image</code> are absolute; a post&#39;s fallback
 image finds Markdown images, not only <code>&lt;img&gt;</code>; <code>twitter:card</code> is set.</li>
 </ul>
-<h3 id="upgrading-a-host-2">Upgrading a host</h3>
+<h3 id="upgrading-a-host-3">Upgrading a host</h3>
 <p><strong>Deploy <code>storage.rules</code> and hosting too</strong> (<code>firebase deploy --only storage,hosting</code>), before installing a manifest that declares an area.</p>
 <ul>
 <li><strong>Behaviour change — direct reads are now an ALLOWLIST.</strong> The old default rule
@@ -622,7 +732,7 @@ the functions service account to hold &quot;Service Account Token Creator&quot; 
 without it, files are streamed (correct, just proxied).</p>
 <h2 id="021--2026-09-26">0.2.1 — 2026-09-26</h2>
 <p>Two fixes reported by tosijs-virta, the proving consumer.</p>
-<h3 id="fixed-3">Fixed</h3>
+<h3 id="fixed-4">Fixed</h3>
 <ul>
 <li><strong>Provenance recorded the wrong person</strong> (#28). <code>_by.uid</code> was the first uid
 on the role document that matched, so a principal matched by contact email,
@@ -798,7 +908,7 @@ responses used to be CDN-cached across credentials.</li>
 <td>beta.4</td>
 </tr>
 </tbody></table>
-<h3 id="repository">Repository</h3>
+<h3 id="repository-1">Repository</h3>
 <ul>
 <li><strong>Published through GitHub OIDC with npm staged publishing.</strong> No token
 exists; a maintainer&#39;s 2FA approval publishes. The workflow is the shared
@@ -817,7 +927,7 @@ else&#39;s (D19, step 2), behind a switch that is <strong>off by default</strong
 <code>module</code> and the install records are served from stored configs in
 <code>system:registry</code> instead of compiled TypeScript. It is rehearsed on a
 production clone and not yet enabled in production.</p>
-<h3 id="added-3">Added</h3>
+<h3 id="added-4">Added</h3>
 <ul>
 <li><strong>Platform configs as data.</strong> <code>scripts/seed-registry.js</code> writes them (dry
 run by default; <code>--apply</code> is one atomic commit of every changed config plus
@@ -847,7 +957,7 @@ refused as a &quot;composite constraint needing an index&quot;, which misread it
 now leaves a supplied value exactly as written.</strong> It used to re-slugify it
 on every write. No known consumer relies on the old behaviour.</li>
 </ul>
-<h3 id="fixed-4">Fixed</h3>
+<h3 id="fixed-5">Fixed</h3>
 <ul>
 <li><strong>The blog editor moved existing post URLs on save.</strong> It re-slugified every
 path, including an unchanged stored one. A URL-safe path is now kept
@@ -873,7 +983,7 @@ and over schemas. The seeded and compiled collection names are pinned equal.</p>
 <h2 id="020-beta4--2026-09-25">0.2.0-beta.4 — 2026-09-25</h2>
 <p>One fix, found by the first consumer the day they put the API behind their own
 domain.</p>
-<h3 id="fixed-5">Fixed</h3>
+<h3 id="fixed-6">Fixed</h3>
 <ul>
 <li><strong>Error responses were CDN-cached across credentials behind Firebase
 Hosting</strong> (#27). A function response with no <code>Cache-Control</code> gets
@@ -929,7 +1039,7 @@ because nothing here sends a verification email — loses it silently. Bind
 such users by uid (<code>userIds</code>), or have them sign in with Google.</p>
 </li>
 </ol>
-<h3 id="added-4">Added</h3>
+<h3 id="added-5">Added</h3>
 <ul>
 <li><strong><code>immutable: true</code></strong> (#25). An identical re-write is a no-op; a different
 one is refused with the new stable code <strong><code>immutable</code></strong> (<code>409</code>), and in a
@@ -960,7 +1070,7 @@ unreachable at lookup.</li>
 (review M3), which is the rewrite <code>immutable</code> exists to prevent. DELETE on an
 immutable collection is now refused with <code>409 immutable</code>.</li>
 </ul>
-<h3 id="fixed-6">Fixed</h3>
+<h3 id="fixed-7">Fixed</h3>
 <ul>
 <li><strong>An upgrade could switch <code>envelope.seq</code> on under stored documents</strong> (#22),
 leaving them with no <code>_seq</code> — <code>since=0</code> answered &quot;nothing&quot; and a replica
@@ -1007,7 +1117,7 @@ picking up beta.1, all closed. See <a href="CHANGELOG/BETA.md">BETA.md</a> for t
 <p>Verified end to end on the consumer&#39;s own host, not only in tests: <strong>94 live
 assertions across six ceremonies</strong> (<code>scripts/verify-*.js</code>), re-run after every
 change. 663 functions + 655 root unit tests.</p>
-<h3 id="fixed-7">Fixed</h3>
+<h3 id="fixed-8">Fixed</h3>
 <ul>
 <li><strong>A closed schema rejected every write</strong> (#16 — the blocker). The pipeline
 stamped <code>_created</code>/<code>_modified</code> and then validated the <em>stamped</em> document
@@ -1024,7 +1134,7 @@ defect.</li>
 the provenance&quot;; nothing was written, so provenance lived only in a field
 the writer chose to populate.</li>
 </ul>
-<h3 id="added-5">Added</h3>
+<h3 id="added-6">Added</h3>
 <ul>
 <li><strong><code>_seq</code> and a delta cursor</strong> (#14): <code>GET /docs?p=…&amp;since=&lt;seq&gt;&amp;c=&lt;n&gt;</code> →
 <code>{rows, cursor, more}</code>. Opt in with <code>envelope: { seq: true }</code>. Timestamps
@@ -1060,7 +1170,7 @@ walkthrough and, more usefully, for what is <em>not</em> ready.</p>
 <p>Verified end to end against a real deployed host: 64 assertions across three
 ceremonies (<code>scripts/verify-install.js</code> 27, <code>verify-token.js</code> 17,
 <code>verify-authorize.js</code> 20). 617 functions + 655 root unit tests.</p>
-<h3 id="added-6">Added</h3>
+<h3 id="added-7">Added</h3>
 <ul>
 <li><strong><code>/install</code></strong> — a manifest becomes collection config, schemas and access
 rules. Requires <code>configurator</code>, and specifically <strong>not</strong> <code>owner</code>: owner&#39;s
@@ -1089,7 +1199,7 @@ endpoints (step 5b), so a freshly provisioned host is reachable without four
 manual <code>gcloud</code> calls. Idempotent, grant-only, and it reads even on a dry run
 so the dry run reports what would actually change.</li>
 </ul>
-<h3 id="fixed-8">Fixed</h3>
+<h3 id="fixed-9">Fixed</h3>
 <ul>
 <li><p><strong>The published package could not be imported at all.</strong> <code>service-compris@0.1.0</code>
 is <code>&quot;type&quot;: &quot;module&quot;</code>, and TypeScript under <code>moduleResolution: &quot;bundler&quot;</code>
