@@ -54,5 +54,5 @@ export function platformStatement(cap: Record<string, unknown>): string {
 export const PROCEDURE_STATEMENT =
   'Stored ajs (D30). It runs on tjs-lang\'s VM with only the capabilities listed for it: no clock, no random ' +
   'source, no network, no model, and none of tjs-lang\'s atoms that keep state outside the run. Each run is ' +
-  'fuel-metered and has a deadline. It was installed only because its own tests passed (D12). The caller is ' +
+  'fuel-metered and has a deadline. The host installs it only if its own tests pass (D12). The caller is ' +
   'passed in as data ({ uid, roles }) and adds nothing to what it can do; who may call it is its invoke list.'
