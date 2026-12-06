@@ -79,6 +79,11 @@ export interface WritePipelineInput {
    * instead of being refused, so `doc.ts` passes `doc.exists` explicitly.
    */
   exists?: boolean
+  /**
+   * The document's own path. The write guards see it as `_path`, which a rule
+   * naming `_id` reads (#4790); without it such a rule matches nothing.
+   */
+  path?: string
   config: CollectionConfig
   userRoles: UserRoles
   /**
@@ -222,13 +227,15 @@ export async function runWritePipeline(
 ): Promise<WriteOutcome> {
   const { method, body, config, userRoles, guards } = input
   const existing = input.existing ?? {}
+  // What the guards see of a row: the row, at the document's address.
+  const at = input.path ? { _path: input.path } : {}
   const exists = input.exists ?? Object.keys(existing).length > 0
 
   // A restricted write first asks whether the caller may see the STORED row,
   // before any answer could tell them it is there: "exists" to a POST, or a
   // no-op, would confirm someone else's document. Refused the same way as a
   // document the caller cannot reach at all.
-  const admitted = guards ? (exists ? guards.filter((g) => g.visible(existing, userRoles)) : guards) : null
+  const admitted = guards ? (exists ? guards.filter((g) => g.visible({ ...existing, ...at }, userRoles)) : guards) : null
   if (admitted && admitted.length === 0) {
     return { status: 'rejected', reason: 'forbidden', message: 'not found' }
   }
@@ -342,7 +349,7 @@ export async function runWritePipeline(
   // accepts. After the transform, so a derived field counts; before the no-op
   // test, so an unchanged body cannot slip past.
   if (admitted) {
-    const visibleNow = admitted.filter((g) => g.visible(data, userRoles))
+    const visibleNow = admitted.filter((g) => g.visible({ ...data, ...at }, userRoles))
     if (visibleNow.length === 0) {
       return { status: 'rejected', reason: 'forbidden', message: 'not found' }
     }

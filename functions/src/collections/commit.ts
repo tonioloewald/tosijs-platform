@@ -119,6 +119,7 @@ export async function commitWrites(
             body: w.data,
             existing: snapshot.data,
             exists: snapshot.exists,
+            path: w.p,
             config,
             userRoles,
             ...(Array.isArray(writeAccess) ? { guards: writeAccess } : {}),

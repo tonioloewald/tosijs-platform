@@ -287,10 +287,14 @@ export const handleDocs: Handler = async (req, res) => {
         : (
             await Promise.all(
               delta.rows.map(async (row) => {
-                const seen = await access(row, userRoles)
+                // The rule sees the row at its address, which a rule naming
+                // `_id` reads (#4790); the answer keeps the delta's own shape.
+                const seen = await access({ ...row, _path: `${collectionPath(path)}/${row._id}` }, userRoles)
                 if (seen instanceof Error || seen == null) return null
+                const shown: Record<string, unknown> = { ...(seen as Record<string, unknown>) }
+                delete shown._path
                 // `_seq` is the delta's own bookkeeping, kept whatever is projected.
-                return { ...seen, _seq: row._seq }
+                return { ...shown, _seq: row._seq }
               })
             )
           ).filter(Boolean)

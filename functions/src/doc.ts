@@ -182,7 +182,8 @@ export const getDoc = async (
       data = { ...data, _path }
     } else if (typeof access === 'function') {
       // A copy, so no filter can change what the cache hands the next caller.
-      const filtered = await access({ ...data }, userRoles)
+      // A copy, with the document's address, which a rule naming `_id` reads (#4790).
+      const filtered = await access({ ...data, _path }, userRoles)
       // A filter refuses with an Error or with nothing (as joinAccess reads it).
       if (filtered instanceof Error || filtered == null) {
         return opaqueError(userRoles, filtered.message, 403)
@@ -286,7 +287,7 @@ export const handleDoc: Handler = async (req, res) => {
         if (access === ALL) {
           data = { ...data, _path: canonicalPath }
         } else if (typeof access === 'function') {
-          const filtered = await access(data, userRoles)
+          const filtered = await access({ ...data, _path: canonicalPath }, userRoles)
           // A refusal is a refusal. Spreading it answered 200 with just
           // `{_path}` (an Error has no enumerable fields), so a document the
           // caller may not see was confirmed to exist (#4449).
@@ -310,7 +311,7 @@ export const handleDoc: Handler = async (req, res) => {
       // With a restricted grant, only a row the caller could see may go.
       const mayDelete =
         doc.exists &&
-        (access === ALL || (guards?.some((g) => g.visible((doc.data ?? {}) as Record<string, unknown>, userRoles)) ?? false))
+        (access === ALL || (guards?.some((g) => g.visible({ ...(doc.data ?? {}), _path: canonicalPath }, userRoles)) ?? false))
       if (mayDelete && config.blob) {
         // Deleting the metadata alone would orphan the file's bytes (#1136).
         fail(res, 403, 'refused', 'files in a storage area are deleted through /blob')
@@ -453,6 +454,7 @@ export const handleDoc: Handler = async (req, res) => {
           // Explicit, not inferred: Firestore allows an empty document, for
           // which `doc.exists` is true but `existing` has no keys.
           exists: doc.exists,
+          path: canonicalPath,
           config,
           userRoles,
           guards,

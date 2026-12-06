@@ -189,7 +189,7 @@ function call(
         return res
       },
     }
-    const req = { method, query, headers: {}, ip: `198.51.100.${Math.floor(Math.random() * 250)}` }
+    const req = { method, query, headers: {}, ip: OUTBOUND_TEST_CLIENT }
     void handler(req as unknown as HttpRequest, res as unknown as HttpResponse)
   })
 }
@@ -216,6 +216,8 @@ function harness(routes: Record<string, Route>, { capabilities = { 'longtime:fee
 }
 
 const FEED_URL = 'https://feeds.example/show.xml'
+// One address no other test uses: rate limits are counted process-wide.
+const OUTBOUND_TEST_CLIENT = '192.0.2.141'
 
 describe('GET /outbound', () => {
   test('a feed comes back inert: text/plain with its charset, no CORS, nosniff, sandboxed, an attachment, cacheable', async () => {

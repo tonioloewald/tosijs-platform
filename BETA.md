@@ -273,9 +273,17 @@ Rules worth knowing before you write one:
   only a missing field, so anyone could name someone else as the owner. Ids
   are first come, first served, so a create says whether an id is taken: it
   lands on a free id and answers 404 on a taken one, and a create the schema
-  refuses answers 400 on a free id. Give rows fresh, unguessable ids (not the
-  uid) and find an account's rows by listing; and `unique` checks every row,
-  including ones the caller cannot see.
+  refuses answers 400 on a free id. `unique` checks every row, including ones
+  the caller cannot see.
+- **One row per account, at its uid: the id rule.** `_id` in a rule is the
+  document's own id. It's read from its address, never from a stored field.
+  So
+  `{"all": [{"field": "owner", "op": "eq", "principal": "uid"}, {"field": "_id", "op": "eq", "principal": "uid"}]}`
+  as both the read and the write rule puts each account's row at
+  `<collection>/<uid>`. Nobody can create it first, so its owner's create
+  always works. The rule applies on `/doc`, `/docs` lists, batches and deltas.
+  For rows an account may have many of, use fresh, unguessable ids instead of
+  the uid, and find them by listing.
 
 ---
 

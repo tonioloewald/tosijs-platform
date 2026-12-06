@@ -22,6 +22,15 @@ import type { Manifest } from '../../install/manifest'
 import { getDoc } from '../../doc'
 
 const own = { visible: { field: 'owner', op: 'eq', principal: 'uid' } }
+/** Yours, and at your uid (#4790). */
+const mine = {
+  visible: {
+    all: [
+      { field: 'owner', op: 'eq', principal: 'uid' },
+      { field: '_id', op: 'eq', principal: 'uid' },
+    ],
+  },
+}
 const SHELF = {
   type: 'object',
   properties: { owner: { type: 'string' }, shows: { type: 'array', items: { type: 'string' } } },
@@ -63,6 +72,17 @@ const MANIFEST = {
       envelope: { seq: true },
       access: [{ role: 'public', read: own, list: own, write: { ...own, accept: SHELF } }],
     },
+    // One row per account, at its uid (#4790): the id rule pins it.
+    'll:home': {
+      schema: { type: 'object' },
+      access: [{ role: 'public', read: mine, list: mine, write: { ...mine, accept: SHELF } }],
+    },
+    // The same, sequenced: the transactional path, and deltas.
+    'll:journal': {
+      schema: { type: 'object' },
+      envelope: { seq: true },
+      access: [{ role: 'public', read: mine, list: mine, write: { ...mine, accept: SHELF } }],
+    },
     // ALL for authors: what a token's method caveats must still narrow.
     'll:notes': {
       schema: { type: 'object' },
@@ -96,12 +116,12 @@ describe('row visibility relative to the caller (#4449)', () => {
   const ada = devToken({ sub: 'ada' })
   const bob = devToken({ sub: 'bob' })
   const dev = devToken({ sub: 'row-dev' })
-  const call = (fn: string, method: string, token: string | null, query = '', body?: unknown) =>
+  const call = (fn: string, method: string, token: string | null, query = '', body?: unknown, client = CLIENT) =>
     fetch(`${host.url}/demo-local/us-central1/${fn}${query}`, {
       method,
       headers: {
         'Content-Type': 'application/json',
-        'X-Forwarded-For': CLIENT,
+        'X-Forwarded-For': client,
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
@@ -337,6 +357,74 @@ describe('row visibility relative to the caller (#4449)', () => {
       expect((await put(bob, 'PUT', 'll:diary/ada', { owner: 'bob' })).status).toBe(404)
       expect(await stored('ll:diary/planted')).toBeUndefined()
       expect((await stored('ll:diary/ada'))?.owner).toBe('ada')
+    })
+  })
+
+  describe('an id rule: one row per account, at its uid (#4790)', () => {
+    // An address of its own, so these calls don't spend the suite's rate limit.
+    const ID_CLIENT = '198.51.100.46'
+    const put = (token: string | null, method: string, p: string, data: Record<string, unknown>) =>
+      call('doc', method, token, '', { p, data }, ID_CLIENT)
+    const read = (token: string | null, p: string) => call('doc', 'GET', token, `?p=${p}`, undefined, ID_CLIENT)
+    const list = async (token: string | null, query: string) => {
+      const res = await call('docs', 'GET', token, query, undefined, ID_CLIENT)
+      expect(res.status).toBe(200)
+      return res.json()
+    }
+    const stored = async (p: string) => {
+      const doc = await dataStore.get(p)
+      return doc.exists ? doc.data : undefined
+    }
+
+    test("nobody can take someone else's id first, even naming themselves the owner", async () => {
+      expect((await put(ada, 'POST', 'll:home/bob', { owner: 'ada' })).status).toBe(404)
+      expect(await stored('ll:home/bob')).toBeUndefined()
+      // So bob's own create at his id still works.
+      expect((await put(bob, 'POST', 'll:home/bob', { owner: 'bob', shows: ['b'] })).status).toBe(200)
+      expect((await put(ada, 'POST', 'll:home/ada', { owner: 'ada' })).status).toBe(200)
+      // An id that isn't the caller's uid is refused whatever it is.
+      expect((await put(ada, 'POST', 'll:home/ada-2', { owner: 'ada' })).status).toBe(404)
+      expect(await stored('ll:home/ada-2')).toBeUndefined()
+    })
+
+    test('a stored or posted _id does not stand in for the address', async () => {
+      // The body's envelope fields are stripped, and the rule reads the address.
+      expect((await put(ada, 'POST', 'll:home/carol', { owner: 'ada', _id: 'ada', _path: 'll:home/ada' })).status).toBe(404)
+      expect(await stored('ll:home/carol')).toBeUndefined()
+      // A row planted with someone's id inside it is still not theirs to read.
+      await dataStore.set('ll:home/dave', { owner: 'ada', _id: 'ada' })
+      expect((await read(ada, 'll:home/dave')).status).toBe(404)
+      expect(await list(ada, '?p=ll:home')).toEqual([expect.objectContaining({ owner: 'ada', _path: 'll:home/ada' })])
+    })
+
+    test('reads, lists and the owner’s updates go through the same rule', async () => {
+      expect((await read(bob, 'll:home/bob')).status).toBe(200)
+      expect((await read(ada, 'll:home/bob')).status).toBe(404)
+      expect((await put(bob, 'PATCH', 'll:home/bob', { shows: ['b', 'c'] })).status).toBe(200)
+      expect((await put(ada, 'PATCH', 'll:home/bob', { shows: [] })).status).toBe(404)
+      expect((await stored('ll:home/bob'))?.shows).toEqual(['b', 'c'])
+    })
+
+    test('a batch planting someone else’s id commits nothing', async () => {
+      const res = await call('docs', 'POST', ada, '', {
+        writes: [
+          { p: 'll:home/ada', data: { owner: 'ada', shows: ['z'] } },
+          { p: 'll:home/erin', data: { owner: 'ada' } },
+        ],
+      }, ID_CLIENT)
+      expect(res.status).toBe(404)
+      expect(await stored('ll:home/erin')).toBeUndefined()
+    })
+
+    test('the transactional path and deltas apply it too', async () => {
+      expect((await put(ada, 'POST', 'll:journal/bob', { owner: 'ada' })).status).toBe(404)
+      expect((await put(bob, 'POST', 'll:journal/bob', { owner: 'bob' })).status).toBe(200)
+      expect((await put(ada, 'POST', 'll:journal/ada', { owner: 'ada' })).status).toBe(200)
+      const delta = await list(ada, '?p=ll:journal&since=0')
+      const rows = (delta.rows ?? delta) as Array<Record<string, unknown>>
+      expect(rows.map((r) => r.owner)).toEqual(['ada'])
+      // The delta's rows keep their own shape: no _path added by the check.
+      expect(rows[0]._path).toBeUndefined()
     })
   })
 

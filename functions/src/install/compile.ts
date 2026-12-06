@@ -60,6 +60,22 @@ export function compileVisibility(
   return compileNode(v)
 }
 
+/**
+ * `_id` in a rule is the document's own id (#4790), taken from the `_path` the
+ * endpoint sets on the row it checks, never from a stored field: a write
+ * strips `_id` and `_path` from the body, and the endpoint overwrites `_path`
+ * with the document's address. A row with no `_path` has no id, so the rule
+ * matches nothing. With it, `{field: '_id', op: 'eq', principal: 'uid'}` pins
+ * one row per account at `<collection>/<uid>`.
+ */
+export const ID_FIELD = '_id'
+
+function fieldOf(row: Record<string, unknown> | undefined, field: string): unknown {
+  if (field !== ID_FIELD) return row?.[field]
+  const path = row?._path
+  return typeof path === 'string' && path.includes('/') ? path.split('/').pop() : undefined
+}
+
 function compileNode(v: Visibility): (row: Record<string, unknown>, who?: UserRoles | null) => boolean {
   if ('all' in v) {
     const parts = v.all.map(compileNode)
@@ -78,7 +94,7 @@ function compileNode(v: Visibility): (row: Record<string, unknown>, who?: UserRo
     return (row, who) => {
       const uid = who?.principal?.uid
       if (typeof uid !== 'string' || uid === '') return false
-      const held = row?.[field]
+      const held = fieldOf(row, field)
       switch (op) {
         case 'eq':
           return held === uid
@@ -92,7 +108,7 @@ function compileNode(v: Visibility): (row: Record<string, unknown>, who?: UserRo
   }
   const { field, op, value } = v
   return (row) => {
-    const held = row?.[field]
+    const held = fieldOf(row, field)
     switch (op) {
       case 'includes':
         return Array.isArray(held) && held.includes(value)

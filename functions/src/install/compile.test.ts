@@ -759,3 +759,23 @@ describe('derive ops never write the envelope, and a malformed one refuses write
     expect(derive({ title: 'x' })).toEqual({ title: 'x', kind: 'note' })
   })
 })
+
+describe('an id rule reads the address, never a stored field (#4790)', () => {
+  const mine = compileVisibility({ field: '_id', op: 'eq', principal: 'uid' } as never)
+  const ada = { roles: [], principal: { uid: 'ada' } } as never
+  test('the last segment of the endpoint-set _path', () => {
+    expect(mine({ _path: 'll:home/ada' }, ada)).toBe(true)
+    expect(mine({ _path: 'll:home/bob' }, ada)).toBe(false)
+  })
+  test('a stored _id is ignored; no address, no match', () => {
+    expect(mine({ _id: 'ada', _path: 'll:home/bob' }, ada)).toBe(false)
+    expect(mine({ _id: 'ada' }, ada)).toBe(false)
+    expect(mine({ _path: 'ada' }, ada)).toBe(false)
+    expect(mine({ _path: 'll:home/ada' }, null as never)).toBe(false)
+  })
+  test('a constant works too', () => {
+    const settings = compileVisibility({ field: '_id', op: 'eq', value: 'settings' } as never)
+    expect(settings({ _path: 'll:config/settings' })).toBe(true)
+    expect(settings({ _path: 'll:config/other' })).toBe(false)
+  })
+})

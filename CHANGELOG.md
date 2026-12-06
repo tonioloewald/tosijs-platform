@@ -36,6 +36,12 @@
     exists so far: it keeps messages in `system:outbox` for
     `scripts/read-outbox.js`. The provider is chosen before sign-in ships.
   - BETA.md "Sign in inside a native app".
+- **The id rule: one row per account, at its uid (#4790).** `_id` in a
+  visibility rule is the document's own id, read from its address and never
+  from a stored field. `{field: "_id", op: "eq", principal: "uid"}` with the
+  owner rule pins each account's row at `<collection>/<uid>`, so nobody can
+  create it first. It applies on `/doc`, `/docs` lists, batches and deltas,
+  and the transactional path.
 - The egress guard can be limited to some ports, with a timeout for each hop,
   and refuses URLs that carry credentials. `/cachedQuery` gets the
   credentials refusal too.
