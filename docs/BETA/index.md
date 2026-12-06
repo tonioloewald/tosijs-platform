@@ -27,7 +27,10 @@ bun scripts/provision-sandbox.js --alias mine --profile platform --apply
 ```
 
 `--profile platform` gives you the platform routes and nothing else — no
-loewald.com functions, no LLM secrets, no seeded blog content. **Your host
+loewald.com functions, no seeded blog content. (Your project does get two
+placeholder secrets, `gemini-api-key` and `chatgpt-api-key`: the firebase CLI
+refuses to deploy until every secret the source declares exists, deployed or
+not. A host that shares an app's project declares none, below.) **Your host
 starts empty**: roles arrive through the claim ceremony, collections through an
 install. Drop the flag only if you want this repo's own site too.
 
@@ -53,7 +56,18 @@ Moving a live host deletes its functions in the old region and creates them in
 the new one, so their URLs change under every client. That's a deliberate
 operation of its own.
 
-**Sharing a project with an app.** A host can go into a Firebase project an app
+**Sharing a project with an app: only for a low-risk or development host.** A
+production host has a Firebase project of its own, or is its project's only
+backend: an app whose clients use only Auth and the host needs no second
+host, just this one in its project. Sharing exists because Blaze billing limits
+the number of projects, not because it is a good design: a shared host's
+separation from the app is enforced only by code, and the project's user pool,
+runtime service account and logs are shared (see the end of this section).
+When sharing really is needed, the host runs as a service account of its own,
+limited to its own database and bucket. That isn't built yet, so the
+provisioner will refuse a new shared host until it is.
+
+For a low-risk or development host, it can go into a Firebase project an app
 already uses, so the app's own sign-ins are the host's. It must not deploy over
 the app. Our rules are deny-all and would cut off the app's clients. And a
 `--force` deploy deletes every function in its codebase, and every index in its
@@ -82,7 +96,8 @@ What the deploy and the provisioner check first, and refuse on:
   firebase CLI does not refuse a same-named function of another codebase: it
   silently takes it over. So both scripts list the region's functions first,
   and refuse if any of ours is already the app's (`doc`, `docs`, `user`,
-  `hello`, `claim`, `install`, `token`, `authorize`, `blob`).
+  `hello`, `claim`, `install`, `token`, `authorize`, `blob`, `outbound`,
+  `signin`, `run`).
 - **Whose database this is.** The database the deploy would write must carry
   this host's marker, naming its alias, even under `--i-own-this-host`. A host
   whose `.env` went missing would otherwise aim at the app's (default)
@@ -101,8 +116,16 @@ and the claim would reach the app and every other host there.
 project's default compute service account, which is normally the app's runtime
 identity too, with access to the whole project. Provisioning also grants that
 account Token Creator on itself, which `/blob`'s signed URLs need; the app's
-functions gain that ability as well. A host-only service account is not built
-yet.
+functions gain that ability as well. A host-only service account is required
+before any new shared host (D31); the one shared host today is moving to be its
+project's own host.
+- **Sign-in on a shared host** (`/signin`, once the host names an email
+  sender) creates accounts in the app's user pool, and can sign in as any
+  account in it, since custom tokens are valid project-wide.
+- **The outbound log exclusion** goes on the project's `_Default` sink. Its
+  filter names the `outbound` service, so it would also silence an app's own
+  Cloud Run service of that name.
+- **Provisioning enables** `compute.googleapis.com` in the project.
 
 **One step it cannot do:** enabling Google sign-in needs an OAuth client that
 Firebase only provisions through console flows. The script prints the exact URL
@@ -232,9 +255,13 @@ Rules worth knowing before you write one:
 - **`access` is an ARRAY, not a role-keyed object.** Grants are joined as a
   lattice, so order is meaningless; the array makes that explicit. Holding more
   roles never grants less.
-- **v1 is declarative only.** A `functions` key is a hard failure, not an
-  ignored field — silently dropping the executable half of your manifest and
-  reporting success is the worst available outcome. Stored ajs is install v2.
+- **Code is `procedures`, and nothing else.** Collections, rules and
+  capabilities are declarative. The one executable part is `procedures`: stored
+  ajs that runs with only the capabilities it declares and installs only when
+  its own tests pass ([§5e](#5e-stored-procedures-and-purchases-from-the-app-store),
+  D30). A `functions` key is a hard failure, not an ignored field — silently
+  dropping the executable half of your manifest and reporting success is the
+  worst available outcome.
 - **Schemas are checked for keywords the validator silently ignores.** If your
   schema uses one, the install is refused rather than accepted-and-unenforced.
 - **`derive` fills fields on each write**, in order: `slug` (`to`, `from`,
@@ -270,9 +297,17 @@ Rules worth knowing before you write one:
   only a missing field, so anyone could name someone else as the owner. Ids
   are first come, first served, so a create says whether an id is taken: it
   lands on a free id and answers 404 on a taken one, and a create the schema
-  refuses answers 400 on a free id. Give rows fresh, unguessable ids (not the
-  uid) and find an account's rows by listing; and `unique` checks every row,
-  including ones the caller cannot see.
+  refuses answers 400 on a free id. `unique` checks every row, including ones
+  the caller cannot see.
+- **One row per account, at its uid: the id rule.** `_id` in a rule is the
+  document's own id. It's read from its address, never from a stored field.
+  So
+  `{"all": [{"field": "owner", "op": "eq", "principal": "uid"}, {"field": "_id", "op": "eq", "principal": "uid"}]}`
+  as both the read and the write rule puts each account's row at
+  `<collection>/<uid>`. Nobody can create it first, so its owner's create
+  always works. The rule applies on `/doc`, `/docs` lists, batches and deltas.
+  For rows an account may have many of, use fresh, unguessable ids instead of
+  the uid, and find them by listing.
 
 ---
 
@@ -592,6 +627,270 @@ cannot turn a collection into a storage area or back.
 
 ---
 
+## 5c. Read public feeds (the `outbound` capability)
+
+A web app that reads RSS or Atom feeds needs a server: most feed hosts send no
+CORS header. Declare what your site may have the host fetch:
+
+```json
+"capabilities": {
+  "longtime:feeds": {
+    "kind": "outbound",
+    "accept": ["rss", "atom"],
+    "maxBytes": 15000000,
+    "perHostPerMinute": 120,
+    "access": [{ "role": "public", "use": "ALL" }]
+  }
+}
+```
+
+Your site then calls
+`GET /outbound?capability=longtime:feeds&url=<the feed's URL>`.
+- **Who:** whoever `access` admits. `public` is everyone, signed in or not.
+  Without an `access` rule, nobody.
+- **What it fetches:**
+  - one public URL per call, on port 80 or 443;
+  - every address the name resolves to must be public, and each redirect is
+    checked again: at most 5, 10 s a hop;
+  - `host` (optional) pins it to one host.
+  - never a URL carrying a user name or password.
+  - **every redirect answers to the same rules as the URL asked for:** the
+    `host` pin, the `access` rules (with the redirect's own url and host), what
+    `refuse` lists, and `perHostPerMinute`, counted for the host redirected to.
+- **What it never fetches (`refuse`, optional):** private feeds, as your app
+  defines them. A match answers `403` before anything is fetched, and every
+  redirect is checked again:
+  ```json
+  "refuse": {
+    "hosts": ["patreon.com", "supercast.com"],
+    "queryNames": ["auth", "key", "token", "secret"],
+    "pathSegments": ["private"]
+  }
+  ```
+  - `hosts`: the host or any subdomain of it.
+  - `queryNames`: a query parameter whose name contains the word, ignoring
+    case, so `key` also refuses `apiKey`.
+  - `pathSegments`: a whole path segment, ignoring case.
+  - Plain lowercase strings only, at most 100 of each.
+- **What it answers:** only a body that is one of `accept`. The body is sniffed
+  from its first 4 KB, not taken from the Content-Type, because servers
+  mislabel feeds. Anything else is `415`.
+  - The answer is inert: `text/plain` with the feed's charset, nosniff, a
+    sandboxing CSP, and served as an attachment.
+  - Up to `maxBytes` (20 MB at most); over it is `413`.
+  - Each target host is fetched at most `perHostPerMinute` times a minute,
+    counted in each instance's memory; over it is `429`.
+- **Only your site can read it:** there is no CORS header, so another
+  origin's page cannot read the answer.
+  - Reach it same-origin through a Hosting rewrite:
+    `{"source": "/feed", "function": {"functionId": "outbound", "region": "<the host's region>"}}`.
+    That works from the app's own site when the host shares its project.
+  - An answer anyone could have had is cacheable at the CDN (`public,
+    max-age=300, s-maxage=900`).
+- **No record:**
+  - no copy is stored, and the code logs no address;
+  - Cloud Run would log each request's URL, so every functions deploy adds an
+    exclusion for the `outbound` function's request log to the project's
+    `_Default` log sink, through a predeploy hook
+    (`scripts/ensure-log-exclusion.js`), and refuses to deploy when it can't.
+    That needs gcloud signed in as someone who may update the project's log
+    sinks (`logging.sinks.update`; owners may). Other sinks aren't checked yet
+    (#4882).
+- **Not enforced yet:** a `use` that narrows the arguments with `project`
+  admits no one, and only `visible` conditions on `url` and `host` are
+  evaluated.
+- **Older declarations:** an `outbound` declaration without `accept` (a
+  webhook's `host`, declared ahead of time) stays inert, and the install
+  response lists it under `unenforced`.
+
+---
+
+## 5d. Sign in inside a native app (an emailed code)
+
+Inside a native shell (a WKWebView, an Android WebView), Google's popup or
+redirect can't happen, but `signInWithCustomToken` can. So a host can sign
+people in with a code sent to their email:
+
+```js
+await fetch(`${functionsBase}/signin`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ action: 'send', email }) })                 // → { sent: true, expiresInSeconds: 600 }
+const { customToken } = await (await fetch(`${functionsBase}/signin`, { method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ action: 'verify', email, code }) })).json()
+await signInWithCustomToken(auth, customToken)
+```
+
+The session is an ordinary one: its ID token carries the address, verified, so
+roles resolve as for any signed-in person.
+- **The code:** six digits, good once, for 10 minutes, with 5 tries. At most 5
+  codes an hour go to one address.
+- **What's stored:** only a salted hash of the code, under a hash of the
+  address.
+- **No account oracle:** `send` answers the same whether or not the address
+  has an account.
+- **New and unverified accounts:** a new address gets an account, created
+  verified. An unverified account with the address is taken over by whoever
+  proves it, which stops account pre-hijacking. Its sign-in methods and profile
+  are reset: every other sign-in provider (a linked Google account, a phone) is
+  unlinked, second factors and the profile's name and photo are cleared, any
+  password is replaced, and its sessions end. (Records the platform keeps under
+  the uid, such as its account token, stay with the account.)
+- **Turning it on:** it's off until the host has a sender. Set one in
+  `functions/.env.<alias>`:
+  - `EMAIL_SENDER=test` sends nothing. It keeps each message in `system:outbox`
+    in the host's database, where `bun scripts/read-outbox.js --alias <host> --to
+    <email>` prints the latest. **Not for real users:** anyone with the
+    datastore can read their codes. A real provider comes before sign-in ships.
+  - `SIGNIN_APP_NAME=<name>` (optional) names the app in the email's subject.
+- **The functions' identity:** it mints tokens with the functions' service
+  account, which the provisioner already lets sign (step 5c).
+
+---
+
+## 5e. Stored procedures, and purchases from the App Store
+
+A manifest can carry code: **procedures**, stored ajs that runs on tjs-lang's VM
+with only the capabilities it declares (D30). The first use is recording what a
+purchase entitles an account to, from Apple's own signed notifications, with the
+app's rules written as a procedure instead of a deployed function.
+
+```json
+{
+  "collections": {
+    "shop:entitlement": {
+      "schema": { "type": "object" },
+      "access": [{ "role": "public",
+        "read": { "visible": { "field": "uid", "op": "eq", "principal": "uid" } },
+        "list": { "visible": { "field": "uid", "op": "eq", "principal": "uid" } } }]
+    }
+  },
+  "capabilities": {
+    "shop:appstore": { "kind": "appstore", "bundleId": "com.example.shop",
+      "appAppleId": 1234567890, "environments": ["Production", "Sandbox"] },
+    "shop:entitlements": { "kind": "entitlement", "collection": "shop:entitlement",
+      "names": ["unlimited", "cloud"] }
+  },
+  "procedures": {
+    "shop:appstore-notification": {
+      "source": "function notification({ input: { signedPayload: '' }, caller: null }) { … }",
+      "capabilities": ["shop:appstore", "shop:entitlements"],
+      "invoke": [{ "role": "public" }],
+      "tests": [{ "name": "a renewal grants cloud", "input": { "signedPayload": "x" },
+        "given": { "appstoreNotification": [{ "…": "the facts" }] },
+        "expect": { "calls": { "entitlementApply": [{ "entitlement": "cloud", "action": "grant" }] } } }]
+    }
+  }
+}
+```
+
+A whole working example, with its tests, is `functions/src/procedures/procedures.test.ts`.
+
+- **Calling one:** `POST <functions base>/run/<namespace:name>` with the input
+  as a JSON body. The answer is what the procedure returned: 404 if no such
+  procedure is installed, 403 if its `invoke` doesn't admit you, 400 if the body
+  isn't what it takes, 422 if it failed (a payload that didn't verify, fuel
+  exhausted), 503 if a capability couldn't finish (retry).
+- **The source:** at most 8 KB. The last function is the entry, called with
+  `{ input, caller }`: `input` is the body, `caller` is `{ uid, roles }` (uid
+  null when anonymous). The caller is for the procedure's own decisions; it
+  never adds to what the procedure can do.
+- **What it can do:** its capabilities' atoms and tjs-lang's pure core atoms
+  (control flow, variables, operations on data in the run), and nothing else:
+  no clock, no random source, no network, no model, and none of tjs-lang's
+  atoms that keep state outside the run (`storeProcedure`, `agentRun`,
+  `memoize`, the store atoms), which refuse. Runs are fuel-metered (`fuel`, default
+  1000, at most 5000; a typical run costs about 20).
+- **Tests are the gate:** at least one, and the install is refused unless they
+  all pass. They run on the platform's mocks: `given` is what each atom answers,
+  call by call, and must have the real atom's shape; `expect` is the `result`,
+  an `error` it must contain, or the `calls` each atom received. Give
+  `{ "refused": "VERIFICATION_FAILURE" }` to make a verify atom fail as a bad
+  payload would.
+- **Approval:** installing approves its procedures. On an upgrade, a new or
+  changed procedure (source, capabilities, `invoke`, fuel) waits for approval of
+  exactly that content, like an added capability; until then the old one runs.
+  Changing only the tests needs no approval.
+
+**The App Store flow:**
+
+1. **The account's token.** `GET /user`, signed in, includes `accountToken`, a
+   UUID minted the first time it's asked for. The app sets it as StoreKit's
+   `appAccountToken` on every purchase.
+2. **Notifications.** Paste `<functions base>/run/<ns>:appstore-notification`
+   into App Store Connect as both the production and the sandbox URL. The
+   payload says which environment it came from.
+3. **At purchase,** the app can also post the signed transaction to a second
+   procedure that calls `appstoreTransaction({ signedTransaction })`, so the
+   account knows at once. A purchase made **before sign-in** carries no token:
+   when the signed-in app posts it, the procedure calls `entitlementClaim` to
+   give it to the caller (below), then `entitlementApply` as usual.
+4. **Reading.** The app reads `GET /docs?p=<ns>:entitlement`, which (with the
+   rule above) returns only the caller's rows.
+
+The atoms:
+
+- **`appstoreNotification({ signedPayload })`** and
+  **`appstoreTransaction({ signedTransaction })`** verify the JWS with Apple's
+  own library (`@apple/app-store-server-library`): the chain to Apple Root CA -
+  G3 (pinned), Apple's certificate OIDs, revocation, the bundle id, the
+  environment, and in Production the app's Apple ID. They return the facts in
+  Apple's names and values (dates in ms): `notificationType`, `subtype`,
+  `notificationUUID`, `signedDate`, `productId`, `type`,
+  `originalTransactionId`, `transactionId`, `purchaseDate`, `expiresDate`,
+  `revocationDate`, `revocationReason`, `inAppOwnershipType`,
+  `autoRenewStatus`, plus `environment`, `hasAccountToken` (whether the app
+  set one on the purchase), `account` (whether the purchase belongs to an
+  account here: its token's, or whoever claimed it) and a `handle`.
+- **`entitlementApply({ handle, entitlement, action })`**, with `action`
+  `grant` or `revoke`, writes `<collection>/<uid>_<entitlement>`:
+  `{ uid, entitlement, source, environment, productId, originalTransactionId,
+  transactionId, expiresAt, revokedAt, asOf }`. Everything but the entitlement's
+  name comes from what Apple signed, through the handle. It answers
+  `{ applied: true }`, or `{ applied: false, reason }` with `no-account`,
+  `stale` or `held`.
+  - **One purchase per row:** a row names the purchase that granted it. A
+    revocation of another purchase leaves it alone, and a grant from another
+    purchase doesn't replace it while it is active: both answer `held`. So a
+    family copy claimed on the purchaser's own account can't revoke the
+    purchaser's own purchase.
+  - **Repeats and disorder:** a row changes only for something signed at or
+    after its `asOf`, so a repeated notification writes the same thing and an
+    older one is `stale`.
+  - **Active** means `revokedAt` is null and `expiresAt` is null or later than
+    now. The reader works that out.
+  - **Who writes:** only this capability. The manifest is refused if any role
+    may write its collection.
+- **`entitlementClaim({ handle })`** gives a purchase made before sign-in to
+  the caller. It answers `{ claimed: true }`, or `{ claimed: false, reason }`
+  with `not-a-transaction`, `not-signed-in`, `has-token` or `claimed`.
+  - **Only** for a handle from `appstoreTransaction` (never a notification),
+    whose purchase has no token, for a signed-in caller. The account is the
+    endpoint's verified caller; a procedure can't name one.
+  - **The first claim wins**, on the store, environment and
+    `originalTransactionId`. Someone else posting the same signed transaction
+    later finds it already belongs to its claimant: `account` is true, and
+    `entitlementApply` records it for the claimant, never for them.
+  - **Afterwards** the purchase resolves to the claimant everywhere: the same
+    run's `entitlementApply`, and every later notification for it (renewals
+    keep the `originalTransactionId`). Claims live in `system:purchase-claim`.
+  - **A refund before the claim is remembered.** A REFUND or REVOKE for an
+    unclaimed purchase has no account to land on, so it is kept on the claim
+    record. A later claim with a transaction signed before it records the
+    entitlement revoked (`applied: false, reason: "stale"`), never granted.
+  - **A claim is permanent** for now: deleting an account doesn't release it
+    (#4887).
+  - **Family Sharing:** a family member's transaction
+    (`inAppOwnershipType: "FAMILY_SHARED"`) is always its member's to claim,
+    whatever token it carries. Apple gives each member's transaction its own
+    `originalTransactionId`, so each member claims their own, and a `REVOKE`
+    for it (the purchaser stopped sharing, or was refunded) reaches that
+    member's account.
+- **Sandbox purchases** (TestFlight) arrive with `environment: "Sandbox"`. List
+  only `"Production"` to refuse them, or let the procedure decide from the
+  facts.
+
+---
+
 ## 6. Give an agent its own identity
 
 ```bash
@@ -636,11 +935,12 @@ Said plainly, because a release that oversells itself wastes your time:
 
 | | |
 |---|---|
-| **Capability enforcement** | The manifest *shape* for capabilities is settled and validated (`blob`, `email`, `sms`, `outbound`, `turn`), but **nothing consults them yet**. The install response reports `unenforced: [...]` so you are never told you have a power you do not. See #11. A `blob` capability is **superseded**: file storage is a storage area (see [Store files](#5b-store-files)), and the install response lists any `blob` capability under `superseded` with that pointer. |
+| **Capability enforcement** | The manifest *shape* for capabilities is settled and validated (`blob`, `email`, `sms`, `outbound`, `turn`, `appstore`, `entitlement`). Enforced: `outbound` in its read form ([Read public feeds](#5c-read-public-feeds-the-outbound-capability)), and `appstore` and `entitlement`, which only a procedure holds ([Stored procedures](#5e-stored-procedures-and-purchases-from-the-app-store)); nothing consults the rest yet. The install response reports `unenforced: [...]` so you are never told you have a power you do not. See #11. A `blob` capability is **superseded**: file storage is a storage area (see [Store files](#5b-store-files)), and the install response lists any `blob` capability under `superseded` with that pointer. |
 | **Large files** | Uploads pass through a Cloud Function, so 25 MB is the ceiling. Signed direct uploads to Cloud Storage for larger files do not exist yet. |
 | **Sub-collections in manifests** | A manifest declares one segment. `virta:task/comment` works at runtime but cannot be declared. |
 | **Composite (tuple) uniqueness** | Not supported. `unique: ["a", "b"]` makes each field unique **on its own**; there is no "the pair is unique" constraint. That would need a composite index, which is a deployment. |
-| **Stored ajs** | Install v2. Grounded on tjs-lang, re-validated per ROADMAP before anything is built on it. |
+| **Email sign-in for real users** | Only the `test` sender exists: it keeps each message, code included, in the host's database (`system:outbox`), so anyone with the datastore can read codes. A real provider comes before sign-in is for real users. |
+| **Stored ajs, beyond procedures** | Procedures run with their declared capabilities ([Stored procedures](#5e-stored-procedures-and-purchases-from-the-app-store)). Not yet: a document-store capability, `beforeWrite`/`isWriteAllowed` rules in ajs, procedures calling procedures, Google Play. |
 | **10 of the 12 universal-endpoint invariants** | Still `test.todo` (`isWriteAllowed`, procedures, capability VM enforcement, observability). They are acceptance criteria, not passing tests, so don't read a green suite as covering them. The no-op and server-written envelope invariants are real tests now. |
 | **The platform's own rules as data** | A host can serve `role`, `module`, `config` and the platform's other collections from stored configs (`PLATFORM_CONFIGS_FROM_REGISTRY=true`; loewald.com does). It is **off by default**. Before turning it on, run `scripts/seed-registry.js --alias <a> --apply` and then `--check`: with the switch on and the registry unseeded, those collections are inaccessible. |
 

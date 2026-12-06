@@ -2,7 +2,110 @@
 
 # Changelog
 
-## Unreleased
+## 0.7.0 — 2026-12-06
+
+A manifest can carry code: **stored procedures**, ajs run on tjs-lang's VM with
+only the capabilities they declare, installed only when their own tests pass
+(D30). The first use records App Store purchases as entitlements from Apple's
+signed notifications, with purchases made before sign-in claimed by their buyer.
+Hosts also gain public feed fetching (`outbound`) and email-code sign-in for
+apps in a native shell. D31: avoid shared hosts.
+
+### Upgrading a host
+
+- **Action:** deploy (`bun run deploy`, after `bun run backup`).
+- The deploy now also adds an exclusion for the `outbound` function's request
+  log to the project's `_Default` log sink. It refuses to deploy if it can't.
+  The account deploying needs `logging.sinks.update`, which owners have.
+- Three new public functions: `outbound`, `signin` and `run`. A host on its
+  own project deploys them, and a shared host gets them too (they are platform
+  functions). The provisioner makes them publicly invocable like the others.
+- Every functions deploy, by any path (`bun run deploy`, `initial-deploy`,
+  `deploy-functions`, a plain `firebase deploy`), now runs
+  `scripts/ensure-log-exclusion.js` as a predeploy hook. It makes the
+  `outbound` log exclusion or refuses the deploy, so gcloud must be signed in
+  as a project owner.
+
+### The npm package
+
+- `WritePipelineInput` gains an optional `path`, the document's address. An
+  `_id` visibility rule reads the row's id from it, so a caller passing
+  `guards` that compare `_id` must pass `path` too, or the write is refused as
+  `forbidden`. Nothing else in the package's surface changed.
+
+### Added
+
+- **Stored procedures, and App Store purchases recorded as entitlements
+  (#4842, D30).** A manifest's `procedures` are stored ajs, run on tjs-lang's
+  VM (pinned 0.14.2) with only the capabilities they declare: no clock, random
+  source, network or model. `POST /run/<namespace:name>` calls one.
+  - **The install gate (D12):** each procedure ships with tests, run at install
+    on the platform's mocks. A procedure whose tests fail is not installed.
+  - **Approval:** a new or changed procedure on an upgrade waits for approval
+    of exactly that content, as an added capability does.
+  - **`appstore`** verifies notifications and signed transactions with Apple's
+    own library (`@apple/app-store-server-library` 3.1.0) against Apple's G3
+    root, pinned. **`entitlement`** writes one row per account and
+    entitlement, from what Apple signed, in order of Apple's `signedDate`.
+  - **`GET /user`** now includes `accountToken` for a signed-in caller: the
+    UUID an app sets as StoreKit's `appAccountToken`.
+  - **A purchase made before sign-in** (no token) is claimed by the first
+    signed-in caller to post it: `entitlementClaim({ handle })` (#4871). Later
+    notifications for the purchase follow the claim. A family member's shared
+    transaction is always theirs to claim, never resolved by a token.
+  - BETA.md "Stored procedures, and purchases from the App Store".
+- **The `outbound` capability, enforced: public feeds for a host's site
+  (#4841).** A manifest declares what may be fetched (`accept: ["rss",
+  "atom"]`), how much and how often, and for whom.
+  `GET /outbound?capability=<name>&url=<url>` then fetches one public URL. The
+  answer is inert text with no CORS header, and only the site, same-origin,
+  can read it.
+  - Nothing is stored, and the function's request log is excluded at the
+    project's `_Default` log sink (other sinks are not checked yet).
+  - Both deployers exclude the function's request log, or refuse to deploy.
+  - It's the first capability the host enforces. An `outbound` declaration
+    without `accept` stays inert.
+  - `refuse` (optional) names what is never fetched: hosts (and their
+    subdomains), query parameter names containing a word, and path segments.
+    A match is refused before fetching and on every redirect (#4872).
+  - BETA.md "Read public feeds".
+- **Sign-in with an emailed code, for apps in a native shell (#4840).**
+  `POST /signin` with `{action: "send", email}`, then
+  `{action: "verify", email, code}`, answers a custom token for
+  `signInWithCustomToken`.
+  - The code is six digits, good once for 10 minutes, with 5 tries and 5 codes
+    an hour per address. Only hashes of codes are kept for checking; the
+    `test` sender keeps each message, code included, in `system:outbox`,
+    which backups leave out.
+  - A new address gets a verified account. An unverified one is taken over by
+    its proven holder.
+  - It's off until the host names an email sender (`EMAIL_SENDER`). Only `test`
+    exists so far: it keeps messages in `system:outbox` for
+    `scripts/read-outbox.js`. The provider is chosen before sign-in ships.
+  - BETA.md "Sign in inside a native app".
+- **The id rule: one row per account, at its uid (#4790).** `_id` in a
+  visibility rule is the document's own id, read from its address and never
+  from a stored field. `{field: "_id", op: "eq", principal: "uid"}` with the
+  owner rule pins each account's row at `<collection>/<uid>`, so nobody can
+  create it first. It applies on `/doc`, `/docs` lists, batches and deltas,
+  and the transactional path.
+- The egress guard can be limited to some ports, with a timeout for each hop,
+  and refuses URLs that carry credentials. `/cachedQuery` gets the
+  credentials refusal too.
+
+### Fixed
+
+- A shared host could not deploy into a fresh project (#4855). The firebase CLI
+  demands every secret the source declares, whatever `--only` leaves out, and
+  0.6.0's provisioner made none for a platform host. Now:
+  - a shared host's source binds only the platform's functions, so it declares
+    no secrets and nothing lands in the app's Secret Manager;
+  - a platform host on its own project gets the two placeholders again, as
+    before 0.6.0.
+- The provisioner enables `compute.googleapis.com`, which creates the default
+  compute service account the functions run as. It waits up to three minutes
+  for the Cloud Functions API to answer after enabling it, instead of failing
+  on the 403 that follows.
 
 ## 0.6.0 — 2026-12-06
 

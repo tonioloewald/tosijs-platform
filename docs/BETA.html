@@ -36,12 +36,12 @@
   <meta property="og:description" content="Stand up a host on a blank Firebase project, claim it, write a manifest and install it." />
   <meta property="og:url" content="https://service-compris.tosijs.net/BETA/" />
   <meta name="twitter:card" content="summary" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Getting started","description":"Stand up a host on a blank Firebase project, claim it, write a manifest and install it.","url":"https://service-compris.tosijs.net/BETA/","inLanguage":"en","dateModified":"2026-12-06T05:55:01+02:00","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Getting started","description":"Stand up a host on a blank Firebase project, claim it, write a manifest and install it.","url":"https://service-compris.tosijs.net/BETA/","inLanguage":"en","dateModified":"2026-12-06T15:12:58+02:00","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
   <link rel="icon" href="service-compris.png" />
 <script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="no-code"</script>
 </head>
 <body>
-  <tosi-doc-system docs="docs.json?v=63c71eb17efa" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
+  <tosi-doc-system docs="docs.json?v=68e959f47062" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
   <article class="doc-content" data-doc="BETA.md">
 <!--{"title": "Getting started", "pin": "top", "order": 1, "description": "Stand up a host on a blank Firebase project, claim it, write a manifest and install it."}-->
 
@@ -64,7 +64,10 @@ bun scripts/provision-sandbox.js <span class="token parameter variable">--alias<
 bun scripts/provision-sandbox.js <span class="token parameter variable">--alias</span> mine <span class="token parameter variable">--profile</span> platform <span class="token parameter variable">--apply</span>
 </code></pre>
 <p><code>--profile platform</code> gives you the platform routes and nothing else — no
-loewald.com functions, no LLM secrets, no seeded blog content. <strong>Your host
+loewald.com functions, no seeded blog content. (Your project does get two
+placeholder secrets, <code>gemini-api-key</code> and <code>chatgpt-api-key</code>: the firebase CLI
+refuses to deploy until every secret the source declares exists, deployed or
+not. A host that shares an app&#39;s project declares none, below.) <strong>Your host
 starts empty</strong>: roles arrive through the claim ceremony, collections through an
 install. Drop the flag only if you want this repo&#39;s own site too.</p>
 <p>This links billing, enables the APIs, creates Firestore and a web app,
@@ -84,7 +87,17 @@ provision: the provisioner refuses to change one it has already recorded.
 Moving a live host deletes its functions in the old region and creates them in
 the new one, so their URLs change under every client. That&#39;s a deliberate
 operation of its own.</p>
-<p><strong>Sharing a project with an app.</strong> A host can go into a Firebase project an app
+<p><strong>Sharing a project with an app: only for a low-risk or development host.</strong> A
+production host has a Firebase project of its own, or is its project&#39;s only
+backend: an app whose clients use only Auth and the host needs no second
+host, just this one in its project. Sharing exists because Blaze billing limits
+the number of projects, not because it is a good design: a shared host&#39;s
+separation from the app is enforced only by code, and the project&#39;s user pool,
+runtime service account and logs are shared (see the end of this section).
+When sharing really is needed, the host runs as a service account of its own,
+limited to its own database and bucket. That isn&#39;t built yet, so the
+provisioner will refuse a new shared host until it is.</p>
+<p>For a low-risk or development host, it can go into a Firebase project an app
 already uses, so the app&#39;s own sign-ins are the host&#39;s. It must not deploy over
 the app. Our rules are deny-all and would cut off the app&#39;s clients. And a
 <code>--force</code> deploy deletes every function in its codebase, and every index in its
@@ -111,7 +124,8 @@ reach nothing directly; the host serves its files through <code>/blob</code>.</p
 firebase CLI does not refuse a same-named function of another codebase: it
 silently takes it over. So both scripts list the region&#39;s functions first,
 and refuse if any of ours is already the app&#39;s (<code>doc</code>, <code>docs</code>, <code>user</code>,
-<code>hello</code>, <code>claim</code>, <code>install</code>, <code>token</code>, <code>authorize</code>, <code>blob</code>).</li>
+<code>hello</code>, <code>claim</code>, <code>install</code>, <code>token</code>, <code>authorize</code>, <code>blob</code>, <code>outbound</code>,
+<code>signin</code>, <code>run</code>).</li>
 <li><strong>Whose database this is.</strong> The database the deploy would write must carry
 this host&#39;s marker, naming its alias, even under <code>--i-own-this-host</code>. A host
 whose <code>.env</code> went missing would otherwise aim at the app&#39;s (default)
@@ -129,8 +143,18 @@ and the claim would reach the app and every other host there.</p>
 project&#39;s default compute service account, which is normally the app&#39;s runtime
 identity too, with access to the whole project. Provisioning also grants that
 account Token Creator on itself, which <code>/blob</code>&#39;s signed URLs need; the app&#39;s
-functions gain that ability as well. A host-only service account is not built
-yet.</p>
+functions gain that ability as well. A host-only service account is required
+before any new shared host (D31); the one shared host today is moving to be its
+project&#39;s own host.</p>
+<ul>
+<li><strong>Sign-in on a shared host</strong> (<code>/signin</code>, once the host names an email
+sender) creates accounts in the app&#39;s user pool, and can sign in as any
+account in it, since custom tokens are valid project-wide.</li>
+<li><strong>The outbound log exclusion</strong> goes on the project&#39;s <code>_Default</code> sink. Its
+filter names the <code>outbound</code> service, so it would also silence an app&#39;s own
+Cloud Run service of that name.</li>
+<li><strong>Provisioning enables</strong> <code>compute.googleapis.com</code> in the project.</li>
+</ul>
 <p><strong>One step it cannot do:</strong> enabling Google sign-in needs an OAuth client that
 Firebase only provisions through console flows. The script prints the exact URL
 and stops rather than pretending. Until you click it, nobody can sign in.</p>
@@ -230,9 +254,13 @@ separates sub-collections.</li>
 <li><strong><code>access</code> is an ARRAY, not a role-keyed object.</strong> Grants are joined as a
 lattice, so order is meaningless; the array makes that explicit. Holding more
 roles never grants less.</li>
-<li><strong>v1 is declarative only.</strong> A <code>functions</code> key is a hard failure, not an
-ignored field — silently dropping the executable half of your manifest and
-reporting success is the worst available outcome. Stored ajs is install v2.</li>
+<li><strong>Code is <code>procedures</code>, and nothing else.</strong> Collections, rules and
+capabilities are declarative. The one executable part is <code>procedures</code>: stored
+ajs that runs with only the capabilities it declares and installs only when
+its own tests pass (<a href="#5e-stored-procedures-and-purchases-from-the-app-store">§5e</a>,
+D30). A <code>functions</code> key is a hard failure, not an ignored field — silently
+dropping the executable half of your manifest and reporting success is the
+worst available outcome.</li>
 <li><strong>Schemas are checked for keywords the validator silently ignores.</strong> If your
 schema uses one, the install is refused rather than accepted-and-unenforced.</li>
 <li><strong><code>derive</code> fills fields on each write</strong>, in order: <code>slug</code> (<code>to</code>, <code>from</code>,
@@ -265,9 +293,17 @@ update and a delete alike. Don&#39;t use a
 only a missing field, so anyone could name someone else as the owner. Ids
 are first come, first served, so a create says whether an id is taken: it
 lands on a free id and answers 404 on a taken one, and a create the schema
-refuses answers 400 on a free id. Give rows fresh, unguessable ids (not the
-uid) and find an account&#39;s rows by listing; and <code>unique</code> checks every row,
-including ones the caller cannot see.</li>
+refuses answers 400 on a free id. <code>unique</code> checks every row, including ones
+the caller cannot see.</li>
+<li><strong>One row per account, at its uid: the id rule.</strong> <code>_id</code> in a rule is the
+document&#39;s own id. It&#39;s read from its address, never from a stored field.
+So
+<code>{&quot;all&quot;: [{&quot;field&quot;: &quot;owner&quot;, &quot;op&quot;: &quot;eq&quot;, &quot;principal&quot;: &quot;uid&quot;}, {&quot;field&quot;: &quot;_id&quot;, &quot;op&quot;: &quot;eq&quot;, &quot;principal&quot;: &quot;uid&quot;}]}</code>
+as both the read and the write rule puts each account&#39;s row at
+<code>&lt;collection&gt;/&lt;uid&gt;</code>. Nobody can create it first, so its owner&#39;s create
+always works. The rule applies on <code>/doc</code>, <code>/docs</code> lists, batches and deltas.
+For rows an account may have many of, use fresh, unguessable ids instead of
+the uid, and find them by listing.</li>
 </ul>
 <hr>
 <h2 id="4-install-it">4. Install it</h2>
@@ -656,6 +692,269 @@ any catch-all rewrite.</li>
 <code>409 immutable</code>). Whether an area stores files is fixed at install: an upgrade
 cannot turn a collection into a storage area or back.</p>
 <hr>
+<h2 id="5c-read-public-feeds-the-outbound-capability">5c. Read public feeds (the <code>outbound</code> capability)</h2>
+<p>A web app that reads RSS or Atom feeds needs a server: most feed hosts send no
+CORS header. Declare what your site may have the host fetch:</p>
+<pre><code class="language-json" data-highlighted><span class="token property">"capabilities"</span><span class="token operator">:</span> <span class="token punctuation">{</span>
+  <span class="token property">"longtime:feeds"</span><span class="token operator">:</span> <span class="token punctuation">{</span>
+    <span class="token property">"kind"</span><span class="token operator">:</span> <span class="token string">"outbound"</span><span class="token punctuation">,</span>
+    <span class="token property">"accept"</span><span class="token operator">:</span> <span class="token punctuation">[</span><span class="token string">"rss"</span><span class="token punctuation">,</span> <span class="token string">"atom"</span><span class="token punctuation">]</span><span class="token punctuation">,</span>
+    <span class="token property">"maxBytes"</span><span class="token operator">:</span> <span class="token number">15000000</span><span class="token punctuation">,</span>
+    <span class="token property">"perHostPerMinute"</span><span class="token operator">:</span> <span class="token number">120</span><span class="token punctuation">,</span>
+    <span class="token property">"access"</span><span class="token operator">:</span> <span class="token punctuation">[</span><span class="token punctuation">{</span> <span class="token property">"role"</span><span class="token operator">:</span> <span class="token string">"public"</span><span class="token punctuation">,</span> <span class="token property">"use"</span><span class="token operator">:</span> <span class="token string">"ALL"</span> <span class="token punctuation">}</span><span class="token punctuation">]</span>
+  <span class="token punctuation">}</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>Your site then calls
+<code>GET /outbound?capability=longtime:feeds&amp;url=&lt;the feed&#39;s URL&gt;</code>.</p>
+<ul>
+<li><strong>Who:</strong> whoever <code>access</code> admits. <code>public</code> is everyone, signed in or not.
+Without an <code>access</code> rule, nobody.</li>
+<li><strong>What it fetches:</strong><ul>
+<li>one public URL per call, on port 80 or 443;</li>
+<li>every address the name resolves to must be public, and each redirect is
+checked again: at most 5, 10 s a hop;</li>
+<li><code>host</code> (optional) pins it to one host.</li>
+<li>never a URL carrying a user name or password.</li>
+<li><strong>every redirect answers to the same rules as the URL asked for:</strong> the
+<code>host</code> pin, the <code>access</code> rules (with the redirect&#39;s own url and host), what
+<code>refuse</code> lists, and <code>perHostPerMinute</code>, counted for the host redirected to.</li>
+</ul>
+</li>
+<li><strong>What it never fetches (<code>refuse</code>, optional):</strong> private feeds, as your app
+defines them. A match answers <code>403</code> before anything is fetched, and every
+redirect is checked again:<pre><code class="language-json" data-highlighted><span class="token property">"refuse"</span><span class="token operator">:</span> <span class="token punctuation">{</span>
+  <span class="token property">"hosts"</span><span class="token operator">:</span> <span class="token punctuation">[</span><span class="token string">"patreon.com"</span><span class="token punctuation">,</span> <span class="token string">"supercast.com"</span><span class="token punctuation">]</span><span class="token punctuation">,</span>
+  <span class="token property">"queryNames"</span><span class="token operator">:</span> <span class="token punctuation">[</span><span class="token string">"auth"</span><span class="token punctuation">,</span> <span class="token string">"key"</span><span class="token punctuation">,</span> <span class="token string">"token"</span><span class="token punctuation">,</span> <span class="token string">"secret"</span><span class="token punctuation">]</span><span class="token punctuation">,</span>
+  <span class="token property">"pathSegments"</span><span class="token operator">:</span> <span class="token punctuation">[</span><span class="token string">"private"</span><span class="token punctuation">]</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<ul>
+<li><code>hosts</code>: the host or any subdomain of it.</li>
+<li><code>queryNames</code>: a query parameter whose name contains the word, ignoring
+case, so <code>key</code> also refuses <code>apiKey</code>.</li>
+<li><code>pathSegments</code>: a whole path segment, ignoring case.</li>
+<li>Plain lowercase strings only, at most 100 of each.</li>
+</ul>
+</li>
+<li><strong>What it answers:</strong> only a body that is one of <code>accept</code>. The body is sniffed
+from its first 4 KB, not taken from the Content-Type, because servers
+mislabel feeds. Anything else is <code>415</code>.<ul>
+<li>The answer is inert: <code>text/plain</code> with the feed&#39;s charset, nosniff, a
+sandboxing CSP, and served as an attachment.</li>
+<li>Up to <code>maxBytes</code> (20 MB at most); over it is <code>413</code>.</li>
+<li>Each target host is fetched at most <code>perHostPerMinute</code> times a minute,
+counted in each instance&#39;s memory; over it is <code>429</code>.</li>
+</ul>
+</li>
+<li><strong>Only your site can read it:</strong> there is no CORS header, so another
+origin&#39;s page cannot read the answer.<ul>
+<li>Reach it same-origin through a Hosting rewrite:
+<code>{&quot;source&quot;: &quot;/feed&quot;, &quot;function&quot;: {&quot;functionId&quot;: &quot;outbound&quot;, &quot;region&quot;: &quot;&lt;the host&#39;s region&gt;&quot;}}</code>.
+That works from the app&#39;s own site when the host shares its project.</li>
+<li>An answer anyone could have had is cacheable at the CDN (<code>public, max-age=300, s-maxage=900</code>).</li>
+</ul>
+</li>
+<li><strong>No record:</strong><ul>
+<li>no copy is stored, and the code logs no address;</li>
+<li>Cloud Run would log each request&#39;s URL, so every functions deploy adds an
+exclusion for the <code>outbound</code> function&#39;s request log to the project&#39;s
+<code>_Default</code> log sink, through a predeploy hook
+(<code>scripts/ensure-log-exclusion.js</code>), and refuses to deploy when it can&#39;t.
+That needs gcloud signed in as someone who may update the project&#39;s log
+sinks (<code>logging.sinks.update</code>; owners may). Other sinks aren&#39;t checked yet
+(#4882).</li>
+</ul>
+</li>
+<li><strong>Not enforced yet:</strong> a <code>use</code> that narrows the arguments with <code>project</code>
+admits no one, and only <code>visible</code> conditions on <code>url</code> and <code>host</code> are
+evaluated.</li>
+<li><strong>Older declarations:</strong> an <code>outbound</code> declaration without <code>accept</code> (a
+webhook&#39;s <code>host</code>, declared ahead of time) stays inert, and the install
+response lists it under <code>unenforced</code>.</li>
+</ul>
+<hr>
+<h2 id="5d-sign-in-inside-a-native-app-an-emailed-code">5d. Sign in inside a native app (an emailed code)</h2>
+<p>Inside a native shell (a WKWebView, an Android WebView), Google&#39;s popup or
+redirect can&#39;t happen, but <code>signInWithCustomToken</code> can. So a host can sign
+people in with a code sent to their email:</p>
+<pre><code class="language-js" data-highlighted><span class="token keyword">await</span> <span class="token function">fetch</span><span class="token punctuation">(</span><span class="token template-string"><span class="token template-punctuation string">`</span><span class="token interpolation"><span class="token interpolation-punctuation punctuation">${</span>functionsBase<span class="token interpolation-punctuation punctuation">}</span></span><span class="token string">/signin</span><span class="token template-punctuation string">`</span></span><span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">method</span><span class="token operator">:</span> <span class="token string">'POST'</span><span class="token punctuation">,</span> <span class="token literal-property property">headers</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token string-property property">'Content-Type'</span><span class="token operator">:</span> <span class="token string">'application/json'</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+  <span class="token literal-property property">body</span><span class="token operator">:</span> <span class="token constant">JSON</span><span class="token punctuation">.</span><span class="token function">stringify</span><span class="token punctuation">(</span><span class="token punctuation">{</span> <span class="token literal-property property">action</span><span class="token operator">:</span> <span class="token string">'send'</span><span class="token punctuation">,</span> email <span class="token punctuation">}</span><span class="token punctuation">)</span> <span class="token punctuation">}</span><span class="token punctuation">)</span>                 <span class="token comment">// → { sent: true, expiresInSeconds: 600 }</span>
+<span class="token keyword">const</span> <span class="token punctuation">{</span> customToken <span class="token punctuation">}</span> <span class="token operator">=</span> <span class="token keyword">await</span> <span class="token punctuation">(</span><span class="token keyword">await</span> <span class="token function">fetch</span><span class="token punctuation">(</span><span class="token template-string"><span class="token template-punctuation string">`</span><span class="token interpolation"><span class="token interpolation-punctuation punctuation">${</span>functionsBase<span class="token interpolation-punctuation punctuation">}</span></span><span class="token string">/signin</span><span class="token template-punctuation string">`</span></span><span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">method</span><span class="token operator">:</span> <span class="token string">'POST'</span><span class="token punctuation">,</span>
+  <span class="token literal-property property">headers</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token string-property property">'Content-Type'</span><span class="token operator">:</span> <span class="token string">'application/json'</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+  <span class="token literal-property property">body</span><span class="token operator">:</span> <span class="token constant">JSON</span><span class="token punctuation">.</span><span class="token function">stringify</span><span class="token punctuation">(</span><span class="token punctuation">{</span> <span class="token literal-property property">action</span><span class="token operator">:</span> <span class="token string">'verify'</span><span class="token punctuation">,</span> email<span class="token punctuation">,</span> code <span class="token punctuation">}</span><span class="token punctuation">)</span> <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">json</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token keyword">await</span> <span class="token function">signInWithCustomToken</span><span class="token punctuation">(</span>auth<span class="token punctuation">,</span> customToken<span class="token punctuation">)</span>
+</code></pre>
+<p>The session is an ordinary one: its ID token carries the address, verified, so
+roles resolve as for any signed-in person.</p>
+<ul>
+<li><strong>The code:</strong> six digits, good once, for 10 minutes, with 5 tries. At most 5
+codes an hour go to one address.</li>
+<li><strong>What&#39;s stored:</strong> only a salted hash of the code, under a hash of the
+address.</li>
+<li><strong>No account oracle:</strong> <code>send</code> answers the same whether or not the address
+has an account.</li>
+<li><strong>New and unverified accounts:</strong> a new address gets an account, created
+verified. An unverified account with the address is taken over by whoever
+proves it, which stops account pre-hijacking. Its sign-in methods and profile
+are reset: every other sign-in provider (a linked Google account, a phone) is
+unlinked, second factors and the profile&#39;s name and photo are cleared, any
+password is replaced, and its sessions end. (Records the platform keeps under
+the uid, such as its account token, stay with the account.)</li>
+<li><strong>Turning it on:</strong> it&#39;s off until the host has a sender. Set one in
+<code>functions/.env.&lt;alias&gt;</code>:<ul>
+<li><code>EMAIL_SENDER=test</code> sends nothing. It keeps each message in <code>system:outbox</code>
+in the host&#39;s database, where <code>bun scripts/read-outbox.js --alias &lt;host&gt; --to &lt;email&gt;</code> prints the latest. <strong>Not for real users:</strong> anyone with the
+datastore can read their codes. A real provider comes before sign-in ships.</li>
+<li><code>SIGNIN_APP_NAME=&lt;name&gt;</code> (optional) names the app in the email&#39;s subject.</li>
+</ul>
+</li>
+<li><strong>The functions&#39; identity:</strong> it mints tokens with the functions&#39; service
+account, which the provisioner already lets sign (step 5c).</li>
+</ul>
+<hr>
+<h2 id="5e-stored-procedures-and-purchases-from-the-app-store">5e. Stored procedures, and purchases from the App Store</h2>
+<p>A manifest can carry code: <strong>procedures</strong>, stored ajs that runs on tjs-lang&#39;s VM
+with only the capabilities it declares (D30). The first use is recording what a
+purchase entitles an account to, from Apple&#39;s own signed notifications, with the
+app&#39;s rules written as a procedure instead of a deployed function.</p>
+<pre><code class="language-json" data-highlighted><span class="token punctuation">{</span>
+  <span class="token property">"collections"</span><span class="token operator">:</span> <span class="token punctuation">{</span>
+    <span class="token property">"shop:entitlement"</span><span class="token operator">:</span> <span class="token punctuation">{</span>
+      <span class="token property">"schema"</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token property">"type"</span><span class="token operator">:</span> <span class="token string">"object"</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+      <span class="token property">"access"</span><span class="token operator">:</span> <span class="token punctuation">[</span><span class="token punctuation">{</span> <span class="token property">"role"</span><span class="token operator">:</span> <span class="token string">"public"</span><span class="token punctuation">,</span>
+        <span class="token property">"read"</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token property">"visible"</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token property">"field"</span><span class="token operator">:</span> <span class="token string">"uid"</span><span class="token punctuation">,</span> <span class="token property">"op"</span><span class="token operator">:</span> <span class="token string">"eq"</span><span class="token punctuation">,</span> <span class="token property">"principal"</span><span class="token operator">:</span> <span class="token string">"uid"</span> <span class="token punctuation">}</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+        <span class="token property">"list"</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token property">"visible"</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token property">"field"</span><span class="token operator">:</span> <span class="token string">"uid"</span><span class="token punctuation">,</span> <span class="token property">"op"</span><span class="token operator">:</span> <span class="token string">"eq"</span><span class="token punctuation">,</span> <span class="token property">"principal"</span><span class="token operator">:</span> <span class="token string">"uid"</span> <span class="token punctuation">}</span> <span class="token punctuation">}</span> <span class="token punctuation">}</span><span class="token punctuation">]</span>
+    <span class="token punctuation">}</span>
+  <span class="token punctuation">}</span><span class="token punctuation">,</span>
+  <span class="token property">"capabilities"</span><span class="token operator">:</span> <span class="token punctuation">{</span>
+    <span class="token property">"shop:appstore"</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token property">"kind"</span><span class="token operator">:</span> <span class="token string">"appstore"</span><span class="token punctuation">,</span> <span class="token property">"bundleId"</span><span class="token operator">:</span> <span class="token string">"com.example.shop"</span><span class="token punctuation">,</span>
+      <span class="token property">"appAppleId"</span><span class="token operator">:</span> <span class="token number">1234567890</span><span class="token punctuation">,</span> <span class="token property">"environments"</span><span class="token operator">:</span> <span class="token punctuation">[</span><span class="token string">"Production"</span><span class="token punctuation">,</span> <span class="token string">"Sandbox"</span><span class="token punctuation">]</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+    <span class="token property">"shop:entitlements"</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token property">"kind"</span><span class="token operator">:</span> <span class="token string">"entitlement"</span><span class="token punctuation">,</span> <span class="token property">"collection"</span><span class="token operator">:</span> <span class="token string">"shop:entitlement"</span><span class="token punctuation">,</span>
+      <span class="token property">"names"</span><span class="token operator">:</span> <span class="token punctuation">[</span><span class="token string">"unlimited"</span><span class="token punctuation">,</span> <span class="token string">"cloud"</span><span class="token punctuation">]</span> <span class="token punctuation">}</span>
+  <span class="token punctuation">}</span><span class="token punctuation">,</span>
+  <span class="token property">"procedures"</span><span class="token operator">:</span> <span class="token punctuation">{</span>
+    <span class="token property">"shop:appstore-notification"</span><span class="token operator">:</span> <span class="token punctuation">{</span>
+      <span class="token property">"source"</span><span class="token operator">:</span> <span class="token string">"function notification({ input: { signedPayload: '' }, caller: null }) { … }"</span><span class="token punctuation">,</span>
+      <span class="token property">"capabilities"</span><span class="token operator">:</span> <span class="token punctuation">[</span><span class="token string">"shop:appstore"</span><span class="token punctuation">,</span> <span class="token string">"shop:entitlements"</span><span class="token punctuation">]</span><span class="token punctuation">,</span>
+      <span class="token property">"invoke"</span><span class="token operator">:</span> <span class="token punctuation">[</span><span class="token punctuation">{</span> <span class="token property">"role"</span><span class="token operator">:</span> <span class="token string">"public"</span> <span class="token punctuation">}</span><span class="token punctuation">]</span><span class="token punctuation">,</span>
+      <span class="token property">"tests"</span><span class="token operator">:</span> <span class="token punctuation">[</span><span class="token punctuation">{</span> <span class="token property">"name"</span><span class="token operator">:</span> <span class="token string">"a renewal grants cloud"</span><span class="token punctuation">,</span> <span class="token property">"input"</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token property">"signedPayload"</span><span class="token operator">:</span> <span class="token string">"x"</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+        <span class="token property">"given"</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token property">"appstoreNotification"</span><span class="token operator">:</span> <span class="token punctuation">[</span><span class="token punctuation">{</span> <span class="token property">"…"</span><span class="token operator">:</span> <span class="token string">"the facts"</span> <span class="token punctuation">}</span><span class="token punctuation">]</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+        <span class="token property">"expect"</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token property">"calls"</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token property">"entitlementApply"</span><span class="token operator">:</span> <span class="token punctuation">[</span><span class="token punctuation">{</span> <span class="token property">"entitlement"</span><span class="token operator">:</span> <span class="token string">"cloud"</span><span class="token punctuation">,</span> <span class="token property">"action"</span><span class="token operator">:</span> <span class="token string">"grant"</span> <span class="token punctuation">}</span><span class="token punctuation">]</span> <span class="token punctuation">}</span> <span class="token punctuation">}</span> <span class="token punctuation">}</span><span class="token punctuation">]</span>
+    <span class="token punctuation">}</span>
+  <span class="token punctuation">}</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>A whole working example, with its tests, is <code>functions/src/procedures/procedures.test.ts</code>.</p>
+<ul>
+<li><strong>Calling one:</strong> <code>POST &lt;functions base&gt;/run/&lt;namespace:name&gt;</code> with the input
+as a JSON body. The answer is what the procedure returned: 404 if no such
+procedure is installed, 403 if its <code>invoke</code> doesn&#39;t admit you, 400 if the body
+isn&#39;t what it takes, 422 if it failed (a payload that didn&#39;t verify, fuel
+exhausted), 503 if a capability couldn&#39;t finish (retry).</li>
+<li><strong>The source:</strong> at most 8 KB. The last function is the entry, called with
+<code>{ input, caller }</code>: <code>input</code> is the body, <code>caller</code> is <code>{ uid, roles }</code> (uid
+null when anonymous). The caller is for the procedure&#39;s own decisions; it
+never adds to what the procedure can do.</li>
+<li><strong>What it can do:</strong> its capabilities&#39; atoms and tjs-lang&#39;s pure core atoms
+(control flow, variables, operations on data in the run), and nothing else:
+no clock, no random source, no network, no model, and none of tjs-lang&#39;s
+atoms that keep state outside the run (<code>storeProcedure</code>, <code>agentRun</code>,
+<code>memoize</code>, the store atoms), which refuse. Runs are fuel-metered (<code>fuel</code>, default
+1000, at most 5000; a typical run costs about 20).</li>
+<li><strong>Tests are the gate:</strong> at least one, and the install is refused unless they
+all pass. They run on the platform&#39;s mocks: <code>given</code> is what each atom answers,
+call by call, and must have the real atom&#39;s shape; <code>expect</code> is the <code>result</code>,
+an <code>error</code> it must contain, or the <code>calls</code> each atom received. Give
+<code>{ &quot;refused&quot;: &quot;VERIFICATION_FAILURE&quot; }</code> to make a verify atom fail as a bad
+payload would.</li>
+<li><strong>Approval:</strong> installing approves its procedures. On an upgrade, a new or
+changed procedure (source, capabilities, <code>invoke</code>, fuel) waits for approval of
+exactly that content, like an added capability; until then the old one runs.
+Changing only the tests needs no approval.</li>
+</ul>
+<p><strong>The App Store flow:</strong></p>
+<ol>
+<li><strong>The account&#39;s token.</strong> <code>GET /user</code>, signed in, includes <code>accountToken</code>, a
+UUID minted the first time it&#39;s asked for. The app sets it as StoreKit&#39;s
+<code>appAccountToken</code> on every purchase.</li>
+<li><strong>Notifications.</strong> Paste <code>&lt;functions base&gt;/run/&lt;ns&gt;:appstore-notification</code>
+into App Store Connect as both the production and the sandbox URL. The
+payload says which environment it came from.</li>
+<li><strong>At purchase,</strong> the app can also post the signed transaction to a second
+procedure that calls <code>appstoreTransaction({ signedTransaction })</code>, so the
+account knows at once. A purchase made <strong>before sign-in</strong> carries no token:
+when the signed-in app posts it, the procedure calls <code>entitlementClaim</code> to
+give it to the caller (below), then <code>entitlementApply</code> as usual.</li>
+<li><strong>Reading.</strong> The app reads <code>GET /docs?p=&lt;ns&gt;:entitlement</code>, which (with the
+rule above) returns only the caller&#39;s rows.</li>
+</ol>
+<p>The atoms:</p>
+<ul>
+<li><strong><code>appstoreNotification({ signedPayload })</code></strong> and
+<strong><code>appstoreTransaction({ signedTransaction })</code></strong> verify the JWS with Apple&#39;s
+own library (<code>@apple/app-store-server-library</code>): the chain to Apple Root CA -
+G3 (pinned), Apple&#39;s certificate OIDs, revocation, the bundle id, the
+environment, and in Production the app&#39;s Apple ID. They return the facts in
+Apple&#39;s names and values (dates in ms): <code>notificationType</code>, <code>subtype</code>,
+<code>notificationUUID</code>, <code>signedDate</code>, <code>productId</code>, <code>type</code>,
+<code>originalTransactionId</code>, <code>transactionId</code>, <code>purchaseDate</code>, <code>expiresDate</code>,
+<code>revocationDate</code>, <code>revocationReason</code>, <code>inAppOwnershipType</code>,
+<code>autoRenewStatus</code>, plus <code>environment</code>, <code>hasAccountToken</code> (whether the app
+set one on the purchase), <code>account</code> (whether the purchase belongs to an
+account here: its token&#39;s, or whoever claimed it) and a <code>handle</code>.</li>
+<li><strong><code>entitlementApply({ handle, entitlement, action })</code></strong>, with <code>action</code>
+<code>grant</code> or <code>revoke</code>, writes <code>&lt;collection&gt;/&lt;uid&gt;_&lt;entitlement&gt;</code>:
+<code>{ uid, entitlement, source, environment, productId, originalTransactionId, transactionId, expiresAt, revokedAt, asOf }</code>. Everything but the entitlement&#39;s
+name comes from what Apple signed, through the handle. It answers
+<code>{ applied: true }</code>, or <code>{ applied: false, reason }</code> with <code>no-account</code>,
+<code>stale</code> or <code>held</code>.<ul>
+<li><strong>One purchase per row:</strong> a row names the purchase that granted it. A
+revocation of another purchase leaves it alone, and a grant from another
+purchase doesn&#39;t replace it while it is active: both answer <code>held</code>. So a
+family copy claimed on the purchaser&#39;s own account can&#39;t revoke the
+purchaser&#39;s own purchase.</li>
+<li><strong>Repeats and disorder:</strong> a row changes only for something signed at or
+after its <code>asOf</code>, so a repeated notification writes the same thing and an
+older one is <code>stale</code>.</li>
+<li><strong>Active</strong> means <code>revokedAt</code> is null and <code>expiresAt</code> is null or later than
+now. The reader works that out.</li>
+<li><strong>Who writes:</strong> only this capability. The manifest is refused if any role
+may write its collection.</li>
+</ul>
+</li>
+<li><strong><code>entitlementClaim({ handle })</code></strong> gives a purchase made before sign-in to
+the caller. It answers <code>{ claimed: true }</code>, or <code>{ claimed: false, reason }</code>
+with <code>not-a-transaction</code>, <code>not-signed-in</code>, <code>has-token</code> or <code>claimed</code>.<ul>
+<li><strong>Only</strong> for a handle from <code>appstoreTransaction</code> (never a notification),
+whose purchase has no token, for a signed-in caller. The account is the
+endpoint&#39;s verified caller; a procedure can&#39;t name one.</li>
+<li><strong>The first claim wins</strong>, on the store, environment and
+<code>originalTransactionId</code>. Someone else posting the same signed transaction
+later finds it already belongs to its claimant: <code>account</code> is true, and
+<code>entitlementApply</code> records it for the claimant, never for them.</li>
+<li><strong>Afterwards</strong> the purchase resolves to the claimant everywhere: the same
+run&#39;s <code>entitlementApply</code>, and every later notification for it (renewals
+keep the <code>originalTransactionId</code>). Claims live in <code>system:purchase-claim</code>.</li>
+<li><strong>A refund before the claim is remembered.</strong> A REFUND or REVOKE for an
+unclaimed purchase has no account to land on, so it is kept on the claim
+record. A later claim with a transaction signed before it records the
+entitlement revoked (<code>applied: false, reason: &quot;stale&quot;</code>), never granted.</li>
+<li><strong>A claim is permanent</strong> for now: deleting an account doesn&#39;t release it
+(#4887).</li>
+<li><strong>Family Sharing:</strong> a family member&#39;s transaction
+(<code>inAppOwnershipType: &quot;FAMILY_SHARED&quot;</code>) is always its member&#39;s to claim,
+whatever token it carries. Apple gives each member&#39;s transaction its own
+<code>originalTransactionId</code>, so each member claims their own, and a <code>REVOKE</code>
+for it (the purchaser stopped sharing, or was refunded) reaches that
+member&#39;s account.</li>
+</ul>
+</li>
+<li><strong>Sandbox purchases</strong> (TestFlight) arrive with <code>environment: &quot;Sandbox&quot;</code>. List
+only <code>&quot;Production&quot;</code> to refuse them, or let the procedure decide from the
+facts.</li>
+</ul>
+<hr>
 <h2 id="6-give-an-agent-its-own-identity">6. Give an agent its own identity</h2>
 <pre><code class="language-bash" data-highlighted>bun scripts/cli-login.js <span class="token parameter variable">--host</span> https://<span class="token operator">&lt;</span>region<span class="token operator">></span>-<span class="token operator">&lt;</span>project<span class="token operator">></span>.cloudfunctions.net <span class="token punctuation">\</span>
   <span class="token parameter variable">--label</span> <span class="token string">"ci × virta"</span> <span class="token parameter variable">--roles</span> author <span class="token parameter variable">--collections</span> virta:task
@@ -697,7 +996,7 @@ re-minted, never retrieved.</p>
 </thead>
 <tbody><tr>
 <td><strong>Capability enforcement</strong></td>
-<td>The manifest <em>shape</em> for capabilities is settled and validated (<code>blob</code>, <code>email</code>, <code>sms</code>, <code>outbound</code>, <code>turn</code>), but <strong>nothing consults them yet</strong>. The install response reports <code>unenforced: [...]</code> so you are never told you have a power you do not. See #11. A <code>blob</code> capability is <strong>superseded</strong>: file storage is a storage area (see <a href="#5b-store-files">Store files</a>), and the install response lists any <code>blob</code> capability under <code>superseded</code> with that pointer.</td>
+<td>The manifest <em>shape</em> for capabilities is settled and validated (<code>blob</code>, <code>email</code>, <code>sms</code>, <code>outbound</code>, <code>turn</code>, <code>appstore</code>, <code>entitlement</code>). Enforced: <code>outbound</code> in its read form (<a href="#5c-read-public-feeds-the-outbound-capability">Read public feeds</a>), and <code>appstore</code> and <code>entitlement</code>, which only a procedure holds (<a href="#5e-stored-procedures-and-purchases-from-the-app-store">Stored procedures</a>); nothing consults the rest yet. The install response reports <code>unenforced: [...]</code> so you are never told you have a power you do not. See #11. A <code>blob</code> capability is <strong>superseded</strong>: file storage is a storage area (see <a href="#5b-store-files">Store files</a>), and the install response lists any <code>blob</code> capability under <code>superseded</code> with that pointer.</td>
 </tr>
 <tr>
 <td><strong>Large files</strong></td>
@@ -712,8 +1011,12 @@ re-minted, never retrieved.</p>
 <td>Not supported. <code>unique: [&quot;a&quot;, &quot;b&quot;]</code> makes each field unique <strong>on its own</strong>; there is no &quot;the pair is unique&quot; constraint. That would need a composite index, which is a deployment.</td>
 </tr>
 <tr>
-<td><strong>Stored ajs</strong></td>
-<td>Install v2. Grounded on tjs-lang, re-validated per ROADMAP before anything is built on it.</td>
+<td><strong>Email sign-in for real users</strong></td>
+<td>Only the <code>test</code> sender exists: it keeps each message, code included, in the host&#39;s database (<code>system:outbox</code>), so anyone with the datastore can read codes. A real provider comes before sign-in is for real users.</td>
+</tr>
+<tr>
+<td><strong>Stored ajs, beyond procedures</strong></td>
+<td>Procedures run with their declared capabilities (<a href="#5e-stored-procedures-and-purchases-from-the-app-store">Stored procedures</a>). Not yet: a document-store capability, <code>beforeWrite</code>/<code>isWriteAllowed</code> rules in ajs, procedures calling procedures, Google Play.</td>
 </tr>
 <tr>
 <td><strong>10 of the 12 universal-endpoint invariants</strong></td>

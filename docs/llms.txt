@@ -5,7 +5,7 @@
 > no function deployment, no code review, no redeploy. Agents authenticate with
 > scoped tokens that attenuate their human's authority and die when it does.
 
-Status: **0.6.0** (0.2.0 was the first stable release). Two production hosts run it:
+Status: **0.7.0** (0.2.0 was the first stable release). Two production hosts run it:
 tosijs-virta's (the first consumer, which broke the betas and got every break fixed) and
 loewald.com. Verified against a real deployed host by seven acceptance scripts
 (`scripts/verify-*.js`). The same endpoints also run in one Bun process on SQLite
@@ -75,6 +75,18 @@ loewald.com. Verified against a real deployed host by seven acceptance scripts
 - `/room` and the `/rooms` WebSocket — game rooms (D26, D27), on Bun hosts only (Cloud
   Functions cannot hold a socket). The rooms host serves them alone, with guest tokens;
   the client is `tosijs-rooms`.
+- `/outbound?capability=<ns:name>&url=<url>`: one public URL, fetched for whoever an
+  installed `outbound` capability admits. Only the formats it `accept`s (RSS, Atom),
+  sniffed from the body, answered as inert text with no CORS header. Nothing is stored
+  or logged. See BETA.md "Read public feeds".
+- `/signin` — sign-in with an emailed code, for apps in a native shell: `POST {action:"send",
+  email}`, then `{action:"verify", email, code}` → `{customToken}` for
+  `signInWithCustomToken`. Off unless the host sets `EMAIL_SENDER` (only `test` so far).
+- `/run/<ns:name>` — call an installed stored procedure (D30): `POST` its input as JSON, get
+  what it returned. A procedure is ajs in a manifest's `procedures`, run with only the
+  capabilities it declares (`appstore`, `entitlement`), installed only when its own tests
+  pass. The first use: App Store notifications recorded as entitlements. `GET /user`
+  includes `accountToken` (StoreKit's `appAccountToken`). See BETA.md "Stored procedures".
 - `/esm`, `/stored`, `/gen`, `/prefetch`, `/cachedQuery` (for a caller with a
   role; fetches public addresses only), `/user`, `/sitemap` — the older surface. See `reference/`, but trust the code over
   the file paths in it: they predate the `collections/` reorganisation.
@@ -90,8 +102,10 @@ loewald.com. Verified against a real deployed host by seven acceptance scripts
 - **A published version's content is immutable.** Re-POSTing the same version is
   normal; re-POSTing different content under the same version is a `409`.
 - **Revoking never drops rows.** Collections become unreachable; documents stay.
-- **v1 is declarative only.** A `functions` key is a hard failure, not an ignored
-  field. Stored ajs is install v2.
+- **Code is `procedures`, and nothing else.** Collections, rules and capabilities are
+  declarative; `procedures` are stored ajs run with only their declared capabilities, installed
+  only when their own tests pass (D30, BETA.md §5e). A `functions` key is a hard failure, not an
+  ignored field.
 - **`envelope: { seq: true }`** assigns a monotonic `_seq` so a replica can resume.
   Opt-in: a total order serialises writes to that collection at roughly one per
   second, through one counter document. **`requireAttribution: true`** refuses a
@@ -132,8 +146,10 @@ loewald.com. Verified against a real deployed host by seven acceptance scripts
   a claim anyone can make.
 - **The `system` namespace is the platform's.** A manifest named `system`, or
   declaring `system:*`, is refused.
-- **Capabilities are shape-only so far.** The format is settled and validated, but
-  nothing consults `grant.capabilities` yet. The install response reports
+- **Enforced capabilities: `outbound` in its read form** (with `accept`,
+  `maxBytes` and `perHostPerMinute`; `/outbound` consults it), **and `appstore` and
+  `entitlement`**, which only a procedure that declares them can exercise (D30). Every
+  other format is settled and validated, but nothing consults it yet. The install response reports
   `unenforced: [...]` so you are never told you hold a power you do not.
 
 ## What a token is

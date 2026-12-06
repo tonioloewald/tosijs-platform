@@ -36,12 +36,12 @@
   <meta property="og:description" content="Numbered, dated architectural decisions: why the platform is shaped the way it is." />
   <meta property="og:url" content="https://service-compris.tosijs.net/DECISIONS/" />
   <meta name="twitter:card" content="summary" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Decisions","description":"Numbered, dated architectural decisions: why the platform is shaped the way it is.","url":"https://service-compris.tosijs.net/DECISIONS/","inLanguage":"en","dateModified":"2026-12-05T00:21:42+02:00","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Decisions","description":"Numbered, dated architectural decisions: why the platform is shaped the way it is.","url":"https://service-compris.tosijs.net/DECISIONS/","inLanguage":"en","dateModified":"2026-12-06T13:21:34.883Z","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
   <link rel="icon" href="service-compris.png" />
 <script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="no-code"</script>
 </head>
 <body>
-  <tosi-doc-system docs="docs.json?v=63c71eb17efa" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
+  <tosi-doc-system docs="docs.json?v=68e959f47062" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
   <article class="doc-content" data-doc="DECISIONS.md">
 <!--{"pin": "bottom", "order": 2, "description": "Numbered, dated architectural decisions: why the platform is shaped the way it is."}-->
 
@@ -205,6 +205,16 @@ time, carry the entry with the code.</p>
 <td><a href="#d29">D29</a></td>
 <td>Search for agents: <code>/.well-known/search</code> is a core feature, returning exactly what an anonymous listing returns</td>
 <td>this repo (mechanism) + each extension (its searchable collections)</td>
+</tr>
+<tr>
+<td><a href="#d30">D30</a></td>
+<td>A stored procedure runs with the capabilities its manifest declares and a configurator approved; the caller is an input, not a source of authority (amends UNIVERSAL-ENDPOINT §2.1 for procedures)</td>
+<td>this repo</td>
+</tr>
+<tr>
+<td><a href="#d31">D31</a></td>
+<td>Avoid shared hosts: a production host has a project of its own, or is its project&#39;s only backend; a shared host (low-risk or development only) runs as its own service account</td>
+<td>this repo</td>
 </tr>
 </tbody></table>
 <hr>
@@ -914,6 +924,65 @@ the meta tags in every rendered page, under a switch in <code>config</code>; ans
 Firebase Hosting passes <code>QUERY</code> to a function at all.</li>
 </ul>
 <p>Board: #4388.</p>
+<hr>
+<h2 id="d30">D30</h2>
+<p><strong>A stored procedure runs with the capabilities its manifest declares and a configurator approved,
+not with the caller&#39;s. The caller&#39;s identity is an input to it, never a source of authority.</strong>
+<em>(2026-12-06, owner)</em> Amends UNIVERSAL-ENDPOINT.md §2.1 and §4.3 (&quot;executed with caller&#39;s
+capabilities&quot;) for procedures. D13(c) stands unchanged.</p>
+<ul>
+<li><strong>Why:</strong> the first procedure the platform needs is a webhook (#4842). Its caller is a store
+(Apple now, Google Play and Stripe next, Virta&#39;s #32), which is anonymous to the host. Under the
+caller&#39;s authority it could write nothing, so every payment source would need its own deployed
+endpoint, which is what &quot;app-specific logic is never deployed code&quot; (ROADMAP) rules out.</li>
+<li><strong>The rule:</strong> what a procedure can do is exactly the capabilities it declares, as the grant
+approved them. The endpoint hands it the caller (<code>caller: { uid, roles }</code>) as data for its own
+decisions; that never widens what it holds. Who may call it is the procedure&#39;s own <code>invoke</code>
+list, checked by the endpoint before it runs.</li>
+<li><strong>Approval:</strong> a first install is the approval, as it is for capabilities. On an upgrade, a new
+or changed procedure (its source, capabilities, <code>invoke</code> or fuel) is outstanding until a
+configurator approves exactly that content, matched as an added capability is (apply.ts). Until
+then the previous version keeps running.</li>
+<li><strong>Capabilities stay narrow, because they act with the host&#39;s authority.</strong> Each kind does one
+thing with facts the platform owns. <code>appstore</code> checks Apple&#39;s signature against a pinned root
+and returns the facts and a handle; <code>entitlement</code> writes a record whose account, product,
+expiry and environment come from a verified handle. The procedure chooses only the policy:
+which entitlement, and whether to grant or revoke.</li>
+<li><strong>D13(c) holds:</strong> no capability kind changes roles, ownership, rules or grants. Those stay
+direct, attributed writes. A document-store capability, when one exists, stays bound to the
+caller&#39;s token (§2.1), so token pass-through remains the rule for reading and writing documents.</li>
+<li><strong>D12 is the install gate:</strong> a procedure ships with tests, run at install against the
+platform&#39;s mocks (the test supplies the facts; the platform fixes their shape), and one whose
+tests fail is not installed.</li>
+<li><strong>Parsing:</strong> source is parsed at install (capped at 8 KB) and when an instance first loads an
+installed version, never from a request. Runs are fuel-metered, with no clock, random source or
+network unless a capability grants one.</li>
+</ul>
+<p>Board: #4842.</p>
+<hr>
+<h2 id="d31">D31</h2>
+<p><strong>Avoid shared hosts. A production host has a Firebase project of its own, or is its project&#39;s
+only backend. A host shares an app&#39;s project only for low-risk or development use, and then runs
+as a service account of its own.</strong> <em>(2026-12-06, owner)</em></p>
+<ul>
+<li><strong>Why:</strong> sharing (#4845, 0.6.0) came from Blaze billing&#39;s limit on projects, not from a good
+design (owner: &quot;a dodgy practice&quot;). A shared host&#39;s separation from the app is enforced only by
+code. The project&#39;s user pool, runtime service account and logs are shared, so a code-execution
+bug in the host (0.7.0&#39;s B1 was one) would hold credentials for the app&#39;s whole project, and
+<code>/signin</code> there can sign in as any account in the app&#39;s pool.</li>
+<li><strong>Its project&#39;s only backend is not sharing.</strong> When an app&#39;s clients use only Auth and the host,
+the host is simply that project&#39;s host, and nothing else runs there to share with.</li>
+<li><strong>When sharing is really needed:</strong> the host runs as its own service account, limited to its own
+database and bucket (0.6.0 review M5b, made a requirement rather than declined). That isn&#39;t built,
+so the provisioner refuses a new shared host until it is (#4906). Shared mode gets no other new
+features.</li>
+<li><strong>The one shared host, a consumer app&#39;s, moves.</strong> Its project holds only that app, so the host
+becomes its project&#39;s own host (#4905): the data moves to the
+default database and bucket, and the functions to the default codebase. The users stay in the
+same pool. The platform first needs a platform-only deploy that leaves the app&#39;s Hosting alone.</li>
+<li><strong>Lands in:</strong> this repo (provisioner, deploy, BETA.md &quot;Sharing a project with an app&quot;).</li>
+</ul>
+<p>Board: #4905, #4906.</p>
 
   </article>
   <nav class="doc-nav" aria-label="Documentation">

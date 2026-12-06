@@ -36,12 +36,12 @@
   <meta property="og:description" content="A JSON manifest becomes collections, schemas and access rules on a running host: Firebase, or one Bun process on SQLite." />
   <meta property="og:url" content="https://service-compris.tosijs.net/" />
   <meta name="twitter:card" content="summary" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/","description":"A JSON manifest becomes collections, schemas and access rules on a running host: Firebase, or one Bun process on SQLite.","inLanguage":"en","dateModified":"2026-12-06T06:01:21+02:00"}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/","description":"A JSON manifest becomes collections, schemas and access rules on a running host: Firebase, or one Bun process on SQLite.","inLanguage":"en","dateModified":"2026-12-06T15:18:46+02:00"}</script>
   <link rel="icon" href="service-compris.png" />
 <script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="no-code"</script>
 </head>
 <body>
-  <tosi-doc-system docs="docs.json?v=63c71eb17efa" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
+  <tosi-doc-system docs="docs.json?v=68e959f47062" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
   <article class="doc-content" data-doc="README.md">
 <!--{"title": "service-compris", "pin": "top", "order": 0, "headTitle": "service-compris: a host from a JSON manifest", "description": "A JSON manifest becomes collections, schemas and access rules on a running host: Firebase, or one Bun process on SQLite."}-->
 
@@ -52,14 +52,14 @@ without a cloud.</p>
 <pre><code>npm install service-compris
 </code></pre>
 <blockquote>
-<p><strong>0.6.0.</strong> Two things live here. The <strong>npm package</strong>&#39;s root import is the pure decision kernel:
+<p><strong>0.7.0.</strong> Two things live here. The <strong>npm package</strong>&#39;s root import is the pure decision kernel:
 RBAC, a write pipeline, role resolution and file-storage decisions, with no I/O and no vendor
 (<code>service-compris/assets</code>, the asset manager, is the one part with a DOM). The <strong>repository</strong> is a
 host you can deploy onto a blank Firebase project, claim without anyone handing you a secret,
-install a library onto from a JSON manifest, store files in, and give an agent its own scoped identity. Two
+install a library onto from a JSON manifest (stored procedures included), store files in, and give an agent its own scoped identity. Two
 production hosts run it: tosijs-virta&#39;s and loewald.com. Start at <strong><a href="https://service-compris.tosijs.net/BETA">BETA.md</a></strong> (the
-host walkthrough, including what is deliberately not ready yet). Upgrading a host from 0.5.0:
-see &quot;Upgrading a host&quot; in the <a href="https://service-compris.tosijs.net/CHANGELOG">CHANGELOG</a>&#39;s 0.6.0 entry. Orientation for agents:
+host walkthrough, including what is deliberately not ready yet). Upgrading a host from 0.6.0:
+see &quot;Upgrading a host&quot; in the <a href="https://service-compris.tosijs.net/CHANGELOG">CHANGELOG</a>&#39;s 0.7.0 entry. Orientation for agents:
 <a href="https://service-compris.tosijs.net/llms.txt">llms.txt</a>.</p>
 </blockquote>
 <h2 id="what-the-npm-package-actually-is">What the npm package actually is</h2>

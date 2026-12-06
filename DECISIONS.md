@@ -893,8 +893,8 @@ as a service account of its own.** *(2026-12-06, owner)*
   database and bucket (0.6.0 review M5b, made a requirement rather than declined). That isn't built,
   so the provisioner refuses a new shared host until it is (#4906). Shared mode gets no other new
   features.
-- **The one shared host, the podcast app's in `longtime-listener`, moves.** That project holds only
-  the podcast app, so the host becomes its project's own host (#4905): the data moves to the
+- **The one shared host, a consumer app's, moves.** Its project holds only that app, so the host
+  becomes its project's own host (#4905): the data moves to the
   default database and bucket, and the functions to the default codebase. The users stay in the
   same pool. The platform first needs a platform-only deploy that leaves the app's Hosting alone.
 - **Lands in:** this repo (provisioner, deploy, BETA.md "Sharing a project with an app").
