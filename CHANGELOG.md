@@ -20,15 +20,29 @@
 - A host can share a Firebase project with an app (#4845).
   `provision-sandbox.js --shared <name>` gives it its own named Firestore
   database, bucket and functions codebase, and no Hosting (or a second site).
-  - `deploy.js` deploys it from a generated config that names only those, so
-    it never replaces the app's rules or, with `--force`, deletes the app's
-    functions or indexes.
+  - `deploy.js` deploys it from a generated config naming only those and the
+    platform's functions, so the app's rules, indexes and site are out of
+    reach.
+  - Both `deploy.js` and the provisioner refuse to start if a function of
+    ours already belongs to another codebase in the region. The firebase CLI
+    itself would silently take it over.
+  - Both also refuse a deploy aimed at a database that doesn't carry this
+    host's marker, even under `--i-own-this-host`, so a missing or misread
+    `.env` can't fall back to deploying over the app.
+  - The `.env` file is read with the firebase CLI's own grammar.
+  - A shared host writes no `roles` claim on the project-wide user pool, and
+    its storage rules trust none.
   - The adapters reach Firestore and Storage only through accessors that know
     which database and bucket are the host's.
-  - Scripts go by alias, so one project can hold two hosts.
+  - Every script passes the alias it resolved, so one project can hold two
+    hosts.
+  - Its isolation from the app is in code, not IAM. It runs as the project's
+    default compute service account, and provisioning grants that account
+    Token Creator. A host-only service account is not built yet.
   - Checked on the sandbox, which now also holds a shared host in europe-west1
     beside its own. Each host's deploys left the other's functions, rules,
-    indexes and data untouched.
+    indexes and data untouched. The claim and the first install worked on the
+    shared host, which has no Hosting.
 
 ### Fixed
 

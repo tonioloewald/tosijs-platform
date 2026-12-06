@@ -70,7 +70,7 @@ if (isProduction && !has('production')) {
   process.exit(2)
 }
 if (!EMULATOR && !isProduction && !has('i-own-this-host')) {
-  const purpose = await lib.readHostPurpose(projectId)
+  const purpose = await lib.readHostPurpose(projectId, { alias })
   if (purpose !== 'platform-sandbox') {
     console.error(`Refusing: ${projectId} is ${purpose ?? 'unmarked'}, not this repo's production or a platform sandbox.`)
     process.exit(2)

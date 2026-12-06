@@ -41,7 +41,7 @@ import { resolveSandbox, projectRoot, parseArgs, token, assertProbeAllowed, func
 const { val } = parseArgs(process.argv)
 const ALIAS = val('alias') ?? 'sandbox'
 const { projectId } = resolveSandbox(ALIAS)
-await assertProbeAllowed(projectId)
+await assertProbeAllowed(projectId, { alias: ALIAS })
 const BASE = `${functionsBaseOf(projectId, { alias: ALIAS })}`
 // Cold functions on a fresh deploy are slow; a default fetch timeout has
 // produced a false failure here before.

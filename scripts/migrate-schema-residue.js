@@ -189,7 +189,7 @@ async function main() {
   const { initializeApp, getFirestore, FieldValue } = await loadAdmin()
   initializeApp({ projectId })
   // The host's database (#4845): a shared host's own, else the default.
-  const databaseId = hostDatabaseOf(projectId)
+  const databaseId = hostDatabaseOf(projectId, { alias: 'default' })
   const db = databaseId === '(default)' ? getFirestore() : getFirestore(databaseId)
 
   const collections = ONLY ? [ONLY] : Object.keys(SCHEMAS)

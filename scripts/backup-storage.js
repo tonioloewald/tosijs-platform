@@ -48,6 +48,7 @@ import path from 'path'
 import crypto from 'crypto'
 import { execSync } from 'child_process'
 import { fileURLToPath } from 'url'
+import { hostBucketName } from './sandbox-lib.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const projectRoot = path.resolve(__dirname, '..')
@@ -75,7 +76,8 @@ if (!projectId) {
   process.exit(1)
 }
 
-const bucket = val('bucket') || `${projectId}.appspot.com`
+// The host's own bucket: in a shared project the default one is the app's (0.6.0 review M3).
+const bucket = val('bucket') || (await hostBucketName(projectId, { alias: val('alias') ?? 'default' }))
 const backupRoot = path.join(os.homedir(), 'Backups', 'tosijs-platform', projectId)
 const objectsDir = path.join(backupRoot, 'storage', 'objects')
 

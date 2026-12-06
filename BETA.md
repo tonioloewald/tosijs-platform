@@ -45,11 +45,13 @@ bun scripts/provision-sandbox.js --alias mine --project <id> --profile platform 
 
 `--location` places the Firestore database; `--functions-region` places the
 functions. The provisioner records the functions' region as `HOST_REGION` in
-`functions/.env.<project>`. From then on the functions deploy there, the client
-config points there, and every script finds the host there. Hosting's rewrites
-follow the functions by themselves. The provisioner refuses to change a region
-it has already recorded. Moving a live host deploys a second set of functions
-and leaves the old ones serving, so that's a deliberate operation of its own.
+the host's `functions/.env.<alias>`. From then on the functions deploy there,
+the client config points there, and every script finds the host there. Hosting's
+rewrites follow the functions by themselves. Choose the region when you first
+provision: the provisioner refuses to change one it has already recorded.
+Moving a live host deletes its functions in the old region and creates them in
+the new one, so their URLs change under every client. That's a deliberate
+operation of its own.
 
 **Sharing a project with an app.** A host can go into a Firebase project an app
 already uses, so the app's own sign-ins are the host's. It must not deploy over
@@ -69,15 +71,36 @@ This records, beside `HOST_REGION`:
 - `HOST_SITE=none`, meaning no Hosting. `--site <id>` gives it a second site
   instead.
 
-`bun scripts/deploy.js --alias sync` then deploys from a generated
-`firebase.sync.json` that names only those. The app's functions, database,
-rules, bucket and site aren't in it, so nothing can reach them. Its sign-in
-settings aren't touched either.
+`bun scripts/deploy.js --alias sync --i-own-this-host` then deploys from a
+generated `firebase.sync.json`. (The provisioner marks a platform host
+`consumer`, which is why the flag is needed.) The config names only those
+resources, and only the platform's functions. Its storage rules let clients
+reach nothing directly; the host serves its files through `/blob`.
 
-Set all four settings or none. A half-shared host is refused, because a named
-database with the default codebase would still delete the app's functions.
-Function names must not collide with the app's own; the CLI refuses a function
-that another codebase already owns.
+What the deploy and the provisioner check first, and refuse on:
+- **Function names.** A function belongs to one codebase per region. The
+  firebase CLI does not refuse a same-named function of another codebase: it
+  silently takes it over. So both scripts list the region's functions first,
+  and refuse if any of ours is already the app's (`doc`, `docs`, `user`,
+  `hello`, `claim`, `install`, `token`, `authorize`, `blob`).
+- **Whose database this is.** The database the deploy would write must carry
+  this host's marker, even under `--i-own-this-host`. A host whose `.env` went
+  missing would otherwise aim at the app's (default) database.
+- **Half-shared settings.** Set all four or none: a named database with the
+  default codebase would still delete the app's functions.
+- **Existing resources.** An existing database or bucket of the chosen name is
+  refused unless it is already this host's. So is the app's default bucket or
+  site named as the host's.
+
+A shared host also writes no `roles` claim: Auth is one user pool per project,
+and the claim would reach the app and every other host there.
+
+**Its isolation from the app is in code, not in IAM.** The host runs as the
+project's default compute service account, which is normally the app's runtime
+identity too, with access to the whole project. Provisioning also grants that
+account Token Creator on itself, which `/blob`'s signed URLs need; the app's
+functions gain that ability as well. A host-only service account is not built
+yet.
 
 **One step it cannot do:** enabling Google sign-in needs an OAuth client that
 Firebase only provisions through console flows. The script prints the exact URL

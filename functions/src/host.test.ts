@@ -9,6 +9,8 @@ import { readFileSync } from 'fs'
 import { join, resolve } from 'path'
 import { hostSettings } from '../shared/host'
 import { hostBucket, hostFirestore } from './adapters/firebase/app'
+import { identity, setIdentityProvider, type IdentityProvider } from './identity'
+import { rolesClaimSync } from './utilities'
 
 const SHARED = { HOST_DATABASE: 'podcast-sync', HOST_BUCKET: 'podcast-app-sync', HOST_CODEBASE: 'sync', HOST_SITE: 'none' }
 
@@ -89,6 +91,51 @@ describe('the adapters reach the host database and bucket', () => {
           if (code.startsWith('//') || code.startsWith('*')) return
           if (/\.(firestore|storage)\(\)|getFirestore\(|getStorage\(/.test(code)) hits.push(`${file}:${i + 1}: ${code}`)
         })
+    }
+    expect(hits).toEqual([])
+  })
+})
+
+describe("a shared host never touches the project's Auth claims (0.6.0 review M4)", () => {
+  afterEach(() => {
+    for (const key of Object.keys(SHARED)) delete process.env[key]
+  })
+
+  test('no roles-to-claims sync on a shared host; the sync otherwise, as before', async () => {
+    const saved = identity()
+    const writes: string[] = []
+    const stub = { ...saved, customClaims: async () => ({}), setCustomClaims: async (uid: string) => void writes.push(uid) } as IdentityProvider
+    setIdentityProvider(stub)
+    try {
+      expect(rolesClaimSync(SHARED)).toBeNull()
+      const sync = rolesClaimSync({})
+      expect(sync).not.toBeNull()
+      await sync?.('ada', ['admin'])
+      expect(writes).toEqual(['ada'])
+    } finally {
+      setIdentityProvider(saved)
+    }
+  })
+
+  test('the doors to project-wide Auth: who may call it, and why', () => {
+    // Auth is one user pool per project, shared by the app and every host in it.
+    // DOORS lists each file allowed through each door, with the reason.
+    const DOORS: Array<[RegExp, Record<string, string>]> = [
+      [/\.auth\(\)/, { 'src/adapters/firebase/identity.ts': 'the identity port: verifying tokens and reading claims' }],
+      [/setCustomClaims\(|setCustomUserClaims\(/, {
+        'src/adapters/firebase/identity.ts': 'the port itself',
+        'src/utilities.ts': 'the roles claim sync, which rolesClaimSync turns off on a shared host',
+        'src/identity.ts': 'the port interface',
+      }],
+    ]
+    const root = resolve(import.meta.dir, '..')
+    const files = execFileSync('git', ['ls-files', 'src', 'shared'], { cwd: root, encoding: 'utf8' })
+      .split('\n')
+      .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && !f.endsWith('.isolated.ts'))
+    const hits: string[] = []
+    for (const file of files) {
+      const text = readFileSync(join(root, file), 'utf8')
+      for (const [door, allowed] of DOORS) if (door.test(text) && !(file in allowed)) hits.push(`${file} uses ${door}`)
     }
     expect(hits).toEqual([])
   })

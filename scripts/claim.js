@@ -34,7 +34,7 @@ if (!projectId) {
   process.exit(2)
 }
 if (!has('i-own-this-host') && projectId !== lib.productionProjectId()) {
-  const purpose = await lib.readHostPurpose(projectId)
+  const purpose = await lib.readHostPurpose(projectId, { alias })
   if (purpose !== 'platform-sandbox') {
     console.error(`Refusing to arm a claim on ${projectId} (${purpose ?? 'unmarked'}). If it really is yours: --i-own-this-host`)
     process.exit(1)

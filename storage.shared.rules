@@ -1,0 +1,17 @@
+rules_version = '2';
+
+// Storage rules for a host that SHARES its Firebase project with an app (#4845).
+//
+// Nothing here trusts a custom claim. Auth is project-wide, so a `roles` claim
+// could have been set by the app or by another host in the project (0.6.0
+// review M4); a shared host never writes one, and its bucket is reached only
+// through /blob, which the functions serve with their own credentials or signed
+// URLs, neither of which these rules govern. So clients reach nothing directly.
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

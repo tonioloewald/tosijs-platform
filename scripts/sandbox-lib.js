@@ -20,6 +20,7 @@ import { execSync } from 'child_process'
 import { fileURLToPath } from 'url'
 import { functionsBase, isRegion, regionFrom } from '../functions/shared/region.ts'
 import { hostSettings } from '../functions/shared/host.ts'
+import { hostVariables } from './dotenv.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 export const projectRoot = path.resolve(__dirname, '..')
@@ -100,7 +101,18 @@ export const SITE_FUNCTIONS = [
  */
 export const HOST_IDENTITY = { collection: 'system:host', doc: 'identity' }
 
+/** The host marker in a database: { purpose, alias } or null. */
+export async function readHostMarker(projectId, database) {
+  const res = await api(
+    'GET',
+    `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${database}/documents/${encodeURIComponent(HOST_IDENTITY.collection)}/${HOST_IDENTITY.doc}`
+  )
+  if (!res.ok) return null
+  return { purpose: res.json?.fields?.purpose?.stringValue ?? null, alias: res.json?.fields?.alias?.stringValue ?? null }
+}
+
 export const readHostPurpose = async (projectId, options) => {
+  if (!options?.alias) throw new Error(`readHostPurpose(${projectId}): pass the alias the script resolved`)
   const res = await fetch(
     `https://firestore.googleapis.com/v1/projects/${projectId}` +
       `/databases/${hostDatabaseOf(projectId, options)}/documents/${encodeURIComponent(HOST_IDENTITY.collection)}/${HOST_IDENTITY.doc}`,
@@ -118,11 +130,12 @@ export const readHostPurpose = async (projectId, options) => {
  * existed is unmarked, and one of them turned out to be a consumer's. "I could
  * not tell" must not read as "go ahead".
  */
-export const assertProbeAllowed = async (projectId, argv = process.argv) => {
+export const assertProbeAllowed = async (projectId, { alias, argv = process.argv } = {}) => {
+  // The guard reads the host the script acts on: the alias it resolved, never
+  // one re-derived from argv (0.6.0 review M2).
+  if (!alias) throw new Error(`assertProbeAllowed(${projectId}): pass the alias the script resolved`)
   if (argv.includes('--i-own-this-host')) return
-  // The host the caller named, for a project that holds more than one (#4845).
-  const at = argv.indexOf('--alias')
-  const purpose = await readHostPurpose(projectId, at > -1 ? { alias: argv[at + 1] } : undefined)
+  const purpose = await readHostPurpose(projectId, { alias })
   if (purpose === 'platform-sandbox') return
   console.error(
     `\nRefusing to run against ${projectId}.\n\n` +
@@ -178,29 +191,24 @@ export const siteBase = (projectId) => `https://${projectId}.web.app`
  * without one, a project with more than one alias file is ambiguous and
  * throws rather than blend two hosts' settings.
  */
-export function hostEnv(projectId, { alias, dir = path.join(projectRoot, 'functions'), rc = readRc() } = {}) {
+export function hostEnv(projectId, { alias, dir = path.join(projectRoot, 'functions') } = {}) {
+  // The alias the script resolved, always: re-deriving it here picked a
+  // different host from the one the script acts on (0.6.0 review M2).
+  if (!alias) throw new Error(`hostEnv(${projectId}): pass the alias the script resolved`)
+  // The CLI's own rule: .env.<alias> or .env.<projectId>, never both.
+  const byAlias = `.env.${alias}`
+  const byProject = `.env.${projectId}`
   const exists = (name) => fs.existsSync(path.join(dir, name))
-  let own
-  if (alias && exists(`.env.${alias}`)) own = `.env.${alias}`
-  else if (exists(`.env.${projectId}`)) own = `.env.${projectId}`
-  else if (!alias) {
-    const files = Object.entries(rc.projects ?? {})
-      .filter(([, p]) => p === projectId)
-      .map(([a]) => `.env.${a}`)
-      .filter(exists)
-    if (files.length > 1) {
-      throw new Error(`${projectId} has more than one host (${files.join(', ')}): say which with --alias`)
-    }
-    own = files[0]
+  if (alias !== projectId && exists(byAlias) && exists(byProject)) {
+    throw new Error(`${projectId} has both ${byProject} and ${byAlias}; the firebase CLI refuses that, so this does too`)
   }
+  const own = exists(byAlias) ? byAlias : exists(byProject) ? byProject : null
   const env = {}
   for (const name of ['.env', own].filter(Boolean)) {
     const file = path.join(dir, name)
     if (!fs.existsSync(file)) continue
-    for (const line of fs.readFileSync(file, 'utf-8').split('\n')) {
-      const m = line.match(/^\s*(HOST_[A-Z]+)\s*=\s*(.*?)\s*$/)
-      if (m) env[m[1]] = m[2].replace(/^(['"])(.*)\1$/, '$2')
-    }
+    // The CLI's grammar, so this and the deploy read the same settings (0.6.0 review M1).
+    Object.assign(env, hostVariables(fs.readFileSync(file, 'utf-8'), name))
   }
   return env
 }
@@ -209,13 +217,26 @@ export function hostEnv(projectId, { alias, dir = path.join(projectRoot, 'functi
 export const hostRegion = (projectId, options) => regionFrom(hostEnv(projectId, options))
 
 /** What a host owns in its project (#4845; functions/shared/host.ts). Throws on a half-shared host. */
-export const hostSettingsOf = (projectId, options) => hostSettings(hostEnv(projectId, options))
+export function hostSettingsOf(projectId, options) {
+  const settings = hostSettings(hostEnv(projectId, options))
+  // The project's default bucket and site are the app's (0.6.0 review).
+  if (settings.shared && [`${projectId}.appspot.com`, `${projectId}.firebasestorage.app`].includes(settings.bucket)) {
+    throw new Error(`HOST_BUCKET ${settings.bucket} is ${projectId}'s default bucket, the app's: a shared host needs its own`)
+  }
+  if (settings.shared && settings.site === projectId) {
+    throw new Error(`HOST_SITE ${projectId} is the project's default site, the app's: use none, or a second site`)
+  }
+  return settings
+}
 
 /** The host's Firestore database id: `(default)`, or a shared host's own. */
 export const hostDatabaseOf = (projectId, options) => hostSettingsOf(projectId, options).database
 
 /** The storage deploy target a shared host's bucket is mapped to in `.firebaserc`. */
 export const HOST_STORAGE_TARGET = 'host'
+
+/** The storage rules a shared host deploys: deny all, trusting no claim. */
+export const SHARED_STORAGE_RULES = 'storage.shared.rules'
 
 /**
  * The Firebase config a SHARED host deploys with (#4845): only its own
@@ -232,7 +253,9 @@ export function hostFirebaseConfig(base, settings) {
   const config = {
     functions,
     firestore: [{ database: settings.database, rules: one(base.firestore).rules, indexes: one(base.firestore).indexes }],
-    storage: [{ target: HOST_STORAGE_TARGET, rules: one(base.storage).rules }],
+    // Not the project's storage.rules: those trust the project-wide `roles`
+    // claim, which the app or another host may set (0.6.0 review M4).
+    storage: [{ target: HOST_STORAGE_TARGET, rules: SHARED_STORAGE_RULES }],
   }
   if (settings.site !== 'none') config.hosting = { ...one(base.hosting), site: settings.site }
   return config
@@ -244,7 +267,7 @@ export function hostFirebaseConfig(base, settings) {
  * `.firebaserc`. Returns the config's path, or null for a host that owns its
  * project and deploys with firebase.json itself.
  */
-export function writeHostFirebaseConfig(alias, projectId, { settings = hostSettingsOf(projectId), root = projectRoot } = {}) {
+export function writeHostFirebaseConfig(alias, projectId, { settings = hostSettingsOf(projectId, { alias }), root = projectRoot } = {}) {
   if (!settings.shared) return null
   const base = JSON.parse(fs.readFileSync(path.join(root, 'firebase.json'), 'utf-8'))
   const file = path.join(root, `firebase.${alias}.json`)
@@ -292,12 +315,12 @@ export function hostEnvFile(projectId, alias, { dir = path.join(projectRoot, 'fu
  */
 export function withHostRegion(text, region) {
   if (!isRegion(region)) throw new Error(`${JSON.stringify(region)} is not a region (for example europe-west1)`)
-  const current = text.match(/^\s*HOST_REGION\s*=\s*(.*?)\s*$/m)?.[1]?.replace(/^(['"])(.*)\1$/, '$2')
+  const current = hostVariables(text).HOST_REGION
   if (current === region) return text
   if (current) {
     throw new Error(
-      `this host already runs in ${current}; moving it to ${region} deploys a second set of functions ` +
-        'and leaves the old ones serving, so do that deliberately, not by provisioning'
+      `this host already runs in ${current}; moving it to ${region} deletes its functions there and ` +
+        'recreates them under new URLs, so do that deliberately, not by provisioning'
     )
   }
   const block = `# Where this host's functions run (#4844; functions/shared/region.ts).\nHOST_REGION=${region}\n`
@@ -535,7 +558,8 @@ export function namePublishesContact(name, contacts = []) {
  * Returns { account, changed }. Reads happen on a dry run; only the write is
  * suppressed.
  */
-export async function grantSelfSigning(projectId, { dryRun = false, region = hostRegion(projectId), probe = 'blob' } = {}) {
+export async function grantSelfSigning(projectId, { dryRun = false, region, probe = 'blob' } = {}) {
+  if (!region) throw new Error(`grantSelfSigning(${projectId}): pass the host's region`)
   // The account the functions actually RUN as — read from a deployed service,
   // not assumed (a host may set its own).
   const svc = await api('GET', `https://run.googleapis.com/v2/projects/${projectId}/locations/${region}/services/${probe}`)
@@ -690,7 +714,7 @@ export function withHostEnv(text, settings) {
   let next = text
   const added = []
   for (const [key, value] of Object.entries(settings)) {
-    const current = next.match(new RegExp(`^\\s*${key}\\s*=\\s*(.*?)\\s*$`, 'm'))?.[1]?.replace(/^(['"])(.*)\1$/, '$2')
+    const current = hostVariables(next)[key]
     if (current === value) continue
     if (current !== undefined) throw new Error(`this host already has ${key}=${current}; it is not changed to ${value}`)
     added.push(`${key}=${value}`)
@@ -716,14 +740,33 @@ export async function ensureNamedDatabase(projectId, databaseId, locationId, { d
  * Create a bucket of the host's own in its region and link it to Firebase, so
  * storage rules deploy to it. Returns 'exists' | 'created' | 'would create'.
  */
-export async function ensureHostBucket(projectId, bucket, location, { dryRun = false } = {}) {
-  const existing = await api('GET', `https://storage.googleapis.com/storage/v1/b/${bucket}?fields=name`)
+export const HOST_BUCKET_LABEL = 'service-compris-host'
+
+export async function ensureHostBucket(projectId, bucket, location, { dryRun = false, alias, markedHost = false } = {}) {
+  const existing = await api('GET', `https://storage.googleapis.com/storage/v1/b/${bucket}?fields=name,labels`)
   let state = 'exists'
-  if (!existing.ok) {
+  if (existing.ok) {
+    // Never adopt a bucket that is not this host's (0.6.0 review): it must
+    // carry our label, or (made before labels) belong to a host whose own
+    // database already carries this host's marker, in which case it is labelled now.
+    const label = existing.json?.labels?.[HOST_BUCKET_LABEL]
+    if (label !== alias) {
+      if (label || !markedHost) {
+        throw new Error(`bucket ${bucket} already exists and is not this host's (label ${label ?? 'none'}); choose another --shared name`)
+      }
+      if (!dryRun) {
+        const labelled = await api('PATCH', `https://storage.googleapis.com/storage/v1/b/${bucket}?fields=labels`, {
+          labels: { ...(existing.json?.labels ?? {}), [HOST_BUCKET_LABEL]: alias },
+        })
+        if (!labelled.ok) throw new Error(`labelling bucket ${bucket} failed: ${labelled.status}`)
+      }
+    }
+  } else {
     if (dryRun) return 'would create'
     const made = await api('POST', `https://storage.googleapis.com/storage/v1/b?project=${projectId}`, {
       name: bucket,
       location,
+      labels: { [HOST_BUCKET_LABEL]: alias },
       iamConfiguration: { uniformBucketLevelAccess: { enabled: true } },
     })
     if (!made.ok) throw new Error(`creating bucket ${bucket} failed: ${made.status} ${JSON.stringify(made.json).slice(0, 200)}`)
@@ -736,4 +779,77 @@ export async function ensureHostBucket(projectId, bucket, location, { dryRun = f
     throw new Error(`linking bucket ${bucket} to Firebase failed: ${linked.status} ${JSON.stringify(linked.json).slice(0, 200)}`)
   }
   return state
+}
+
+/**
+ * Why deploy.js must not deploy to this host, or null (0.6.0 review M1).
+ *
+ * `purpose` is the marker read from the database this deploy would write: the
+ * shared host's own, or (default). A host with no marker is refused even under
+ * --i-own-this-host, because that is what a shared host looks like when its
+ * .env file is missing or misread: its settings vanish, the deploy targets
+ * (default), and (default) is the app's, which carries no marker of ours.
+ * --i-own-this-host overrides only a `consumer` marker; it never skips the read.
+ */
+export function deployRefusal({ projectId, productionId, marker, alias, iOwnThisHost, database }) {
+  if (projectId === productionId) return null
+  const purpose = marker?.purpose ?? null
+  // The marker names the host that wrote it. Another alias's marker means this
+  // deploy is aimed at another host's database: what a shared host with a
+  // missing .env looks like in a project where the other host is ours too.
+  if (marker?.alias && marker.alias !== alias) {
+    return `Its database ${database} belongs to host "${marker.alias}", not "${alias}". Check functions/.env.${alias}: without its settings this deploy would land on the other host.`
+  }
+  if (purpose === 'platform-sandbox') return null
+  if (purpose === 'consumer') {
+    return iOwnThisHost ? null : 'It is marked `consumer`: somebody else runs it and deploys it themselves. If it really is yours: --i-own-this-host'
+  }
+  if (purpose) return iOwnThisHost ? null : `It is marked \`${purpose}\`, which this script does not know. If it really is yours: --i-own-this-host`
+  return (
+    `Its database ${database} carries no host marker (system:host/identity), so this deploy cannot be shown to be ` +
+    'aimed at a host of ours. A shared host whose functions/.env file is missing or misread looks exactly like this, ' +
+    "aimed at the app's (default) database, so --i-own-this-host does not override it. Provision the host (which marks it), " +
+    'or check its functions/.env.<alias>.'
+  )
+}
+
+/** The functions in one region of a project, as [{ id, codebase }]; a function with no codebase label is `default`'s. */
+export async function listFunctions(projectId, region) {
+  const found = []
+  let pageToken = ''
+  do {
+    const res = await api(
+      'GET',
+      `https://cloudfunctions.googleapis.com/v2/projects/${projectId}/locations/${region}/functions?pageSize=500${pageToken ? `&pageToken=${pageToken}` : ''}`
+    )
+    if (!res.ok) throw new Error(`cannot list the functions of ${projectId} in ${region}: ${res.status} ${JSON.stringify(res.json).slice(0, 160)}`)
+    for (const f of res.json?.functions ?? []) {
+      found.push({ id: f.name.split('/').pop(), codebase: f.labels?.['firebase-functions-codebase'] ?? 'default' })
+    }
+    pageToken = res.json?.nextPageToken ?? ''
+  } while (pageToken)
+  return found
+}
+
+/**
+ * Functions this deploy would take over (0.6.0 review B1). The CLI files an
+ * existing function into the deploying codebase by project, region and id
+ * before it looks at the codebase label, so a same-named function of another
+ * codebase is silently UPDATED to run our code and relabelled ours. Any id we
+ * deploy that exists here under another codebase is refused, by name.
+ */
+export function functionTakeovers(existing, ids, codebase) {
+  const ours = new Set(ids.map((id) => id.toLowerCase()))
+  return existing
+    .filter((f) => ours.has(f.id.toLowerCase()) && f.codebase !== codebase)
+    .map((f) => `${f.id} (owned by codebase ${f.codebase})`)
+}
+
+/**
+ * The host's bucket: a shared host's own, else the project's default one as
+ * the API reports it (0.6.0 review M3). Scripts ask this, never assume
+ * `<project>.appspot.com`: in a shared project the default bucket is the app's.
+ */
+export async function hostBucketName(projectId, options) {
+  return hostSettingsOf(projectId, options).bucket ?? (await defaultBucket(projectId))
 }

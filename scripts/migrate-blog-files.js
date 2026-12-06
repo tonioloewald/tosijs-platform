@@ -37,7 +37,7 @@ const projectId = lib.readRc().projects?.[alias]
 if (!projectId) throw new Error(`no project for alias "${alias}"`)
 const isProduction = projectId === lib.productionProjectId()
 if (!isProduction && !has('i-own-this-host')) {
-  const purpose = await lib.readHostPurpose(projectId)
+  const purpose = await lib.readHostPurpose(projectId, { alias })
   if (purpose !== 'platform-sandbox') {
     console.error(`Refusing to migrate files on ${projectId} (${purpose ?? 'unmarked'}). If it really is yours: --i-own-this-host`)
     process.exit(1)
@@ -53,7 +53,7 @@ const maxBytes = manifest.collections?.[area]?.blob?.maxBytes ?? Infinity
 const { cleanName } = lib
 
 // ── what is there ────────────────────────────────────────────────────────
-const bucket = await lib.defaultBucket(projectId)
+const bucket = await lib.hostBucketName(projectId, { alias })
 const files = []
 let pageToken = ''
 do {

@@ -9,6 +9,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs
 import { tmpdir } from 'os'
 import { join, resolve } from 'path'
 import {
+  deployRefusal,
+  functionTakeovers,
   HOST_STORAGE_TARGET,
   hostDatabaseOf,
   hostFirebaseConfig,
@@ -40,8 +42,15 @@ describe('the config a shared host deploys with', () => {
     expect(config.firestore).toEqual([
       { database: 'sync', rules: 'firestore.rules', indexes: 'firestore.indexes.json' },
     ])
-    expect(config.storage).toEqual([{ target: HOST_STORAGE_TARGET, rules: 'storage.rules' }])
+    expect(config.storage).toEqual([{ target: HOST_STORAGE_TARGET, rules: 'storage.shared.rules' }])
     expect(config.hosting).toBeUndefined()
+  })
+
+  test('its storage rules trust no Auth claim and let clients reach nothing (0.6.0 review M4)', () => {
+    const rules = readFileSync(join(ROOT, config.storage[0].rules), 'utf8')
+    expect(rules).not.toContain('token.roles')
+    expect(rules).not.toContain('request.auth')
+    expect(rules).toContain('allow read, write: if false;')
   })
 
   test("nothing in it can reach the app's codebase, database, bucket or site", () => {
@@ -106,12 +115,11 @@ describe('what --shared records', () => {
 
   test('the scripts then read the shared settings back, and refuse a half-shared host', () => {
     const dir = mkdtempSync(join(scratch, 'env-'))
-    const rc = { projects: { podcast: 'podcast-app', half: 'half-app' } }
     writeFileSync(join(dir, '.env.podcast'), withHostEnv('', sharedHostEnv('podcast-app', 'sync')))
-    expect(hostSettingsOf('podcast-app', { dir, rc })).toMatchObject({ database: 'sync', codebase: 'sync', shared: true })
-    expect(hostDatabaseOf('podcast-app', { dir, rc })).toBe('sync')
+    expect(hostSettingsOf('podcast-app', { alias: 'podcast', dir })).toMatchObject({ database: 'sync', codebase: 'sync', shared: true })
+    expect(hostDatabaseOf('podcast-app', { alias: 'podcast', dir })).toBe('sync')
     writeFileSync(join(dir, '.env.half'), 'HOST_DATABASE=sync\n')
-    expect(() => hostSettingsOf('half-app', { dir, rc })).toThrow('missing')
+    expect(() => hostSettingsOf('half-app', { alias: 'half', dir })).toThrow('missing')
   })
 })
 
@@ -124,4 +132,91 @@ test('no script reaches the (default) database by name, except the two that must
     .filter((f) => /\.(js|ts)$/.test(f) && !f.endsWith('.test.ts') && !allowed.has(f))
   const hits = files.filter((f) => readFileSync(join(ROOT, f), 'utf8').includes('/databases/(default)'))
   expect(hits).toEqual([])
+})
+
+test('every script passes the alias it resolved to the host helpers (0.6.0 review M2)', () => {
+  // A helper that re-derived the host picked a different one from the action,
+  // and crashed on a project holding two hosts.
+  const files = execFileSync('git', ['ls-files', 'scripts'], { cwd: ROOT, encoding: 'utf8' })
+    .split('\n')
+    .filter((f) => /\.(js|ts)$/.test(f) && !f.endsWith('.test.ts'))
+  const hits: string[] = []
+  for (const file of files) {
+    readFileSync(join(ROOT, file), 'utf8')
+      .split('\n')
+      .forEach((line, i) => {
+        if (/^\s*(\*|\/\/)/.test(line) || /^export /.test(line.trim()) || line.includes('new Error(')) return
+        const oneArg = /\b(hostDatabaseOf|functionsBaseOf|hostRegion|hostSettingsOf|hostEnv|readHostPurpose|assertProbeAllowed)\(\s*[\w.]+\s*\)/
+        const unsigned = /\bgrantSelfSigning\((?![^)]*region)/
+        if (oneArg.test(line) || unsigned.test(line)) hits.push(`${file}:${i + 1}: ${line.trim()}`)
+      })
+  }
+  expect(hits).toEqual([])
+})
+
+test("no script reaches the project's default bucket, or runs a Firestore CLI command on (default), by accident (0.6.0 review M3)", () => {
+  // Each file allowed a default-bucket name, and why.
+  const DEFAULT_BUCKET_OK: Record<string, string> = {
+    'scripts/sandbox-lib.js': 'the helpers that resolve a host\'s bucket, and the refusal of the default one as a shared host\'s',
+    'scripts/provision-sandbox.js': 'creates the default bucket for a host that owns its project, and its client config',
+    'scripts/seed-emulators.js': 'emulator demo projects only',
+    'scripts/verify-blob.js': 'a probe of an own-project sandbox host (it refuses consumer hosts)',
+  }
+  const files = execFileSync('git', ['ls-files', 'scripts'], { cwd: ROOT, encoding: 'utf8' })
+    .split('\n')
+    .filter((f) => /\.(js|ts)$/.test(f) && !f.endsWith('.test.ts'))
+  const hits: string[] = []
+  for (const file of files) {
+    readFileSync(join(ROOT, file), 'utf8')
+      .split('\n')
+      .forEach((line, i) => {
+        if (/^\s*(\*|\/\/)/.test(line)) return
+        const at = `${file}:${i + 1}: ${line.trim()}`
+        if (/firestore:(delete|indexes|databases|export|import)/.test(line) && !line.includes('--database')) hits.push(at)
+        if (/defaultBucket\(|\.appspot\.com|\.firebasestorage\.app/.test(line) && !(file in DEFAULT_BUCKET_OK)) hits.push(at)
+        if (/ensureSignedUrlCors\(/.test(line) && !/bucket/.test(line) && !/^export /.test(line.trim())) hits.push(at)
+      })
+  }
+  expect(hits).toEqual([])
+})
+
+describe("a deploy never takes over another codebase's function (0.6.0 review B1)", () => {
+  const PLATFORM = ['doc', 'docs', 'user', 'hello', 'claim', 'install', 'token', 'authorize', 'blob']
+  const existing = [
+    { id: 'doc', codebase: 'default' }, // the app's, or another host's
+    { id: 'docs', codebase: 'sync' }, // this host's own, from an earlier deploy
+    { id: 'feed', codebase: 'longtime-listener' }, // the app's, a name we never deploy
+  ]
+
+  test('names each same-named function another codebase owns', () => {
+    expect(functionTakeovers(existing, PLATFORM, 'sync')).toEqual(['doc (owned by codebase default)'])
+  })
+
+  test("its own functions, and other names, are not takeovers", () => {
+    expect(functionTakeovers([{ id: 'docs', codebase: 'sync' }, { id: 'feed', codebase: 'x' }], PLATFORM, 'sync')).toEqual([])
+  })
+
+  test('the default codebase is held to the same rule, and ids match regardless of case', () => {
+    expect(functionTakeovers([{ id: 'Doc', codebase: 'sync' }], PLATFORM, 'default')).toEqual(['Doc (owned by codebase sync)'])
+  })
+})
+
+describe('whether deploy.js may deploy to a host (0.6.0 review M1)', () => {
+  const base = { projectId: 'p', productionId: 'prod', alias: 'sync', database: '(default)' }
+
+  test("an unmarked database is refused, even under --i-own-this-host: it is what a shared host's missing .env looks like", () => {
+    expect(deployRefusal({ ...base, marker: null, iOwnThisHost: false })).toContain('carries no host marker')
+    expect(deployRefusal({ ...base, marker: null, iOwnThisHost: true })).toContain('carries no host marker')
+  })
+
+  test("another host's marker is refused, even under --i-own-this-host", () => {
+    expect(deployRefusal({ ...base, marker: { purpose: 'platform-sandbox', alias: 'sandbox' }, iOwnThisHost: true })).toContain('belongs to host "sandbox"')
+  })
+
+  test('a consumer host needs --i-own-this-host; a platform sandbox and production need nothing', () => {
+    expect(deployRefusal({ ...base, marker: { purpose: 'consumer', alias: 'sync' }, iOwnThisHost: false })).toContain('consumer')
+    expect(deployRefusal({ ...base, marker: { purpose: 'consumer', alias: 'sync' }, iOwnThisHost: true })).toBeNull()
+    expect(deployRefusal({ ...base, marker: { purpose: 'platform-sandbox', alias: 'sync' }, iOwnThisHost: false })).toBeNull()
+    expect(deployRefusal({ ...base, projectId: 'prod', marker: null, iOwnThisHost: false })).toBeNull()
+  })
 })

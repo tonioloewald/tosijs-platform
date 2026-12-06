@@ -78,6 +78,9 @@ import {
   ensureNamedDatabase,
   ensureHostBucket,
   writeHostFirebaseConfig,
+  readHostMarker,
+  listFunctions,
+  functionTakeovers,
   ensureSignedUrlCors,
   run,
   capture,
@@ -150,8 +153,13 @@ let FUNCTIONS_REGION
 /**
  * `--shared <name>`: a host in a project an app already uses (#4845). It gets a
  * database, a codebase and a bucket of its own named <name>, and no Hosting
- * (`--site <id>` gives it a second site instead). Nothing of the app's is
- * created, changed or deployed over.
+ * (`--site <id>` gives it a second site instead). It deploys over none of the
+ * app's functions, database, rules, bucket or site, and writes no Auth claims.
+ * What it does touch, project-wide: it enables APIs, links billing if there is
+ * none, and grants the default compute service account Token Creator on itself
+ * (for /blob's signed URLs). It runs as that account, which is normally the
+ * app's too, so its isolation from the app is in code, not in IAM (0.6.0
+ * review M5).
  */
 const SHARED = val('shared')
 const SITE = val('site')
@@ -246,6 +254,48 @@ async function main() {
   } else {
     SETTINGS = hostSettingsOf(projectId, { alias: ALIAS })
   }
+
+  // --- Whose project is this? (0.6.0 review M1) ------------------------------
+  // A host that owns its project writes (default). If (default) already holds
+  // data and no marker of ours, it is someone else's, an app's, and this run
+  // (say, a re-run whose --shared settings went missing) would deploy deny-all
+  // rules and --force indexes over it.
+  if (!SETTINGS.shared) {
+    const marker = await readHostMarker(projectId, '(default)')
+    if (!marker) {
+      const cols = await api('POST', `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents:listCollectionIds`, { pageSize: 5 })
+      if (cols.ok && (cols.json?.collectionIds ?? []).length) {
+        throw new Error(
+          `${projectId}'s (default) database holds data and no host marker of ours, so it is someone else's. ` +
+            'To put a host beside it, provision with --shared <name>.'
+        )
+      }
+    }
+  }
+
+  // Whose functions would this host take over? (0.6.0 review B1) The CLI
+  // silently updates a same-named function of another codebase in the same
+  // region. Checked here where it can be (a new project may not have the API
+  // yet) and again, without exception, just before the deploy.
+  const takeoverIds = SETTINGS.shared || PLATFORM_ONLY ? PLATFORM_FUNCTIONS : [...PLATFORM_FUNCTIONS, ...SITE_FUNCTIONS]
+  const checkTakeovers = async ({ mustList }) => {
+    let existing
+    try {
+      existing = await listFunctions(projectId, FUNCTIONS_REGION)
+    } catch (e) {
+      if (mustList) throw e
+      console.log(`   could not list functions yet (${e.message.slice(0, 80)}); checked again before the deploy`)
+      return
+    }
+    const takeovers = functionTakeovers(existing, takeoverIds, SETTINGS.codebase)
+    if (takeovers.length) {
+      throw new Error(
+        `in ${FUNCTIONS_REGION} this host would take over ${takeovers.join(', ')}. ` +
+          'A function belongs to one codebase per region: choose another --functions-region, or another name.'
+      )
+    }
+  }
+  await checkTakeovers({ mustList: false })
   console.log(`Production is "${productionProjectId()}" and is not touched.`)
 
   // --- 1. Billing ---------------------------------------------------------
@@ -322,6 +372,19 @@ async function main() {
     // The app's (default) database is the app's: create only the host's own.
     const state = await ensureNamedDatabase(projectId, SETTINGS.database, LOCATION, { dryRun: dry })
     console.log(`   ${SETTINGS.database}: ${state}${state === 'exists' ? '' : ` in ${LOCATION}`}`)
+    if (state === 'exists') {
+      // Never adopt a database that is not this host's (0.6.0 review).
+      const marker = await readHostMarker(projectId, SETTINGS.database)
+      if (marker?.alias !== ALIAS) {
+        throw new Error(`database ${SETTINGS.database} already exists and is not this host's (marker: ${marker ? marker.alias : 'none'}); choose another --shared name`)
+      }
+    } else if (state === 'created') {
+      // Marked at once, so a later failure cannot leave an unclaimed database
+      // that a re-run would refuse as someone else's.
+      await api('PATCH', `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${SETTINGS.database}/documents/${encodeURIComponent(HOST_IDENTITY.collection)}/${HOST_IDENTITY.doc}`, {
+        fields: { purpose: { stringValue: 'consumer' }, alias: { stringValue: ALIAS }, at: { stringValue: new Date().toISOString() } },
+      })
+    }
   }
   const existing = SETTINGS.shared ? { ok: true, json: {}, skip: true } : await api(
     'GET',
@@ -354,7 +417,8 @@ async function main() {
   // not a Firestore one ("nam5").
   step('3b', SETTINGS.shared ? 'The host\'s own bucket' : 'Firebase Storage default bucket')
   if (SETTINGS.shared) {
-    const state = await ensureHostBucket(projectId, SETTINGS.bucket, FUNCTIONS_REGION, { dryRun: dry })
+    const marked = (await readHostMarker(projectId, SETTINGS.database))?.alias === ALIAS
+    const state = await ensureHostBucket(projectId, SETTINGS.bucket, FUNCTIONS_REGION, { dryRun: dry, alias: ALIAS, markedHost: marked })
     console.log(`   ${SETTINGS.bucket}: ${state}${state === 'exists' ? '' : ` in ${FUNCTIONS_REGION}`}, linked to Firebase`)
   } else if (dry) {
     console.log('   [dry-run] create default bucket (location US)')
@@ -389,7 +453,9 @@ async function main() {
       '   skipped — they exist only for `gen`, which a platform host does not deploy'
     )
   }
-  for (const secret of ['gemini-api-key', 'chatgpt-api-key']) {
+  // A platform host makes none: in a shared project they would land in the
+  // app's Secret Manager with placeholder values (0.6.0 review).
+  for (const secret of PLATFORM_ONLY ? [] : ['gemini-api-key', 'chatgpt-api-key']) {
     if (dry) {
       console.log(`   [dry-run] ensure secret ${secret}`)
       continue
@@ -469,6 +535,7 @@ async function main() {
 
   // --- 5. Deploy ----------------------------------------------------------
   step(5, 'Deploy')
+  await checkTakeovers({ mustList: !dry })
   // Point the checkout at the sandbox BEFORE building. Without this the client
   // is built from whatever `src/firebase-config.ts` happens to hold — which is
   // production — and that bundle then gets deployed to the sandbox's hosting,
@@ -604,7 +671,7 @@ async function main() {
     // in their database.
     console.log('   skipped — a platform host starts empty; claim it, then install')
   } else {
-    run(`bun scripts/seed-production.js --project ${projectId}`, { dryRun: dry })
+    run(`bun scripts/seed-production.js --project ${projectId} --alias ${ALIAS}`, { dryRun: dry })
   }
 
   // --- The manual step ----------------------------------------------------
@@ -622,7 +689,7 @@ async function main() {
       '\nUntil then no human can sign in to the sandbox; public/anonymous paths work.\n' +
       `\nThen:  bun scripts/claim.js --alias ${ALIAS}   # arms the claim for you and opens the page: sign in, click Claim\n` +
       `       bun run use ${ALIAS}     # point this checkout at it\n` +
-      `       bun run sandbox:reset    # wipe + reseed whenever you want a clean slate\n`
+      `       bun scripts/reset-sandbox.js --alias ${ALIAS}   # wipe + reseed whenever you want a clean slate\n`
   )
 }
 

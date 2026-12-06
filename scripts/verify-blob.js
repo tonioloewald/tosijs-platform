@@ -22,7 +22,7 @@ const alias = (() => {
   return i > -1 ? process.argv[i + 1] : 'sandbox'
 })()
 const { projectId } = lib.resolveSandbox(alias)
-await lib.assertProbeAllowed(projectId)
+await lib.assertProbeAllowed(projectId, { alias: alias })
 const BASE = `${functionsBaseOf(projectId, { alias })}`
 
 const out = execSync(

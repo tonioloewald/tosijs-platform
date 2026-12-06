@@ -41,7 +41,7 @@ const alias = arg('alias', 'sandbox')
 const N = Number(arg('n', 80))
 const ROUND_MS = 1500
 const { projectId } = lib.resolveSandbox(alias)
-await lib.assertProbeAllowed(projectId)
+await lib.assertProbeAllowed(projectId, { alias: alias })
 
 const BASE = `${functionsBaseOf(projectId, { alias })}`
 const fsq = (m, p, b) =>

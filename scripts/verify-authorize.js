@@ -15,7 +15,7 @@ import { resolveSandbox, projectRoot, parseArgs, token, assertProbeAllowed, func
 const { val } = parseArgs(process.argv)
 const ALIAS = val('alias') ?? 'sandbox'
 const { projectId } = resolveSandbox(ALIAS)
-await assertProbeAllowed(projectId)
+await assertProbeAllowed(projectId, { alias: ALIAS })
 const BASE = `${functionsBaseOf(projectId, { alias: ALIAS })}`
 
 let failures = 0, step = 0

@@ -38,7 +38,6 @@ import { moduleGraph, fetchModule } from './module-graph.js'
 const { has, val } = lib.parseArgs(process.argv)
 const alias = val('alias') ?? 'default'
 const dryRun = has('dry-run')
-const platformOnly = has('platform')
 
 const rc = lib.readRc()
 const projectId = rc.projects?.[alias]
@@ -47,16 +46,53 @@ if (!projectId) {
   process.exit(2)
 }
 
+// ── what does this host own in its project? ──────────────────────────────────
+// A host sharing an app's project deploys with a generated config naming only
+// its own codebase, database, bucket and site (#4845), so nothing here can
+// replace the app's rules or, with --force, delete its functions or indexes.
+let settings
+try {
+  settings = lib.hostSettingsOf(projectId, { alias })
+} catch (e) {
+  console.error(`\nRefusing to deploy to ${projectId}: ${e.message}\n`)
+  process.exit(1)
+}
+// A shared host deploys the platform's functions only: the site's would be
+// seven more names to collide with the app's, and `gen` would bind the app's
+// project-wide secrets (0.6.0 review).
+const platformOnly = has('platform') || settings.shared
+
 // ── whose host is this? ─────────────────────────────────────────────────────
-if (!has('i-own-this-host') && projectId !== lib.productionProjectId()) {
-  const purpose = await lib.readHostPurpose(projectId, { alias })
-  if (purpose !== 'platform-sandbox') {
+// Always read, even under --i-own-this-host, from the database this deploy
+// would write (0.6.0 review M1): see deployRefusal.
+{
+  const production = projectId === lib.productionProjectId()
+  const marker = production ? null : await lib.readHostMarker(projectId, settings.database)
+  const purpose = marker?.purpose ?? null
+  const refusal = lib.deployRefusal({
+    projectId,
+    productionId: lib.productionProjectId(),
+    marker,
+    alias,
+    iOwnThisHost: has('i-own-this-host'),
+    database: settings.database,
+  })
+  if (refusal) {
+    console.error(`\nRefusing to deploy to ${projectId} (${purpose ?? 'unmarked'}).\n  ${refusal}\n`)
+    process.exit(1)
+  }
+}
+
+// ── whose functions would this deploy replace? ──────────────────────────────
+// The CLI silently takes over a same-named function of another codebase in the
+// same region (0.6.0 review B1), so look first, dry run or not.
+{
+  const ids = platformOnly ? lib.PLATFORM_FUNCTIONS : [...lib.PLATFORM_FUNCTIONS, ...lib.SITE_FUNCTIONS]
+  const takeovers = lib.functionTakeovers(await lib.listFunctions(projectId, settings.region), ids, settings.codebase)
+  if (takeovers.length) {
     console.error(
-      `\nRefusing to deploy to ${projectId} (${purpose ?? 'unmarked'}).\n` +
-        (purpose === 'consumer'
-          ? '  It is marked `consumer`: somebody else runs it and deploys it themselves.\n'
-          : '  It carries no host marker, so it cannot be shown to be ours.\n') +
-        '  If it really is yours: --i-own-this-host\n'
+      `\nRefusing to deploy to ${projectId}: in ${settings.region} this would take over ${takeovers.join(', ')}.\n` +
+        '  A function belongs to one codebase per region. Choose another HOST_REGION for this host, or rename the other.\n'
     )
     process.exit(1)
   }
@@ -98,17 +134,6 @@ const previousAlias = Object.entries(rc.projects ?? {}).find(([, p]) => p === pr
 const step = (title) => console.log(`\n▸ ${title}`)
 const run = (cmd, opts = {}) => lib.run(cmd, { dryRun, ...opts })
 
-// ── what does this host own in its project? ──────────────────────────────────
-// A host sharing an app's project deploys with a generated config naming only
-// its own codebase, database, bucket and site (#4845), so nothing here can
-// replace the app's rules or, with --force, delete its functions or indexes.
-let settings
-try {
-  settings = lib.hostSettingsOf(projectId, { alias })
-} catch (e) {
-  console.error(`\nRefusing to deploy to ${projectId}: ${e.message}\n`)
-  process.exit(1)
-}
 const hasSite = settings.site !== 'none'
 const siteUrl = `https://${settings.site ?? projectId}.web.app`
 
@@ -122,9 +147,10 @@ step(
 run(`bun scripts/use-project.js ${alias}`)
 let failed = false
 try {
-  const hostConfig = lib.writeHostFirebaseConfig(alias, projectId, { settings })
-  const config = hostConfig ? ` --config ${path.relative(lib.projectRoot, hostConfig)}` : ''
-  if (hostConfig) console.log(`   deploying with ${path.relative(lib.projectRoot, hostConfig)} (generated: this host's resources only)`)
+  // A dry run writes nothing: not the generated config, not .firebaserc's targets.
+  const hostConfig = !settings.shared ? null : dryRun ? `firebase.${alias}.json` : path.relative(lib.projectRoot, lib.writeHostFirebaseConfig(alias, projectId, { settings }))
+  const config = hostConfig ? ` --config ${hostConfig}` : ''
+  if (hostConfig) console.log(`   deploying with ${hostConfig} (generated: this host's resources only)${dryRun ? ' [dry run: not written]' : ''}`)
 
   step('Build client and functions')
   if (hasSite) run('bun run build')

@@ -100,7 +100,7 @@ async function verifyDeployment(projectId) {
   }
 
   // Check if a key function endpoint is responding
-  const helloUrl = `${functionsBaseOf(projectId)}/hello`
+  const helloUrl = `${functionsBaseOf(projectId, { alias: 'default' })}/hello`
   try {
     const response = await fetch(helloUrl)
     if (response.ok) {

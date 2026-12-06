@@ -43,6 +43,8 @@ import {
   productionProjectId,
   run,
   parseArgs,
+  hostDatabaseOf,
+  readHostPurpose,
 } from './sandbox-lib.js'
 
 const { has, val } = parseArgs(process.argv)
@@ -68,13 +70,23 @@ const confirm = (question) =>
 async function main() {
   // Throws on anything production-shaped, before we do anything at all.
   const { projectId } = resolveSandbox(ALIAS)
+  // The host's own database (0.6.0 review M3): without --database the CLI
+  // empties (default), which in a shared project is the app's.
+  const database = hostDatabaseOf(projectId, { alias: ALIAS })
+  if (database !== '(default)') {
+    const purpose = await readHostPurpose(projectId, { alias: ALIAS })
+    if (purpose !== 'platform-sandbox') {
+      console.error(`\nRefusing to reset "${ALIAS}": it shares its project and is marked ${purpose ?? 'nothing'}, not platform-sandbox.`)
+      process.exit(1)
+    }
+  }
 
   console.log(
     `\n${dry ? 'DRY RUN' : 'APPLYING'} — reset sandbox "${ALIAS}" (${projectId})`
   )
   console.log(`Production is "${productionProjectId()}" and is not touched.`)
   console.log(
-    '\nThis DELETES EVERY DOCUMENT in that project\'s Firestore database' +
+    `\nThis DELETES EVERY DOCUMENT in that project's Firestore database ${database}` +
       (NO_SEED ? '.' : ', then reseeds from initial_state/.')
   )
 
@@ -89,13 +101,13 @@ async function main() {
   }
 
   console.log('\n[1] Delete all Firestore documents')
-  run(`${FIREBASE} firestore:delete --all-collections --force -P ${ALIAS}`, {
+  run(`${FIREBASE} firestore:delete --all-collections --force --database ${database} -P ${ALIAS}`, {
     dryRun: dry,
   })
 
   if (!NO_SEED) {
     console.log('\n[2] Reseed from initial_state/')
-    run(`bun scripts/seed-production.js --project ${projectId} --force`, {
+    run(`bun scripts/seed-production.js --project ${projectId} --alias ${ALIAS} --force`, {
       dryRun: dry,
     })
   }

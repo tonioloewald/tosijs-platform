@@ -11,6 +11,7 @@ import { dataStore } from './datastore'
 import { newDocId, type QueryOptions } from './collections/store'
 import { isHostingEdge } from './hosting-edges'
 import { clientKey, parseAddress } from './ip-ranges'
+import { hostSettings } from '../shared/host'
 
 // Re-export types for use in other modules
 export type { Request, Response }
@@ -292,6 +293,17 @@ async function verifyFirebaseIdToken(
   }
 }
 
+/**
+ * The roles-to-claims sync, or null for a host that shares its project with an
+ * app (#4845). Auth is project-wide: one user pool, one `roles` claim per user.
+ * A shared host writing it would overwrite the app's claim, or another host's,
+ * and every bucket whose rules trust `token.roles` would honour it (0.6.0
+ * review M4). A shared host's storage rules trust no claim, so it needs none.
+ */
+export function rolesClaimSync(env: Record<string, string | undefined>) {
+  return hostSettings(env).shared ? null : syncRolesToCustomClaims
+}
+
 // Sync user roles to Firebase Auth custom claims for use in Storage rules
 async function syncRolesToCustomClaims(
   uid: string,
@@ -344,7 +356,7 @@ async function getUserRoles(req: AuthenticatedRequest): Promise<UserRoles> {
     // revoked here stays live in storage until it expires. Not removed yet
     // because `asset-manager.ts` still uploads to the legacy `public/` folder
     // through the Storage client SDK (#2486); kept deliberately.
-    onResolved: syncRolesToCustomClaims,
+    onResolved: rolesClaimSync(process.env) ?? undefined,
   })
 }
 

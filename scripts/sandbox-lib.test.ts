@@ -89,9 +89,11 @@ describe('the destructive command is reachable only through the guard', () => {
 
   test('reset-sandbox never interpolates a raw project id into the delete', () => {
     // The delete must be addressed by ALIAS (-P ${ALIAS}); a raw id would
-    // bypass the .firebaserc indirection the guard depends on.
+    // bypass the .firebaserc indirection the guard depends on. And by the
+    // host's own database: without --database the CLI empties (default), which
+    // in a shared project is the app's (0.6.0 review M3).
     const src = read('reset-sandbox.js')
-    expect(src).toMatch(/firestore:delete --all-collections --force -P \$\{ALIAS\}/)
+    expect(src).toMatch(/firestore:delete --all-collections --force --database \$\{database\} -P \$\{ALIAS\}/)
     expect(src).not.toMatch(/firestore:delete[^\n]*\$\{projectId\}/)
   })
 

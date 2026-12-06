@@ -12,19 +12,18 @@ import { functionsBaseOf, hostEnvFile, hostRegion, withHostRegion } from './sand
 
 const dir = mkdtempSync(join(tmpdir(), 'host-region-'))
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
-const rc = { projects: { default: 'prod-1', eu: 'eu-proj-7', plain: 'plain-3' } }
 
 describe('hostRegion', () => {
   test('the region in the .env file Firebase loads for the project, by id or by alias', () => {
     writeFileSync(join(dir, '.env.eu-proj-7'), 'RENDER_ON_STORE=true\nHOST_REGION=europe-west1\n')
-    expect(hostRegion('eu-proj-7', { dir, rc })).toBe('europe-west1')
-    expect(functionsBaseOf('eu-proj-7', { dir, rc })).toBe('https://europe-west1-eu-proj-7.cloudfunctions.net')
+    expect(hostRegion('eu-proj-7', { alias: 'eu', dir })).toBe('europe-west1')
+    expect(functionsBaseOf('eu-proj-7', { alias: 'eu', dir })).toBe('https://europe-west1-eu-proj-7.cloudfunctions.net')
     writeFileSync(join(dir, '.env.plain'), 'HOST_REGION="asia-northeast1"\n')
-    expect(hostRegion('plain-3', { dir, rc })).toBe('asia-northeast1')
+    expect(hostRegion('plain-3', { alias: 'plain', dir })).toBe('asia-northeast1')
   })
 
   test('us-central1 for a host that names none', () => {
-    expect(hostRegion('prod-1', { dir, rc })).toBe('us-central1')
+    expect(hostRegion('prod-1', { alias: 'default', dir })).toBe('us-central1')
   })
 })
 
@@ -64,13 +63,18 @@ test('hostEnvFile: the file that exists, else one per alias, never a projectId f
   expect(() => hostEnvFile('two-id', 'second', { dir, rc: rc2 })).toThrow('one file per alias')
 })
 
-test('two hosts in one project: each by its alias, and no guessing without one', () => {
-  const rc2 = { projects: { site: 'pair-id', sync: 'pair-id' } }
+test('two hosts in one project: each by its alias, and nothing without one', () => {
   writeFileSync(join(dir, '.env.site'), 'HOST_REGION=us-east4\n')
   writeFileSync(join(dir, '.env.sync'), 'HOST_REGION=europe-west1\n')
-  expect(hostRegion('pair-id', { alias: 'site', dir, rc: rc2 })).toBe('us-east4')
-  expect(hostRegion('pair-id', { alias: 'sync', dir, rc: rc2 })).toBe('europe-west1')
-  expect(() => hostRegion('pair-id', { dir, rc: rc2 })).toThrow('more than one host')
+  expect(hostRegion('pair-id', { alias: 'site', dir })).toBe('us-east4')
+  expect(hostRegion('pair-id', { alias: 'sync', dir })).toBe('europe-west1')
+  expect(() => hostRegion('pair-id', { dir })).toThrow('pass the alias')
+})
+
+test("both .env.<alias> and .env.<projectId> is refused, as the CLI refuses it", () => {
+  writeFileSync(join(dir, '.env.dup'), 'HOST_REGION=us-east4\n')
+  writeFileSync(join(dir, '.env.dup-id'), 'HOST_REGION=europe-west1\n')
+  expect(() => hostRegion('dup-id', { alias: 'dup', dir })).toThrow('refuses that')
 })
 
 test('no running code names us-central1 except the one default', () => {

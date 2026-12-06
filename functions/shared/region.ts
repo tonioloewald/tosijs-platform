@@ -1,7 +1,7 @@
 /**
  * Where a host's functions run (#4844).
  *
- * A host names its region once, as `HOST_REGION` in `functions/.env.<project>`
+ * A host names its region once, as `HOST_REGION` in its `functions/.env.<alias>`
  * (the provisioner's `--functions-region` writes it). The functions deploy
  * there, the client's base URL names it, and every script finds the host
  * through it. Unset means us-central1, where every host made before #4844
@@ -9,9 +9,9 @@
  *
  * Hosting needs nothing: a rewrite that names a function without a region goes
  * to wherever the same deploy put it. Moving a LIVE host to another region is
- * a different operation (a second set of functions appears, and the old one
- * must be deleted), so the provisioner refuses to change a region it already
- * wrote.
+ * a different operation: the deploy deletes the functions in the old region and
+ * creates them in the new one, so their URLs change under every client. So the
+ * provisioner refuses to change a region it already wrote.
  */
 
 export const DEFAULT_REGION = 'us-central1'

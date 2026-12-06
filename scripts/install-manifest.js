@@ -47,7 +47,7 @@ if (has('production')) {
 } else {
   const alias = val('alias') ?? 'sandbox'
   projectId = lib.resolveSandbox(alias).projectId
-  await lib.assertProbeAllowed(projectId)
+  await lib.assertProbeAllowed(projectId, { alias })
   const out = execSync(
     `bun ${new URL('sandbox-token.js', import.meta.url).pathname} --alias ${alias} --role installer --grant configurator --export`,
     { encoding: 'utf-8', cwd: lib.projectRoot }

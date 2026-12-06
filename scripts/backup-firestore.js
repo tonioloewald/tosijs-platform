@@ -137,7 +137,7 @@ async function makeReader() {
     )
     initializeApp({ projectId: PROJECT_ID })
     // The host's database (#4845): a shared host's own, else the default.
-    const databaseId = hostDatabaseOf(PROJECT_ID)
+    const databaseId = hostDatabaseOf(PROJECT_ID, { alias: 'default' })
     const db = databaseId === '(default)' ? getFirestore() : getFirestore(databaseId)
     return {
       transport: emulator ? 'admin(emulator)' : 'admin',
@@ -166,7 +166,7 @@ async function makeReader() {
     process.exit(1)
   }
 
-  const base = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/${hostDatabaseOf(PROJECT_ID)}/documents`
+  const base = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/${hostDatabaseOf(PROJECT_ID, { alias: 'default' })}/documents`
   return {
     transport: 'rest(gcloud-token)',
     list: async () => {

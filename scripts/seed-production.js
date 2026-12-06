@@ -51,6 +51,14 @@ const PROJECT_OVERRIDE =
   projectFlagIndex !== -1 ? process.argv[projectFlagIndex + 1] : null
 
 const PROJECT_ID = PROJECT_OVERRIDE || getProjectId()
+// The host's alias: one project can hold two hosts, so a --project seed names
+// which one (0.6.0 review M2). Production is the `default` alias.
+const aliasFlagIndex = process.argv.indexOf('--alias')
+const ALIAS = aliasFlagIndex !== -1 ? process.argv[aliasFlagIndex + 1] : PROJECT_OVERRIDE ? null : 'default'
+if (!ALIAS) {
+  console.error('Error: --project needs --alias, the host to seed (a project can hold more than one)')
+  process.exit(1)
+}
 
 if (!PROJECT_ID) {
   console.error('Error: Could not read project ID from .firebaserc')
@@ -68,7 +76,7 @@ if (PROJECT_OVERRIDE && PROJECT_OVERRIDE === getProjectId()) {
 // Initialize Firebase Admin (uses application default credentials)
 initializeApp({ projectId: PROJECT_ID })
 // The host's database (#4845): a shared host's own, else the default.
-const databaseId = hostDatabaseOf(PROJECT_ID)
+const databaseId = hostDatabaseOf(PROJECT_ID, { alias: ALIAS })
 const db = databaseId === '(default)' ? getFirestore() : getFirestore(databaseId)
 
 async function checkExistingData() {

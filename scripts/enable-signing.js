@@ -20,13 +20,13 @@ if (!projectId) {
   process.exit(2)
 }
 const dry = has('dry-run')
-const { account, changed } = await lib.grantSelfSigning(projectId, { dryRun: dry })
+const { account, changed } = await lib.grantSelfSigning(projectId, { dryRun: dry, region: lib.hostRegion(projectId, { alias }) })
 console.log(
   `${projectId}: ${account} ` +
     (changed ? (dry ? 'would be granted Token Creator on itself' : 'granted Token Creator on itself') : 'can already sign as itself')
 )
 // Signed redirects leave the site's origin; a page's fetch() must be allowed to read them.
-const cors = await lib.ensureSignedUrlCors(projectId, { dryRun: dry })
+const cors = await lib.ensureSignedUrlCors(projectId, { dryRun: dry, bucket: lib.hostSettingsOf(projectId, { alias }).bucket })
 console.log(
   `${projectId}: bucket ${cors.bucket} ` +
     (cors.changed ? (dry ? 'would allow cross-origin GET of signed URLs' : 'now allows cross-origin GET of signed URLs') : 'already allows cross-origin GET')
