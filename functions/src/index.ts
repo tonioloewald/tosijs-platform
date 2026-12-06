@@ -59,23 +59,37 @@ setDataStoreProvider(firebaseDataStore)
 setFilesProvider(firebaseFiles)
 
 import { firebaseEndpoint } from './adapters/firebase/http'
+import { hostSettings } from '../shared/host'
+import type { Endpoint } from './kernel'
+
+// A host that shares an app's project deploys only the platform's functions
+// (PLATFORM_FUNCTIONS in scripts/sandbox-lib.js), and the site's are not even
+// bound there (#4855). The firebase CLI reads every defineSecret() in the
+// source it inspects, whatever `--only` leaves out, so binding `gen` would make
+// a deploy demand its secrets from the app's Secret Manager. The CLI hands the
+// host's functions/.env.<alias> to that inspection, so HOST_* is set here at
+// deploy time as it is at runtime.
+const SHARED_HOST = hostSettings(process.env).shared
+const siteEndpoint = (endpoint: Endpoint) => (SHARED_HOST ? undefined : firebaseEndpoint(endpoint))
 
 // Each endpoint is a plain handler (the HTTP port, http.ts), bound to Cloud
 // Functions here. The export NAME is the deployed function's name, and must be
-// the endpoint's key in ENDPOINTS (endpoint-options.test.ts checks).
+// the endpoint's key in ENDPOINTS; firebaseEndpoint binds the platform's,
+// siteEndpoint the site's (endpoint-options.test.ts checks both).
 export const doc = firebaseEndpoint(ENDPOINTS.doc)
 export const docs = firebaseEndpoint(ENDPOINTS.docs)
 export const hello = firebaseEndpoint(ENDPOINTS.hello)
-export const prefetch = firebaseEndpoint(ENDPOINTS.prefetch)
-export const prefetchData = firebaseEndpoint(ENDPOINTS.prefetchData)
-export const sitemap = firebaseEndpoint(ENDPOINTS.sitemap)
 export const user = firebaseEndpoint(ENDPOINTS.user)
-export const esm = firebaseEndpoint(ENDPOINTS.esm)
-export const cachedQuery = firebaseEndpoint(ENDPOINTS.cachedQuery)
-export const stored = firebaseEndpoint(ENDPOINTS.stored)
 export const claim = firebaseEndpoint(ENDPOINTS.claim)
 export const install = firebaseEndpoint(ENDPOINTS.install)
 export const token = firebaseEndpoint(ENDPOINTS.token)
 export const authorize = firebaseEndpoint(ENDPOINTS.authorize)
 export const blob = firebaseEndpoint(ENDPOINTS.blob)
-export const gen = firebaseEndpoint(ENDPOINTS.gen)
+
+export const prefetch = siteEndpoint(ENDPOINTS.prefetch)
+export const prefetchData = siteEndpoint(ENDPOINTS.prefetchData)
+export const sitemap = siteEndpoint(ENDPOINTS.sitemap)
+export const esm = siteEndpoint(ENDPOINTS.esm)
+export const cachedQuery = siteEndpoint(ENDPOINTS.cachedQuery)
+export const stored = siteEndpoint(ENDPOINTS.stored)
+export const gen = siteEndpoint(ENDPOINTS.gen)

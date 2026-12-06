@@ -97,6 +97,49 @@ describe('the adapters reach the host database and bucket', () => {
   })
 })
 
+describe("what the firebase CLI finds in the source at deploy (#4855)", () => {
+  // The CLI loads index.ts with the host's functions/.env.<alias> in the
+  // environment, then reads each export's endpoint and every declared param;
+  // a declared secret must exist in the project, whatever `--only` filters.
+  // This does the same in a child process, so each run gets fresh modules.
+  const root = resolve(import.meta.dir, '..')
+  const sandboxLib = readFileSync(join(root, '..', 'scripts', 'sandbox-lib.js'), 'utf8')
+  const listed = (name: string) =>
+    [...(sandboxLib.match(new RegExp(`${name} = \\[([\\s\\S]*?)\\]`))?.[1] ?? '').matchAll(/'([\w-]+)'/g)].map((m) => m[1])
+  const discover = (hostEnv: Record<string, string>) => {
+    const env: Record<string, string | undefined> = { ...process.env, ...hostEnv }
+    for (const key of Object.keys(env)) if (key.startsWith('HOST_') && !(key in hostEnv)) delete env[key]
+    const script = `
+      const index = await import('./src/index.ts')
+      const { declaredParams } = await import('firebase-functions/params')
+      const functions = {}
+      for (const [name, value] of Object.entries(index)) {
+        if (typeof value === 'function' && value.__endpoint) {
+          functions[name] = (value.__endpoint.secretEnvironmentVariables ?? []).map((s) => s.key)
+        }
+      }
+      console.log(JSON.stringify({ functions, params: declaredParams.map((p) => p.name) }))
+      process.exit(0)
+    `
+    const out = execFileSync(process.execPath, ['--eval', script], { cwd: root, env, encoding: 'utf8', timeout: 60_000 })
+    return JSON.parse(out.trim().split('\n').pop() ?? '{}') as { functions: Record<string, string[]>; params: string[] }
+  }
+
+  test("a shared host: only the platform's functions, and no secret to demand of the app's project", () => {
+    const found = discover(SHARED)
+    expect(Object.keys(found.functions).sort()).toEqual(listed('PLATFORM_FUNCTIONS').sort())
+    expect(Object.values(found.functions).flat()).toEqual([])
+    expect(found.params).toEqual([])
+  }, 60_000)
+
+  test("a host on its own project: every function, and exactly the secrets the provisioner makes placeholders for", () => {
+    const found = discover({})
+    expect(Object.keys(found.functions).sort()).toEqual([...listed('PLATFORM_FUNCTIONS'), ...listed('SITE_FUNCTIONS')].sort())
+    expect([...found.params].sort()).toEqual(listed('PLACEHOLDER_SECRETS').sort())
+    expect(found.functions.gen.sort()).toEqual(listed('PLACEHOLDER_SECRETS').sort())
+  }, 60_000)
+})
+
 describe("a shared host never touches the project's Auth claims (0.6.0 review M4)", () => {
   afterEach(() => {
     for (const key of Object.keys(SHARED)) delete process.env[key]

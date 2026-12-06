@@ -72,7 +72,10 @@ export const PLATFORM_FUNCTIONS = [
   'blob',
 ]
 
-/** Everything else this repo deploys — loewald.com's own surface. */
+/**
+ * Everything else this repo deploys — loewald.com's own surface. A shared
+ * host's source does not even bind these (functions/src/index.ts, #4855).
+ */
 export const SITE_FUNCTIONS = [
   'prefetch',
   'prefetchData',
@@ -81,6 +84,18 @@ export const SITE_FUNCTIONS = [
   'cachedQuery',
   'stored',
   'gen',
+]
+
+/**
+ * The secrets the source declares (`gen`'s, functions/src/gen.ts) on a host
+ * that binds the site's functions. The CLI refuses to deploy until each exists,
+ * whatever `--only` leaves out, so the provisioner makes placeholders for them
+ * on a host's own project. A shared host declares none (host.test.ts checks
+ * both against what the CLI would find).
+ */
+export const PLACEHOLDER_SECRETS = [
+  'gemini-api-key',
+  'chatgpt-api-key',
 ]
 
 /**
@@ -603,6 +618,9 @@ export async function grantSelfSigning(projectId, { dryRun = false, region, prob
   }
   const base = `https://iam.googleapis.com/v1/projects/${projectId}/serviceAccounts/${account}`
   const current = await api('POST', `${base}:getIamPolicy`, {})
+  // In a fresh project the default account appears only once the provisioner's
+  // [2] enables compute.googleapis.com, which a dry run does not do (#4855).
+  if (dryRun && current.status === 404) return { account, changed: true }
   if (!current.ok) throw new Error(`cannot read the policy of ${account}: ${current.status} ${JSON.stringify(current.json).slice(0, 200)}`)
   const policy = current.json ?? {}
   const role = 'roles/iam.serviceAccountTokenCreator'
@@ -816,15 +834,34 @@ export async function ensureHostBucket(projectId, bucket, location, { dryRun = f
 /** deploy.js's refusal: the shared rule, for a deploy. */
 export const deployRefusal = (args) => hostRefusal({ ...args, need: 'host' })
 
-/** The functions in one region of a project, as [{ id, codebase }]; a function with no codebase label is `default`'s. */
-export async function listFunctions(projectId, region, { apiFn = api } = {}) {
+/**
+ * A Google API answers 403 "has not been used … or it is disabled" for a minute
+ * or so after `gcloud services enable` returns (#4855).
+ */
+export const serviceStillDisabled = (res) =>
+  res.status === 403 && /SERVICE_DISABLED|has not been used|is disabled/.test(JSON.stringify(res.json ?? ''))
+
+/**
+ * The functions in one region of a project, as [{ id, codebase }]; a function
+ * with no codebase label is `default`'s. `waitSeconds`: how long to wait for an
+ * API that was just enabled to answer (the provisioner's deploy step; 0 refuses
+ * at once, which the check made before enabling anything relies on).
+ */
+export async function listFunctions(
+  projectId,
+  region,
+  { apiFn = api, waitSeconds = 0, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}
+) {
   const found = []
   let pageToken = ''
   do {
-    const res = await apiFn(
-      'GET',
-      `https://cloudfunctions.googleapis.com/v2/projects/${projectId}/locations/${region}/functions?pageSize=500${pageToken ? `&pageToken=${pageToken}` : ''}`
-    )
+    const url = `https://cloudfunctions.googleapis.com/v2/projects/${projectId}/locations/${region}/functions?pageSize=500${pageToken ? `&pageToken=${pageToken}` : ''}`
+    let res = await apiFn('GET', url)
+    for (let waited = 0; serviceStillDisabled(res) && waited < waitSeconds; waited += 15) {
+      if (!waited) console.log(`   the Cloud Functions API does not answer yet (just enabled?); waiting up to ${waitSeconds}s`)
+      await sleep(15_000)
+      res = await apiFn('GET', url)
+    }
     if (!res.ok) throw new Error(`cannot list the functions of ${projectId} in ${region}: ${res.status} ${JSON.stringify(res.json).slice(0, 160)}`)
     for (const f of res.json?.functions ?? []) {
       found.push({ id: f.name.split('/').pop(), codebase: f.labels?.['firebase-functions-codebase'] ?? 'default' })

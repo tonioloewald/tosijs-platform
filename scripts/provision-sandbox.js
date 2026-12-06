@@ -91,6 +91,7 @@ import {
   parseArgs,
   PLATFORM_FUNCTIONS,
   SITE_FUNCTIONS,
+  PLACEHOLDER_SECRETS,
   HOST_IDENTITY,
 } from './sandbox-lib.js'
 
@@ -358,6 +359,9 @@ async function main() {
     // functions build, with a raw 403 from secretmanager.googleapis.com.
     'secretmanager.googleapis.com',
     'firebaseextensions.googleapis.com',
+    // The functions run as the default compute service account, which exists
+    // only once this is on; [5c] grants it Token Creator (#4855).
+    'compute.googleapis.com',
   ]
   run(`gcloud services enable ${SERVICES.join(' ')} --project ${projectId}`, {
     dryRun: dry,
@@ -452,15 +456,19 @@ async function main() {
   // runtime with an invalid key, which is the honest outcome — better than
   // copying a live billable credential into a throwaway project. Put a real key
   // in by hand if you ever need /gen here.
+  //
+  // The CLI demands them whatever `--only` leaves out, so a platform host on
+  // its own project needs them too, though it never deploys `gen` (0.6.0 made
+  // none for any platform host, and a fresh project could not deploy: #4855).
+  // A shared host makes none: its source binds no `gen` (functions/src/index.ts),
+  // so nothing lands in the app's Secret Manager (0.6.0 review).
   step('3c', 'Placeholder secrets for defineSecret()')
-  if (PLATFORM_ONLY) {
-    console.log(
-      '   skipped — they exist only for `gen`, which a platform host does not deploy'
-    )
+  if (SETTINGS.shared) {
+    console.log("   none: a shared host's source declares no secrets (it binds only the platform's functions)")
+  } else if (PLATFORM_ONLY) {
+    console.log("   for `gen`, which this host does not deploy: the CLI demands every secret the source declares")
   }
-  // A platform host makes none: in a shared project they would land in the
-  // app's Secret Manager with placeholder values (0.6.0 review).
-  for (const secret of PLATFORM_ONLY ? [] : ['gemini-api-key', 'chatgpt-api-key']) {
+  for (const secret of SETTINGS.shared ? [] : PLACEHOLDER_SECRETS) {
     if (dry) {
       console.log(`   [dry-run] ensure secret ${secret}`)
       continue
@@ -555,7 +563,8 @@ async function main() {
   {
     let listing = []
     try {
-      listing = await listFunctions(projectId, FUNCTIONS_REGION)
+      // [2] may have enabled the API seconds ago (#4855).
+      listing = await listFunctions(projectId, FUNCTIONS_REGION, { waitSeconds: dry ? 0 : 180 })
     } catch (e) {
       if (!dry) throw e
       console.log(`   could not list functions (${e.message.slice(0, 80)}); a real run refuses here`)

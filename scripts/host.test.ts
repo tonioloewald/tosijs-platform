@@ -354,6 +354,29 @@ describe('the deploy checks, as both scripts call them (0.6.0 re-review MD)', ()
     ])
   })
 
+  test('listFunctions waits, when asked, for an API that was just enabled, and only for that (#4855)', async () => {
+    const disabled = { ok: false, status: 403, json: { error: { message: 'Cloud Functions API has not been used in project p before or it is disabled.' } } }
+    const answers = [disabled, disabled, { ok: true, status: 200, json: { functions: [] } }]
+    const slept: number[] = []
+    const sleep = async (ms: number) => void slept.push(ms)
+    let calls = 0
+    const apiFn = async () => answers[Math.min(calls++, answers.length - 1)]
+    expect(await listFunctions('p', 'r', { apiFn, sleep, waitSeconds: 180 })).toEqual([])
+    expect(slept).toEqual([15_000, 15_000])
+    // Without waitSeconds (the check made before [2] enables anything), at once.
+    calls = 0
+    await expect(listFunctions('p', 'r', { apiFn, sleep })).rejects.toThrow('403')
+    // Another 403 is not waited on.
+    const denied = async () => ({ ok: false, status: 403, json: { error: { message: 'Permission denied on resource project p.' } } })
+    slept.length = 0
+    await expect(listFunctions('p', 'r', { apiFn: denied, sleep, waitSeconds: 180 })).rejects.toThrow('403')
+    expect(slept).toEqual([])
+    // And the wait ends.
+    slept.length = 0
+    await expect(listFunctions('p', 'r', { apiFn: async () => disabled, sleep, waitSeconds: 60 })).rejects.toThrow('403')
+    expect(slept).toHaveLength(4)
+  })
+
   test('preDeployRefusals: the host rule and the takeover check together', () => {
     const args = { projectId: 'p', productionId: 'prod', alias: 'sync', iOwnThisHost: true, database: 'sync', ids: ['doc'], codebase: 'sync', region: 'r' }
     expect(preDeployRefusals({ ...args, marker: { purpose: 'consumer', alias: 'sync' }, listing: [] })).toEqual([])

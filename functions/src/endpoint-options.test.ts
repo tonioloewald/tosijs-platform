@@ -22,8 +22,12 @@ describe('every HTTP endpoint is publicly invocable, declared in code', () => {
     return [...text.matchAll(/\bonRequest\(\s*([^,)]*(?:\{[^}]*\})?)/g)].map((m) => ({ file: file.slice(SRC.length), opts: m[1] }))
   })
   const indexTs = readFileSync(join(SRC, 'index.ts'), 'utf-8')
-  const bound = [...indexTs.matchAll(/^export const (\w+) = firebaseEndpoint\(ENDPOINTS\.(\w+)\)/gm)].map((m) => m[1])
-  const boundAs = [...indexTs.matchAll(/^export const (\w+) = firebaseEndpoint\(ENDPOINTS\.(\w+)\)/gm)]
+  const BINDING = /^export const (\w+) = (firebaseEndpoint|siteEndpoint)\(ENDPOINTS\.(\w+)\)/gm
+  const boundAs = [...indexTs.matchAll(BINDING)].map(([, name, binder, key]) => ({ name, binder, key }))
+  const bound = boundAs.map((b) => b.name)
+  const sandboxLib = readFileSync(join(SRC, '..', '..', 'scripts', 'sandbox-lib.js'), 'utf-8')
+  const listOf = (which: string) =>
+    [...(sandboxLib.match(new RegExp(`${which}_FUNCTIONS = \\[([\\s\\S]*?)\\]`))?.[1] ?? '').matchAll(/'(\w+)'/g)].map((m) => m[1])
 
   test('the scan finds the endpoints (it is looking at something)', () => {
     // The HTTP port (http.ts): endpoints are handlers, bound in index.ts.
@@ -38,8 +42,16 @@ describe('every HTTP endpoint is publicly invocable, declared in code', () => {
     expect(names.length).toBeGreaterThanOrEqual(15)
     const hostOnly = [...(kernel.match(/HOST_ONLY_ENDPOINTS = \[([^\]]*)\]/)?.[1] ?? '').matchAll(/'(\w+)'/g)].map((m) => m[1])
     expect(hostOnly.every((n) => names.includes(n))).toBe(true)
-    expect(boundAs.map((m) => m[1]).sort()).toEqual(names.filter((n) => !hostOnly.includes(n)).sort())
-    expect(boundAs.filter((m) => m[1] !== m[2])).toEqual([])
+    expect(bound.sort()).toEqual(names.filter((n) => !hostOnly.includes(n)).sort())
+    expect(boundAs.filter((b) => b.name !== b.key)).toEqual([])
+  })
+
+  test("the platform's functions are bound everywhere, the site's only off a shared host (#4855)", () => {
+    // deploy.js deploys PLATFORM_FUNCTIONS to a shared host; its source must
+    // bind nothing else, or the CLI demands the rest's secrets there.
+    const by = (binder: string) => boundAs.filter((b) => b.binder === binder).map((b) => b.name).sort()
+    expect(by('firebaseEndpoint')).toEqual(listOf('PLATFORM').sort())
+    expect(by('siteEndpoint')).toEqual(listOf('SITE').sort())
   })
 
   test('onRequest is called only by the Firebase HTTP adapter', () => {
@@ -53,10 +65,7 @@ describe('every HTTP endpoint is publicly invocable, declared in code', () => {
 
   test('every function the deploy checks probes is exported from index.ts', () => {
     // A handler that is written but never bound does not deploy at all.
-    const lib = readFileSync(join(SRC, '..', '..', 'scripts', 'sandbox-lib.js'), 'utf-8')
-    const listed = [...lib.matchAll(/(?:PLATFORM|SITE)_FUNCTIONS = \[([\s\S]*?)\]/g)].flatMap((m) =>
-      [...m[1].matchAll(/'(\w+)'/g)].map((n) => n[1])
-    )
+    const listed = [...listOf('PLATFORM'), ...listOf('SITE')]
     expect(listed.length).toBeGreaterThanOrEqual(15)
     const exported = new Set([...bound, ...[...indexTs.matchAll(/^export \{ (\w+) \}/gm)].map((m) => m[1])])
     expect(listed.filter((n) => !exported.has(n))).toEqual([])

@@ -4,6 +4,20 @@
 
 ## Unreleased
 
+### Fixed
+
+- A shared host could not deploy into a fresh project (#4855). The firebase CLI
+  demands every secret the source declares, whatever `--only` leaves out, and
+  0.6.0's provisioner made none for a platform host. Now:
+  - a shared host's source binds only the platform's functions, so it declares
+    no secrets and nothing lands in the app's Secret Manager;
+  - a platform host on its own project gets the two placeholders again, as
+    before 0.6.0.
+- The provisioner enables `compute.googleapis.com`, which creates the default
+  compute service account the functions run as. It waits up to three minutes
+  for the Cloud Functions API to answer after enabling it, instead of failing
+  on the 403 that follows.
+
 ## 0.6.0 — 2026-12-06
 
 A host can run where its data must stay, and beside an app in that app's own

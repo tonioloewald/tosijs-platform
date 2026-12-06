@@ -27,7 +27,10 @@ bun scripts/provision-sandbox.js --alias mine --profile platform --apply
 ```
 
 `--profile platform` gives you the platform routes and nothing else — no
-loewald.com functions, no LLM secrets, no seeded blog content. **Your host
+loewald.com functions, no seeded blog content. (Your project does get two
+placeholder secrets, `gemini-api-key` and `chatgpt-api-key`: the firebase CLI
+refuses to deploy until every secret the source declares exists, deployed or
+not. A host that shares an app's project declares none, below.) **Your host
 starts empty**: roles arrive through the claim ceremony, collections through an
 install. Drop the flag only if you want this repo's own site too.
 
