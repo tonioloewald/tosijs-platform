@@ -49,6 +49,11 @@
 
 ### Fixed
 
+- `/run` picks its status from what happened, not from the error's text, which
+  a procedure's author writes (#4885). 503 (with Retry-After) only when a
+  capability reports it could not finish; 400 only when the VM refused the
+  input before spending fuel; any other failure is 422.
+
 - `/outbound` judges a body on its first 4 KB and cancels a non-feed there,
   instead of reading up to `maxBytes` first, and its function gets 1 GiB and at
   most 16 requests at once, the memory for its worst case (20 MB each) (#4880).

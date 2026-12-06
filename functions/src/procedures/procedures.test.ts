@@ -565,11 +565,11 @@ function call(handler: ReturnType<typeof runHandler>, { path = '/run/shop:appsto
   })
 }
 
-async function runHarness({ roles = [] as string[], uid = null as string | null, invoke = [{ role: 'public' }], status = 'active' } = {}) {
+async function runHarness({ roles = [] as string[], uid = null as string | null, invoke = [{ role: 'public' }], status = 'active', source = '', failWrites = false } = {}) {
   const as = { uid, roles }
   const store = new MemoryStore()
   const decided = decideInstall({
-    manifest: manifest({}, { invoke }),
+    manifest: manifest({}, { invoke, ...(source ? { source } : {}) }),
     existing: null,
     previousManifest: null,
     principal: { uid: 'conf', roles: [ROLES.configurator] },
@@ -603,14 +603,19 @@ async function runHarness({ roles = [] as string[], uid = null as string | null,
   const handler = runHandler({
     store,
     roles: async () => ({ name: '', contacts: [], roles: as.roles, userIds: as.uid ? [as.uid] : [], ...(as.uid ? { principal: { uid: as.uid } } : {}) }) as unknown as UserRoles,
-    atoms: (held, caller) =>
+    atoms: (held, caller, unavailable) =>
       procedureAtoms(
         held,
         {
           appstore: () => stubVerifier(answers),
           uidForAccountToken: (t) => uidForAccountToken(t, store),
-          entitlements: entitlementWriter(store),
+          entitlements: failWrites
+            ? async () => {
+                throw new Error('the store is down')
+              }
+            : entitlementWriter(store),
           claims: purchaseClaims(store),
+          unavailable,
           now: () => '2026-12-06T12:00:00.000Z',
         },
         caller
@@ -769,6 +774,23 @@ describe('POST /run', () => {
     const r = await call(handler, { body: { signedPayload: 'stranger' } })
     expect(r.body).toEqual({ entitlement: 'cloud', action: 'grant', applied: false })
     expect(await store.query('shop:entitlement', { orderBy: '~' })).toEqual([])
+  })
+
+  test("the status says what happened, not what the author's message says (#4885)", async () => {
+    const says = (message: string) => `
+function f({ input, caller }) {
+  let e = Error('${message}')
+  return { e }
+}`
+    for (const message of ['the store is down; try again', 'Input validation failed: not really']) {
+      const { handler } = await runHarness({ source: says(message) })
+      const r = await call(handler, { body: { signedPayload: 'renew' } })
+      expect([message, r.status]).toEqual([message, 422])
+      expect(r.headers['retry-after']).toBeUndefined()
+    }
+    const down = await runHarness({ failWrites: true })
+    const r = await call(down.handler, { body: { signedPayload: 'renew' } })
+    expect([r.status, r.headers['retry-after']]).toEqual([503, '60'])
   })
 
   test('refusals: unknown, not invoked, bad body, failed verification, revoked grant', async () => {

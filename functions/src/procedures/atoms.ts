@@ -58,6 +58,12 @@ export interface AtomDeps {
   uidForAccountToken: (token: string) => Promise<string | null>
   entitlements: EntitlementWrite
   claims: PurchaseClaims
+  /**
+   * Called when a capability could not finish (a store unreachable), so the
+   * endpoint answers 503 and a store retries. Structural, never read off the
+   * error text, which a procedure's author can write (#4885).
+   */
+  unavailable?: () => void
   /** When the platform writes, as ISO. */
   now?: () => string
 }
@@ -250,7 +256,9 @@ export function procedureAtoms(held: Held, deps: AtomDeps, caller: ProcedureCall
       try {
         verified = await v()
       } catch (e) {
-        throw e instanceof AppStoreRefusal ? new Error(`appstore: ${e.message}`) : new Error('appstore: verification could not finish; try again')
+        if (e instanceof AppStoreRefusal) throw new Error(`appstore: ${e.message}`)
+        deps.unavailable?.()
+        throw new Error('appstore: verification could not finish; try again')
       }
       const t = verified.transaction
       const token = t?.appAccountToken ?? null
@@ -262,6 +270,7 @@ export function procedureAtoms(held: Held, deps: AtomDeps, caller: ProcedureCall
           ? await deps.uidForAccountToken(token)
           : claimAt ? await deps.claims.owner(claimAt) : null
       } catch {
+        deps.unavailable?.()
         throw new Error('appstore: the purchase\'s account could not be looked up; try again')
       }
       return handles.add({ facts: factsOf(verified, uid !== null), kind, appAccountToken: token, uid, hasTransaction: t !== null, claimAt })
@@ -295,6 +304,7 @@ export function procedureAtoms(held: Held, deps: AtomDeps, caller: ProcedureCall
           }
           return await deps.entitlements(entitlement.cap.collection, record, entitlement.name, now())
         } catch {
+          deps.unavailable?.()
           throw new Error('entitlementApply: the record could not be written; try again')
         }
       },
@@ -308,6 +318,7 @@ export function procedureAtoms(held: Held, deps: AtomDeps, caller: ProcedureCall
         try {
           outcome = await deps.claims.claim(v.claimAt as string, caller.uid as string, now())
         } catch {
+          deps.unavailable?.()
           throw new Error('entitlementClaim: the claim could not be recorded; try again')
         }
         if (outcome === 'taken') return { claimed: false, reason: 'claimed' }

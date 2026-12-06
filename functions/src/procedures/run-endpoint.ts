@@ -45,7 +45,7 @@ export const RUN_MAX_BODY_BYTES = 256 * 1024
 export interface RunDeps {
   store: Pick<DataStore, 'get'>
   roles: (req: Parameters<Handler>[0]) => Promise<UserRoles>
-  atoms: (held: Held, caller: ProcedureCaller) => Atoms
+  atoms: (held: Held, caller: ProcedureCaller, unavailable: () => void) => Atoms
   now?: () => number
 }
 
@@ -137,9 +137,14 @@ export function runHandler(deps: RunDeps): Handler {
       return
     }
 
-    const out = await runProcedure(ast, { input, caller }, deps.atoms(held, caller), { fuel: approved.fuel })
+    let capabilityDown = false
+    const out = await runProcedure(ast, { input, caller }, deps.atoms(held, caller, () => (capabilityDown = true)), { fuel: approved.fuel })
     if (out.error !== undefined) {
-      const status = /^Input validation failed/.test(out.error) ? 400 : /try again/.test(out.error) ? 503 : 422
+      // Classified by what happened, not by the message, which the author
+      // writes (#4885): the VM refuses a mismatched input before any fuel is
+      // spent, and a capability says itself when it could not finish.
+      const badInput = out.fuelUsed === 0 && /^Input validation failed/.test(out.error)
+      const status = badInput ? 400 : capabilityDown ? 503 : 422
       log.info(`run: ${name} (${version}) failed ${status}, fuel ${Math.round(out.fuelUsed)}`)
       if (status === 503) res.set('Retry-After', '60')
       fail(res, status, status === 400 ? 'bad-request' : status === 503 ? 'internal' : 'refused', out.error)
@@ -153,7 +158,7 @@ export function runHandler(deps: RunDeps): Handler {
 export const handleRun: Handler = runHandler({
   store: dataStore,
   roles: getUserRoles,
-  atoms: (held, caller) =>
+  atoms: (held, caller, unavailable) =>
     procedureAtoms(
       held,
       {
@@ -161,6 +166,7 @@ export const handleRun: Handler = runHandler({
         uidForAccountToken: (token) => uidForAccountToken(token, dataStore),
         entitlements: entitlementWriter(dataStore),
         claims: purchaseClaims(dataStore),
+        unavailable,
       },
       caller
     ),
