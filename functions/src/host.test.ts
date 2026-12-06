@@ -39,6 +39,20 @@ describe('hostSettings', () => {
     expect(hostSettings({ ...SHARED, HOST_SITE: 'podcast-sync-site' }).site).toBe('podcast-sync-site')
   })
 
+  test('HOST_SITE=none alone is a host that owns its project but not its Hosting, not a shared one (D31, #4905)', () => {
+    expect(hostSettings({ HOST_SITE: 'none' })).toEqual({
+      region: 'us-central1',
+      database: '(default)',
+      bucket: null,
+      codebase: 'default',
+      site: 'none',
+      shared: false,
+    })
+    // Only `none`: a second site, or any other key alone, is still half-shared.
+    expect(() => hostSettings({ HOST_SITE: 'app-site' })).toThrow('are missing')
+    expect(() => hostSettings({ HOST_CODEBASE: 'sync' })).toThrow('are missing')
+  })
+
   test('half-shared is refused, naming what is missing', () => {
     for (const key of Object.keys(SHARED)) {
       const env: Record<string, string> = { ...SHARED }
@@ -129,6 +143,12 @@ describe("what the firebase CLI finds in the source at deploy (#4855)", () => {
     const found = discover(SHARED)
     expect(Object.keys(found.functions).sort()).toEqual(listed('PLATFORM_FUNCTIONS').sort())
     expect(Object.values(found.functions).flat()).toEqual([])
+    expect(found.params).toEqual([])
+  }, 60_000)
+
+  test("a host whose Hosting is an app's (HOST_SITE=none alone): only the platform's functions, and no secrets (#4905)", () => {
+    const found = discover({ HOST_SITE: 'none' })
+    expect(Object.keys(found.functions).sort()).toEqual(listed('PLATFORM_FUNCTIONS').sort())
     expect(found.params).toEqual([])
   }, 60_000)
 

@@ -72,8 +72,11 @@ import type { Endpoint } from './kernel'
 // a deploy demand its secrets from the app's Secret Manager. The CLI hands the
 // host's functions/.env.<alias> to that inspection, so HOST_* is set here at
 // deploy time as it is at runtime.
-const SHARED_HOST = hostSettings(process.env).shared
-const siteEndpoint = (endpoint: Endpoint) => (SHARED_HOST ? undefined : firebaseEndpoint(endpoint))
+// A host with no site of ours binds only the platform's functions: a shared
+// host, and a host whose Hosting is an app's (HOST_SITE=none, #4905).
+const HOST = hostSettings(process.env)
+const NO_SITE_OF_OURS = HOST.shared || HOST.site === 'none'
+const siteEndpoint = (endpoint: Endpoint) => (NO_SITE_OF_OURS ? undefined : firebaseEndpoint(endpoint))
 
 // Each endpoint is a plain handler (the HTTP port, http.ts), bound to Cloud
 // Functions here. The export NAME is the deployed function's name, and must be

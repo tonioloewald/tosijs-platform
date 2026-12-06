@@ -6,6 +6,17 @@
 
 ### Added
 
+- **A host can be its app's backend in the app's project (#4905, D31).**
+  `HOST_SITE=none` on its own (provisioner: `--profile platform --site none`)
+  is a host that owns the project's database, bucket and codebase and leaves
+  Hosting to the app: it deploys platform functions, rules and indexes, never a
+  site, and binds no site function or secret.
+
+### Changed
+
+- The provisioner refuses `--shared` for a new host (D31, #4906). Existing
+  shared hosts re-provision and deploy as before.
+
 - **Install approval: the proposer explains, and a review pack goes to a second
   reviewer (#4921).** A procedure or capability may carry a `description`, shown
   on the approval page as the proposer's words, beside the platform's own

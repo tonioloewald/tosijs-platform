@@ -67,8 +67,24 @@ When sharing really is needed, the host runs as a service account of its own,
 limited to its own database and bucket. That isn't built yet, so the
 provisioner will refuse a new shared host until it is.
 
+**An app's backend, in the app's project.** When an app's clients use only
+Auth and the host, the host can simply be that project's host. It owns the
+default database, bucket and functions codebase, and leaves Hosting to the app:
+
+```bash
+bun scripts/provision-sandbox.js --alias <host> --project <app's project> --profile platform \
+  --site none --functions-region <region> --apply
+```
+
+That records `HOST_SITE=none` (alone, beside `HOST_REGION`). The host then
+deploys only the platform's functions, our rules and indexes on its database,
+and no site, and its source binds no site function and declares no secrets.
+The app's Hosting reaches the platform's pages (`/install`, `/claim`,
+`/authorize`, `/feed`) through its own rewrites.
+
 For a low-risk or development host, it can go into a Firebase project an app
-already uses, so the app's own sign-ins are the host's. It must not deploy over
+already uses, so the app's own sign-ins are the host's. The provisioner refuses
+`--shared` for a new host (D31, #4906); an existing shared host re-provisions. It must not deploy over
 the app. Our rules are deny-all and would cut off the app's clients. And a
 `--force` deploy deletes every function in its codebase, and every index in its
 database, that its source doesn't name. So a shared host owns its own of each:

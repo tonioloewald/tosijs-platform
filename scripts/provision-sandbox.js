@@ -174,6 +174,12 @@ if (SHARED !== undefined && !PLATFORM_ONLY) {
   console.error('--shared needs --profile platform: a host sharing an app\'s project is a platform host')
   process.exit(1)
 }
+// `--site none` without --shared: a host that owns its project but leaves its
+// Hosting to an app (HOST_SITE=none alone; D31, #4905).
+if (SHARED === undefined && SITE !== undefined && (SITE !== 'none' || !PLATFORM_ONLY)) {
+  console.error('--site without --shared takes only "none", with --profile platform: a host whose Hosting is an app\'s')
+  process.exit(1)
+}
 /** What the host owns, set once the project is known. */
 let SETTINGS
 
@@ -246,6 +252,18 @@ async function main() {
     console.log(`   functions region ${FUNCTIONS_REGION}`)
   }
   if (SHARED !== undefined) {
+    // D31: no new shared host until a shared host can run as a service account
+    // of its own (#4906). An existing one, already recorded, re-provisions.
+    const existingEnv = hostEnvFile(projectId, ALIAS)
+    const recorded = fs.existsSync(existingEnv) && /^\s*HOST_DATABASE\s*=/m.test(fs.readFileSync(existingEnv, 'utf-8'))
+    if (!recorded) {
+      console.error(
+        '\nRefusing --shared for a new host (D31). Give the host a project of its own, or, when an app whose\n' +
+          'clients use only Auth and this host owns the project, make it that project\'s host with --site none.\n' +
+          'A shared host waits for a service account of its own (#4906).\n'
+      )
+      process.exit(1)
+    }
     const shared = sharedHostEnv(projectId, SHARED, { site: SITE ?? 'none' })
     SETTINGS = hostSettings({ ...shared, HOST_REGION: FUNCTIONS_REGION }) // validates the names
     const envFile = hostEnvFile(projectId, ALIAS)
@@ -259,7 +277,19 @@ async function main() {
       console.log(`   shared project: ${what}, written into ${path.relative(projectRoot, envFile)}`)
     }
   } else {
-    SETTINGS = hostSettingsOf(projectId, { alias: ALIAS })
+    if (SITE === 'none') {
+      const envFile = hostEnvFile(projectId, ALIAS)
+      const before = fs.existsSync(envFile) ? fs.readFileSync(envFile, 'utf-8') : ''
+      const after = withHostEnv(before, { HOST_SITE: 'none' })
+      if (after === before) console.log(`   no Hosting of ours: HOST_SITE=none (already in ${path.relative(projectRoot, envFile)})`)
+      else if (dry) console.log(`   [dry-run] no Hosting of ours: HOST_SITE=none, into ${path.relative(projectRoot, envFile)}`)
+      else {
+        fs.writeFileSync(envFile, after)
+        console.log(`   no Hosting of ours: wrote HOST_SITE=none into ${path.relative(projectRoot, envFile)}`)
+      }
+    }
+    // On a dry run the file isn't written, so the setting is applied here too.
+    SETTINGS = { ...hostSettingsOf(projectId, { alias: ALIAS }), ...(SITE === 'none' ? { site: 'none' } : {}) }
   }
 
   // --- Whose project is this? (0.6.0 review M1, re-review MC) ----------------
@@ -465,12 +495,14 @@ async function main() {
   // A shared host makes none: its source binds no `gen` (functions/src/index.ts),
   // so nothing lands in the app's Secret Manager (0.6.0 review).
   step('3c', 'Placeholder secrets for defineSecret()')
-  if (SETTINGS.shared) {
-    console.log("   none: a shared host's source declares no secrets (it binds only the platform's functions)")
+  // Likewise a host with no site of ours (HOST_SITE=none, #4905): no `gen` is bound.
+  const noSiteOfOurs = SETTINGS.shared || SETTINGS.site === 'none'
+  if (noSiteOfOurs) {
+    console.log("   none: this host's source declares no secrets (it binds only the platform's functions)")
   } else if (PLATFORM_ONLY) {
     console.log("   for `gen`, which this host does not deploy: the CLI demands every secret the source declares")
   }
-  for (const secret of SETTINGS.shared ? [] : PLACEHOLDER_SECRETS) {
+  for (const secret of noSiteOfOurs ? [] : PLACEHOLDER_SECRETS) {
     if (dry) {
       console.log(`   [dry-run] ensure secret ${secret}`)
       continue
@@ -624,7 +656,8 @@ async function main() {
     // browser session — needed for the claim — comes from the hosted app.
     const only = [
       ...PLATFORM_FUNCTIONS.map((f) => `functions:${f}`),
-      'hosting',
+      // Not when the project's Hosting is an app's (HOST_SITE=none, #4905).
+      ...(SETTINGS.site === 'none' ? [] : ['hosting']),
       'firestore',
       'storage',
     ].join(',')

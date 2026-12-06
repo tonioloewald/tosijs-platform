@@ -60,7 +60,9 @@ try {
 // A shared host deploys the platform's functions only: the site's would be
 // seven more names to collide with the app's, and `gen` would bind the app's
 // project-wide secrets (0.6.0 review).
-const platformOnly = has('platform') || settings.shared
+// A host whose Hosting is an app's (HOST_SITE=none, its own project otherwise:
+// D31, #4905) has no site of ours either, so none of the site's functions.
+const platformOnly = has('platform') || settings.shared || settings.site === 'none'
 
 // ── may this deploy go ahead? ───────────────────────────────────────────────
 // One call, shared with the provisioner (0.6.0 re-review MD): the host rule on

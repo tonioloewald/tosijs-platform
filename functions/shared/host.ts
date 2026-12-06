@@ -19,6 +19,12 @@
  * All four or none: a half-shared host is the dangerous case (a named database
  * with the default codebase still deletes the app's functions), so it is
  * refused, not defaulted.
+ *
+ * One exception, which is not sharing (D31): `HOST_SITE=none` ALONE is a host
+ * that owns its project's database, bucket and codebase, and leaves Hosting to
+ * an app whose clients use only Auth and this host. It deploys the platform's
+ * functions, rules and indexes, and never a site. That is how an app's own
+ * project hosts its backend without a second tenant (#4905).
  */
 
 import { regionFrom } from './region'
@@ -54,6 +60,9 @@ export function hostSettings(env: Record<string, string | undefined>): HostSetti
   const set = SHARED_KEYS.filter((key) => value(key) !== undefined)
   if (!set.length) {
     return { region, database: DEFAULT_DATABASE, bucket: null, codebase: DEFAULT_CODEBASE, site: null, shared: false }
+  }
+  if (set.length === 1 && set[0] === 'HOST_SITE' && value('HOST_SITE') === NO_SITE) {
+    return { region, database: DEFAULT_DATABASE, bucket: null, codebase: DEFAULT_CODEBASE, site: NO_SITE, shared: false }
   }
   const missing = SHARED_KEYS.filter((key) => value(key) === undefined)
   if (missing.length) {

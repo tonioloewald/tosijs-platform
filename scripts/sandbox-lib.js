@@ -776,7 +776,7 @@ export function withHostEnv(text, settings) {
     added.push(`${key}=${value}`)
   }
   if (!added.length) return next
-  const block = `# What this host owns in a shared project (#4845; functions/shared/host.ts).\n${added.join('\n')}\n`
+  const block = `# What this host owns in its project (#4845, #4905; functions/shared/host.ts).\n${added.join('\n')}\n`
   if (!next) return block
   return `${next}${next.endsWith('\n') ? '' : '\n'}\n${block}`
 }
