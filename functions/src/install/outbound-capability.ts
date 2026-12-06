@@ -17,6 +17,16 @@
  * access rules admit (outbound.ts). It answers only a body that IS one of the
  * accepted formats, sniffed rather than trusted, and keeps no copy.
  *
+ * `refuse` (optional, #4872) names what must never be fetched, as data: a
+ * member-feed host (or any subdomain of it), a query parameter whose name
+ * contains a word (case-insensitive), or a path segment. A match is refused
+ * before any fetch, and again on every redirect hop:
+ *
+ *   "refuse": { "hosts": ["patreon.com"], "queryNames": ["token", "key"], "pathSegments": ["private"] }
+ *
+ * A URL carrying a user name or password is refused whatever the declaration
+ * says (egress.ts).
+ *
  * `accept` is what makes a declaration enforceable. Manifests could declare an
  * `outbound` capability before anything enforced one (a webhook's `host`, say).
  * Such a declaration has no `accept` and stays inert: it is accepted, grants
@@ -33,6 +43,18 @@ export type OutboundFormat = (typeof OUTBOUND_FORMATS)[number]
 /** Under the 32 MB a Cloud Functions response may carry, with room to spare. */
 export const OUTBOUND_MAX_BYTES = 20_000_000
 export const OUTBOUND_MAX_PER_HOST_PER_MINUTE = 600
+/** At most this many entries in each `refuse` list, each at most this long. */
+export const OUTBOUND_REFUSE_MAX_ENTRIES = 100
+export const OUTBOUND_REFUSE_MAX_LENGTH = 64
+
+export interface OutboundRefuse {
+  /** A host, or any subdomain of it. */
+  hosts?: string[]
+  /** A query parameter whose name contains one of these, case-insensitive. */
+  queryNames?: string[]
+  /** A path segment equal to one of these, case-insensitive. */
+  pathSegments?: string[]
+}
 
 export interface OutboundRead {
   kind: 'outbound'
@@ -42,6 +64,8 @@ export interface OutboundRead {
   perHostPerMinute: number
   /** Only this host (exactly), when given; otherwise any public one. */
   host?: string
+  /** What is never fetched, whoever asks (#4872). */
+  refuse?: OutboundRefuse
   access?: CapabilityAccessRule[]
 }
 
@@ -51,6 +75,60 @@ export const isOutboundRead = (cap: unknown): cap is OutboundRead =>
 
 const HOSTNAME = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/
 
+const REFUSE_ENTRY: Record<keyof OutboundRefuse, { test: (s: string) => boolean; expect: string }> = {
+  hosts: { test: (s) => HOSTNAME.test(s), expect: 'lowercase host names (patreon.com)' },
+  queryNames: { test: (s) => /^[a-z0-9_.-]+$/.test(s), expect: 'lowercase words (letters, digits, _ . -)' },
+  pathSegments: { test: (s) => /^[a-z0-9_.~-]+$/.test(s), expect: 'lowercase path segments, without slashes' },
+}
+
+function refuseProblems(refuse: unknown, where: string): string[] {
+  if (refuse === null || typeof refuse !== 'object' || Array.isArray(refuse)) {
+    return [`${where}.refuse: an object with hosts, queryNames and/or pathSegments`]
+  }
+  const problems: string[] = []
+  for (const [key, list] of Object.entries(refuse as Record<string, unknown>)) {
+    const spec = REFUSE_ENTRY[key as keyof OutboundRefuse]
+    if (!spec) {
+      problems.push(`${where}.refuse.${key}: not understood (hosts, queryNames, pathSegments)`)
+      continue
+    }
+    if (
+      !Array.isArray(list) ||
+      list.length === 0 ||
+      list.length > OUTBOUND_REFUSE_MAX_ENTRIES ||
+      new Set(list).size !== list.length ||
+      !list.every((s) => typeof s === 'string' && s.length <= OUTBOUND_REFUSE_MAX_LENGTH && spec.test(s))
+    ) {
+      problems.push(`${where}.refuse.${key}: 1 to ${OUTBOUND_REFUSE_MAX_ENTRIES} distinct ${spec.expect}, each at most ${OUTBOUND_REFUSE_MAX_LENGTH} characters`)
+    }
+  }
+  return problems
+}
+
+/** Why `url` is refused by `refuse`, or null. Says what kind of rule matched, not the value. */
+export function refusedUrl(refuse: OutboundRefuse | undefined, url: URL): string | null {
+  if (!refuse) return null
+  const host = url.hostname.toLowerCase().replace(/\.$/, '')
+  if (refuse.hosts?.some((h) => host === h || host.endsWith(`.${h}`))) return 'this capability refuses that host (a member feed)'
+  if (refuse.queryNames) {
+    for (const name of url.searchParams.keys()) {
+      const lower = name.toLowerCase()
+      if (refuse.queryNames.some((word) => lower.includes(word))) return 'this capability refuses a URL whose query looks like a credential'
+    }
+  }
+  if (refuse.pathSegments) {
+    const segments = url.pathname.split('/').map((s) => {
+      try {
+        return decodeURIComponent(s).toLowerCase()
+      } catch {
+        return s.toLowerCase()
+      }
+    })
+    if (segments.some((s) => refuse.pathSegments?.includes(s))) return 'this capability refuses that path (a private feed)'
+  }
+  return null
+}
+
 const wholeIn = (value: unknown, min: number, max: number) =>
   Number.isInteger(value) && (value as number) >= min && (value as number) <= max
 
@@ -58,7 +136,7 @@ const wholeIn = (value: unknown, min: number, max: number) =>
 export function outboundProblems(cap: Record<string, unknown>, where: string): string[] {
   if (cap.accept === undefined) return []
   const problems: string[] = []
-  const { accept, maxBytes, perHostPerMinute, host } = cap
+  const { accept, maxBytes, perHostPerMinute, host, refuse } = cap
   if (
     !Array.isArray(accept) ||
     accept.length === 0 ||
@@ -76,5 +154,6 @@ export function outboundProblems(cap: Record<string, unknown>, where: string): s
   if (host !== undefined && (typeof host !== 'string' || !HOSTNAME.test(host))) {
     problems.push(`${where}.host: a lowercase host name (example.com), or absent for any public host`)
   }
+  if (refuse !== undefined) problems.push(...refuseProblems(refuse, where))
   return problems
 }

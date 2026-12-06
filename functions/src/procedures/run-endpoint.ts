@@ -28,13 +28,14 @@ import { log } from '../log'
 import { parseCollection } from '../collections/namespace'
 import type { UserRoles } from '../collections/roles'
 import type { Grant } from '../install/apply'
-import { approvalName, PROCEDURE_CAPABILITY_KINDS, type ProcedureApproval } from './declaration'
+import { approvalName, PROCEDURE_CAPABILITY_KINDS, type ProcedureApproval, type ProcedureCaller } from './declaration'
 import { heldFor } from './install'
 import { procedureAtoms, type Atoms, type Held } from './atoms'
 import { compiledProcedure, runProcedure, sourceHash } from './vm'
 import { verifierFor } from './appstore'
 import { uidForAccountToken } from '../account-token'
 import { entitlementWriter } from './entitlement'
+import { purchaseClaims } from './purchase-claim'
 
 /** How long an instance trusts a grant it read; an install takes effect within this. */
 const GRANT_TTL_MS = 30_000
@@ -44,7 +45,7 @@ export const RUN_MAX_BODY_BYTES = 256 * 1024
 export interface RunDeps {
   store: Pick<DataStore, 'get'>
   roles: (req: Parameters<Handler>[0]) => Promise<UserRoles>
-  atoms: (held: Held) => Atoms
+  atoms: (held: Held, caller: ProcedureCaller) => Atoms
   now?: () => number
 }
 
@@ -99,7 +100,7 @@ export function runHandler(deps: RunDeps): Handler {
     }
 
     const who = await deps.roles(req)
-    const caller = { uid: who.principal?.uid ?? null, roles: [...who.roles] }
+    const caller: ProcedureCaller = { uid: who.principal?.uid ?? null, roles: [...who.roles] }
     const holds = new Set<string>(['public', ...caller.roles])
     if (!approved.invoke.some(({ role }) => holds.has(role))) {
       fail(res, 403, 'forbidden', `"${name}" may be called by ${approved.invoke.map((r) => r.role).join(', ')}`)
@@ -136,7 +137,7 @@ export function runHandler(deps: RunDeps): Handler {
       return
     }
 
-    const out = await runProcedure(ast, { input, caller }, deps.atoms(held), { fuel: approved.fuel })
+    const out = await runProcedure(ast, { input, caller }, deps.atoms(held, caller), { fuel: approved.fuel })
     if (out.error !== undefined) {
       const status = /^Input validation failed/.test(out.error) ? 400 : /try again/.test(out.error) ? 503 : 422
       log.info(`run: ${name} (${version}) failed ${status}, fuel ${Math.round(out.fuelUsed)}`)
@@ -152,10 +153,15 @@ export function runHandler(deps: RunDeps): Handler {
 export const handleRun: Handler = runHandler({
   store: dataStore,
   roles: getUserRoles,
-  atoms: (held) =>
-    procedureAtoms(held, {
-      appstore: verifierFor,
-      uidForAccountToken: (token) => uidForAccountToken(token, dataStore),
-      entitlements: entitlementWriter(dataStore),
-    }),
+  atoms: (held, caller) =>
+    procedureAtoms(
+      held,
+      {
+        appstore: verifierFor,
+        uidForAccountToken: (token) => uidForAccountToken(token, dataStore),
+        entitlements: entitlementWriter(dataStore),
+        claims: purchaseClaims(dataStore),
+      },
+      caller
+    ),
 })

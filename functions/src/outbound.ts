@@ -33,7 +33,7 @@ import { dataStore, type DataStore } from './datastore'
 import { checkRateLimit, getUserRoles } from './utilities'
 import { fail, noStore, notFound } from './errors'
 import { EgressRefused, fetchPublic, readCappedBytes, type FetchPublicOptions } from './egress'
-import { isOutboundRead, outboundProblems, type OutboundFormat, type OutboundRead } from './install/outbound-capability'
+import { isOutboundRead, outboundProblems, refusedUrl, type OutboundFormat, type OutboundRead } from './install/outbound-capability'
 import { compileVisibility } from './install/compile'
 import { parseCollection } from './collections/namespace'
 import type { Grant } from './install/apply'
@@ -238,6 +238,13 @@ export function outboundHandler(deps: OutboundDeps): Handler {
       fail(res, 403, 'forbidden', `this capability reads only ${cap.host}`)
       return
     }
+    // What the declaration says is never fetched (#4872), before the host is
+    // asked anything; fetchPublic checks every redirect against it again.
+    const refused = refusedUrl(cap.refuse, target)
+    if (refused) {
+      fail(res, 403, 'refused', refused)
+      return
+    }
     if (hostOverLimit(capability, host, cap.perHostPerMinute, now())) {
       res.set('Retry-After', '60')
       fail(res, 429, 'rate-limited', 'that host has been asked too often this minute; retry later')
@@ -250,6 +257,7 @@ export function outboundHandler(deps: OutboundDeps): Handler {
       upstream = await fetchPublic(url, {
         ...deps.fetchOptions,
         ports: OUTBOUND_PORTS,
+        refuse: (hop) => refusedUrl(cap.refuse, hop),
         maxRedirects: OUTBOUND_MAX_REDIRECTS,
         hopTimeoutMs: OUTBOUND_HOP_TIMEOUT_MS,
         timeoutMs: (OUTBOUND_MAX_REDIRECTS + 1) * OUTBOUND_HOP_TIMEOUT_MS,

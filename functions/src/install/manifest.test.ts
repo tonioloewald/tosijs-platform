@@ -520,6 +520,17 @@ describe('outbound in its read form (#4841)', () => {
     expect(cap({ ...READ, host: 'Feeds.Example' }).join()).toContain('.host')
     expect(cap({ ...READ, host: 'http://feeds.example' }).join()).toContain('.host')
   })
+
+  test('refuse (#4872): lists of plain lowercase strings, nothing else', () => {
+    expect(cap({ ...READ, refuse: { hosts: ['patreon.com'], queryNames: ['auth', 'access_token'], pathSegments: ['private'] } })).toEqual([])
+    expect(cap({ ...READ, refuse: [] }).join()).toContain('.refuse:')
+    expect(cap({ ...READ, refuse: { regex: ['.*'] } }).join()).toContain('.refuse.regex: not understood')
+    expect(cap({ ...READ, refuse: { hosts: ['Patreon.com'] } }).join()).toContain('.refuse.hosts')
+    expect(cap({ ...READ, refuse: { queryNames: ['a|b'] } }).join()).toContain('.refuse.queryNames')
+    expect(cap({ ...READ, refuse: { pathSegments: ['a/b'] } }).join()).toContain('.refuse.pathSegments')
+    expect(cap({ ...READ, refuse: { hosts: [] } }).join()).toContain('.refuse.hosts')
+    expect(cap({ ...READ, refuse: { queryNames: ['x'.repeat(65)] } }).join()).toContain('.refuse.queryNames')
+  })
 })
 
 describe('envelope.seq (#14)', () => {

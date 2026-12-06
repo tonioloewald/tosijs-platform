@@ -21,6 +21,7 @@ import { procedureAtoms } from './atoms'
 import { entitlementPath, entitlementWriter } from './entitlement'
 import { accountTokenFor, uidForAccountToken } from '../account-token'
 import { procedureNameOf, runHandler } from './run-endpoint'
+import { purchaseClaims } from './purchase-claim'
 import type { HttpRequest, HttpResponse } from '../http'
 
 const opts = { unenforced: (s: Record<string, unknown>) => unenforcedKeywords(s as never) as string[], knownRoles: Object.values(ROLES) }
@@ -39,6 +40,29 @@ function notification({ input: { signedPayload: '' }, caller: null }) {
   if (n.notificationType === 'REFUND' || n.notificationType === 'REVOKE' || n.notificationType === 'EXPIRED') { action = 'revoke' }
   let r = entitlementApply({ handle: n.handle, entitlement, action })
   return { entitlement, action, applied: r.applied }
+}`
+
+// The purchase-time post (#4871): a purchase made before sign-in has no token,
+// so the signed-in app claims it, then records the entitlement.
+const PURCHASE = `
+function entitlementFor(productId) {
+  if (productId === 'unlimited_shows') { return 'unlimited' }
+  if (productId === 'cloud_yearly') { return 'cloud' }
+  return ''
+}
+function purchase({ input: { signedTransaction: '' }, caller: null }) {
+  let t = appstoreTransaction({ signedTransaction: input.signedTransaction })
+  let entitlement = entitlementFor(t.productId)
+  if (entitlement === '') { return { ignored: true } }
+  let claimed = false
+  let reason = ''
+  if (t.account === false) {
+    let c = entitlementClaim({ handle: t.handle })
+    claimed = c.claimed
+    if (c.claimed === false) { reason = c.reason }
+  }
+  let r = entitlementApply({ handle: t.handle, entitlement, action: 'grant' })
+  return { entitlement, claimed, reason, applied: r.applied }
 }`
 
 const FACTS = {
@@ -87,6 +111,60 @@ const TESTS = [
   },
 ]
 
+// A non-consumable bought before sign-in: no token, no account yet.
+const TX = {
+  ...FACTS,
+  notificationType: null,
+  notificationUUID: null,
+  productId: 'unlimited_shows',
+  type: 'Non-Consumable',
+  originalTransactionId: '500',
+  transactionId: '500',
+  expiresDate: null,
+  autoRenewStatus: null,
+  hasAccountToken: false,
+  account: false,
+}
+
+const PURCHASE_TESTS = [
+  {
+    name: 'a purchase from before sign-in is claimed by the signed-in caller',
+    input: { signedTransaction: 'x' },
+    caller: { uid: 'uid-bob' },
+    given: { appstoreTransaction: [TX] },
+    expect: {
+      result: { entitlement: 'unlimited', claimed: true, reason: '', applied: true },
+      calls: { entitlementClaim: [{}], entitlementApply: [{ entitlement: 'unlimited', action: 'grant' }] },
+    },
+  },
+  {
+    name: 'anonymous, it cannot be claimed',
+    input: { signedTransaction: 'x' },
+    given: { appstoreTransaction: [TX] },
+    expect: { result: { entitlement: 'unlimited', claimed: false, reason: 'not-signed-in', applied: false } },
+  },
+  {
+    name: 'someone else claimed it first',
+    input: { signedTransaction: 'x' },
+    caller: { uid: 'uid-eve' },
+    given: { appstoreTransaction: [TX], entitlementClaim: [{ claimed: false, reason: 'claimed' }] },
+    expect: { result: { entitlement: 'unlimited', claimed: false, reason: 'claimed', applied: false } },
+  },
+  {
+    name: "a family member's shared purchase is claimed by them",
+    input: { signedTransaction: 'x' },
+    caller: { uid: 'uid-kid' },
+    given: { appstoreTransaction: [{ ...TX, inAppOwnershipType: 'FAMILY_SHARED', hasAccountToken: true }] },
+    expect: { result: { entitlement: 'unlimited', claimed: true, reason: '', applied: true } },
+  },
+  {
+    name: 'a purchase with its token needs no claim',
+    input: { signedTransaction: 'x' },
+    caller: { uid: 'uid-bob' },
+    given: { appstoreTransaction: [{ ...TX, hasAccountToken: true, account: true }] },
+    expect: { result: { entitlement: 'unlimited', claimed: false, reason: '', applied: true }, calls: { entitlementApply: [{ entitlement: 'unlimited', action: 'grant' }] } },
+  },
+]
 const manifest = (over: Record<string, unknown> = {}, procedure: Record<string, unknown> = {}): Manifest =>
   ({
     manifest: 1,
@@ -115,6 +193,12 @@ const manifest = (over: Record<string, unknown> = {}, procedure: Record<string, 
         invoke: [{ role: 'public' }],
         tests: TESTS,
         ...procedure,
+      },
+      'shop:appstore-purchase': {
+        source: PURCHASE,
+        capabilities: ['shop:appstore', 'shop:entitlements'],
+        invoke: [{ role: 'public' }],
+        tests: PURCHASE_TESTS,
       },
     },
     ...over,
@@ -355,7 +439,10 @@ const stubVerifier = (answers: Record<string, Awaited<ReturnType<AppStoreVerifie
     if (!(p in answers)) throw new (await import('./appstore')).AppStoreRefusal('VERIFICATION_FAILURE')
     return answers[p]
   },
-  transaction: async (p) => answers[p],
+  transaction: async (p) => {
+    if (!(p in answers)) throw new (await import('./appstore')).AppStoreRefusal('VERIFICATION_FAILURE')
+    return answers[p]
+  },
 })
 
 const verified = (over: Record<string, unknown> = {}, tx: Record<string, unknown> = {}) => ({
@@ -416,6 +503,7 @@ function call(handler: ReturnType<typeof runHandler>, { path = '/run/shop:appsto
 }
 
 async function runHarness({ roles = [] as string[], uid = null as string | null, invoke = [{ role: 'public' }], status = 'active' } = {}) {
+  const as = { uid, roles }
   const store = new MemoryStore()
   const decided = decideInstall({
     manifest: manifest({}, { invoke }),
@@ -433,21 +521,119 @@ async function runHarness({ roles = [] as string[], uid = null as string | null,
     stranger: verified({}, { appAccountToken: '00000000-0000-4000-8000-000000000000' }),
     older: verified({ signedDate: 1_700_000_000_000, notificationType: 'REFUND' }, { appAccountToken: token, revocationDate: 1_700_000_000_000 }),
     refund: verified({ signedDate: 1_810_000_000_000, notificationType: 'REFUND' }, { appAccountToken: token, revocationDate: 1_805_000_000_000 }),
+    // Unlimited, bought before sign-in (#4871): no token.
+    bought: verified({ notificationType: null, notificationUUID: null }, { productId: 'unlimited_shows', type: 'Non-Consumable', originalTransactionId: '500', transactionId: '500', expiresDate: null }),
+    boughtRefund: verified({ signedDate: 1_820_000_000_000, notificationType: 'REFUND' }, { productId: 'unlimited_shows', type: 'Non-Consumable', originalTransactionId: '500', transactionId: '500', expiresDate: null, revocationDate: 1_815_000_000_000 }),
+    // A family member's copy of Ada's Unlimited: its own ids, and (to be safe) Ada's token on it.
+    shared: verified({ notificationType: null }, { appAccountToken: token, inAppOwnershipType: 'FAMILY_SHARED', productId: 'unlimited_shows', type: 'Non-Consumable', originalTransactionId: '600', transactionId: '600', expiresDate: null }),
+    sharedRevoke: verified({ signedDate: 1_830_000_000_000, notificationType: 'REVOKE' }, { appAccountToken: token, inAppOwnershipType: 'FAMILY_SHARED', productId: 'unlimited_shows', type: 'Non-Consumable', originalTransactionId: '600', transactionId: '600', expiresDate: null, revocationDate: 1_829_000_000_000 }),
   }
   const handler = runHandler({
     store,
-    roles: async () => ({ name: '', contacts: [], roles, userIds: uid ? [uid] : [], ...(uid ? { principal: { uid } } : {}) }) as unknown as UserRoles,
-    atoms: (held) =>
-      procedureAtoms(held, {
-        appstore: () => stubVerifier(answers),
+    roles: async () => ({ name: '', contacts: [], roles: as.roles, userIds: as.uid ? [as.uid] : [], ...(as.uid ? { principal: { uid: as.uid } } : {}) }) as unknown as UserRoles,
+    atoms: (held, caller) =>
+      procedureAtoms(
+        held,
+        {
+          appstore: () => stubVerifier(answers),
+          uidForAccountToken: (t) => uidForAccountToken(t, store),
+          entitlements: entitlementWriter(store),
+          claims: purchaseClaims(store),
+          now: () => '2026-12-06T12:00:00.000Z',
+        },
+        caller
+      ),
+  })
+  const row = async (who = 'uid-ada', entitlement = 'cloud') => (await store.get(entitlementPath('shop:entitlement', who, entitlement))).data
+  const signIn = (who: string | null) => {
+    as.uid = who
+  }
+  return { store, handler, row, signIn }
+}
+
+describe('a purchase made before sign-in is claimed by the first signed-in caller (#4871)', () => {
+  const purchase = (signedTransaction: string) => ({ path: '/run/shop:appstore-purchase', body: { signedTransaction } })
+
+  test('claimed, recorded, and later notifications follow the claim', async () => {
+    const { handler, row, signIn } = await runHarness()
+    signIn('uid-bob')
+    const r = await call(handler, purchase('bought'))
+    expect([r.status, r.body]).toEqual([200, { entitlement: 'unlimited', claimed: true, reason: '', applied: true }])
+    expect(await row('uid-bob', 'unlimited')).toMatchObject({ uid: 'uid-bob', originalTransactionId: '500', revokedAt: null })
+
+    // Posting it again is harmless: it is already Bob's, so there is nothing to claim.
+    expect((await call(handler, purchase('bought'))).body).toEqual({ entitlement: 'unlimited', claimed: false, reason: '', applied: true })
+
+    // Apple's refund carries no token either; the claim says whose it is.
+    signIn(null)
+    const refund = await call(handler, { body: { signedPayload: 'boughtRefund' } })
+    expect(refund.body).toEqual({ entitlement: 'unlimited', action: 'revoke', applied: true })
+    expect((await row('uid-bob', 'unlimited')).revokedAt).toBe(new Date(1_815_000_000_000).toISOString())
+  })
+
+  test("a family member's shared transaction is theirs to claim, whatever token it carries, and its notifications follow them", async () => {
+    const { handler, row, signIn } = await runHarness()
+    signIn('uid-kid')
+    const r = await call(handler, purchase('shared'))
+    expect(r.body).toEqual({ entitlement: 'unlimited', claimed: true, reason: '', applied: true })
+    expect(await row('uid-kid', 'unlimited')).toMatchObject({ uid: 'uid-kid', originalTransactionId: '600' })
+    expect((await row('uid-ada', 'unlimited'))).toEqual({})
+    // The purchaser stops sharing: Apple REVOKEs the member's transaction, under its own id.
+    signIn(null)
+    expect((await call(handler, { body: { signedPayload: 'sharedRevoke' } })).body).toEqual({ entitlement: 'unlimited', action: 'revoke', applied: true })
+    expect((await row('uid-kid', 'unlimited')).revokedAt).not.toBeNull()
+  })
+
+  test("the first claim wins: someone else posting the same purchase records it for its owner, never for themselves", async () => {
+    const { handler, row, signIn, store } = await runHarness()
+    signIn('uid-bob')
+    await call(handler, purchase('bought'))
+    signIn('uid-eve')
+    const eve = await call(handler, purchase('bought'))
+    expect(eve.body).toEqual({ entitlement: 'unlimited', claimed: false, reason: '', applied: true })
+    expect((await store.get(entitlementPath('shop:entitlement', 'uid-eve', 'unlimited'))).exists).toBe(false)
+    expect((await row('uid-bob', 'unlimited')).uid).toBe('uid-bob')
+  })
+
+  test('refused: anonymous, a notification, a purchase with its token', async () => {
+    const { handler, signIn, store } = await runHarness()
+    const anonymous = await call(handler, purchase('bought'))
+    expect(anonymous.body).toEqual({ entitlement: 'unlimited', claimed: false, reason: 'not-signed-in', applied: false })
+    expect(await store.query('system:purchase-claim', { orderBy: '~' })).toEqual([])
+
+    signIn('uid-bob')
+    // Ada's renewal has her token: the claim is refused and it stays hers.
+    const claimNotification = `
+function f({ input, caller }) {
+  let n = appstoreNotification({ signedPayload: input.p })
+  let c = entitlementClaim({ handle: n.handle })
+  return { c }
+}`
+    const tokened = `
+function f({ input, caller }) {
+  let t = appstoreTransaction({ signedTransaction: input.p })
+  let c = entitlementClaim({ handle: t.handle })
+  return { c }
+}`
+    const { compileProcedure, runProcedure } = await import('./vm')
+    const caps = (await import('./install')).heldFor(['shop:appstore', 'shop:entitlements'], manifest().capabilities ?? {})
+    const adaToken = await accountTokenFor('uid-ada', store)
+    const run = async (source: string, p: string) => {
+      const out = compileProcedure(source, Object.keys(caps))
+      if ('error' in out) throw new Error(out.error)
+      const atoms = procedureAtoms(caps, {
+        appstore: () => stubVerifier({ renew: verified({}, { appAccountToken: adaToken }), bought: verified({ notificationType: null }, { originalTransactionId: '500' }) }),
         uidForAccountToken: (t) => uidForAccountToken(t, store),
         entitlements: entitlementWriter(store),
-        now: () => '2026-12-06T12:00:00.000Z',
-      }),
+        claims: purchaseClaims(store),
+      }, { uid: 'uid-bob', roles: [] })
+      return (await runProcedure(out.ast, { input: { p }, caller: { uid: 'uid-bob', roles: [] } }, atoms)).result
+    }
+    expect(await run(claimNotification, 'bought')).toEqual({ c: { claimed: false, reason: 'not-a-transaction' } })
+    expect(await run(tokened, 'renew')).toEqual({ c: { claimed: false, reason: 'has-token' } })
+    expect(await store.query('system:purchase-claim', { orderBy: '~' })).toEqual([])
   })
-  const row = async () => (await store.get(entitlementPath('shop:entitlement', 'uid-ada', 'cloud'))).data
-  return { store, handler, row }
-}
+})
 
 describe('POST /run', () => {
   test('the name comes from the path or ?p=', () => {

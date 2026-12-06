@@ -30,6 +30,10 @@
     entitlement, from what Apple signed, in order of Apple's `signedDate`.
   - **`GET /user`** now includes `accountToken` for a signed-in caller: the
     UUID an app sets as StoreKit's `appAccountToken`.
+  - **A purchase made before sign-in** (no token) is claimed by the first
+    signed-in caller to post it: `entitlementClaim({ handle })` (#4871). Later
+    notifications for the purchase follow the claim. A family member's shared
+    transaction is always theirs to claim, never resolved by a token.
   - BETA.md "Stored procedures, and purchases from the App Store".
 - **The `outbound` capability, enforced: public feeds for a host's site
   (#4841).** A manifest declares what may be fetched (`accept: ["rss",
@@ -41,6 +45,9 @@
   - Both deployers exclude the function's request log, or refuse to deploy.
   - It's the first capability the host enforces. An `outbound` declaration
     without `accept` stays inert.
+  - `refuse` (optional) names what is never fetched: hosts (and their
+    subdomains), query parameter names containing a word, and path segments.
+    A match is refused before fetching and on every redirect (#4872).
   - BETA.md "Read public feeds".
 - **Sign-in with an emailed code, for apps in a native shell (#4840).**
   `POST /signin` with `{action: "send", email}`, then
