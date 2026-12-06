@@ -677,6 +677,9 @@ Your site then calls
   - one public URL per call, on port 80 or 443;
   - every address the name resolves to must be public, and each redirect is
     checked again: at most 5, 10 s a hop;
+  - the connection goes to the address that was checked, so a name that
+    answers public, then private, can't slip between the check and the fetch
+    (DNS rebinding);
   - `host` (optional) pins it to one host.
   - never a URL carrying a user name or password.
   - **every redirect answers to the same rules as the URL asked for:** the

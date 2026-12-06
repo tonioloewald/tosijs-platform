@@ -4,6 +4,15 @@
 
 ## Unreleased
 
+### Security
+
+- **Server-side fetches of a caller's URL connect to the address that was
+  checked (#4881).** `/outbound` and `/cachedQuery` resolved a name to check it
+  was public, then `fetch` resolved it again to connect, so a name answering
+  public, then private (DNS rebinding) could reach loopback or the private
+  network. Each hop now connects through `http(s).request` with a lookup pinned
+  to the checked address; TLS still verifies the certificate against the name.
+
 ### Added
 
 - **A host can be its app's backend in the app's project (#4905, D31).**

@@ -155,3 +155,56 @@ describe('a response is read only up to a cap', () => {
     expect(await readCapped(Response.json({ a: 1 }), 1000)).toBe('{"a":1}')
   })
 })
+
+describe('the connection goes to the address that was checked (DNS rebinding, #4881)', () => {
+  test('pinnedFetch connects to the given address, never resolving the name, and sends the name as Host', async () => {
+    const { createServer } = await import('http')
+    const { gzipSync } = await import('zlib')
+    const seen: string[] = []
+    const server = createServer((req, res) => {
+      seen.push(String(req.headers.host))
+      if (req.url === '/gz') {
+        res.writeHead(200, { 'content-type': 'text/plain', 'content-encoding': 'gzip' })
+        res.end(gzipSync('hello, decoded'))
+      } else if (req.url === '/empty') {
+        res.writeHead(204)
+        res.end()
+      } else {
+        res.writeHead(200, { 'content-type': 'text/plain', 'x-two': ['a', 'b'] })
+        res.end('pinned')
+      }
+    })
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()))
+    const port = (server.address() as { port: number }).port
+    const { pinnedFetch } = await import('./egress')
+    const init = { redirect: 'manual' as const, signal: AbortSignal.timeout(5000) }
+    try {
+      // `.invalid` never resolves (RFC 6761): reaching the server proves the name was not looked up.
+      const plain = await pinnedFetch(`http://rebind.invalid:${port}/`, init, '127.0.0.1')
+      expect([plain.status, await plain.text()]).toEqual([200, 'pinned'])
+      expect(seen[0]).toBe(`rebind.invalid:${port}`)
+      const gz = await pinnedFetch(`http://rebind.invalid:${port}/gz`, init, '127.0.0.1')
+      expect(await gz.text()).toBe('hello, decoded')
+      expect(gz.headers.get('content-encoding')).toBeNull()
+      const empty = await pinnedFetch(`http://rebind.invalid:${port}/empty`, init, '127.0.0.1')
+      expect([empty.status, empty.body]).toEqual([204, null])
+    } finally {
+      server.close()
+    }
+  })
+
+  test('fetchPublic resolves each hop once, and connects to the address it approved', async () => {
+    const answers = [['93.184.216.34'], ['127.0.0.1']] // public, then a rebind to loopback
+    let lookups = 0
+    const lookup = async () => answers[Math.min(lookups++, answers.length - 1)]
+    const connectedTo: string[] = []
+    const fetchImpl = async (_url: string, _init: unknown, address: string) => {
+      connectedTo.push(address)
+      return new Response('ok', { status: 200 })
+    }
+    const r = await fetchPublic('https://rebind.example/feed.xml', { lookup, fetch: fetchImpl })
+    expect(await r.text()).toBe('ok')
+    expect(lookups).toBe(1)
+    expect(connectedTo).toEqual(['93.184.216.34'])
+  })
+})

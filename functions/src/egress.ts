@@ -13,13 +13,20 @@
  * ranges, IPv6 only in global unicast (2000::/3), with an embedded IPv4
  * (mapped, NAT64) judged as that IPv4.
  *
- * Residual: the check resolves the name, and `fetch` resolves it again to
- * connect. A name with a near-zero TTL that answers public then private
- * (DNS rebinding) can pass between the two. Closing that needs the connection
- * pinned to the checked address, which `fetch` does not offer.
+ * **The connection goes to the address that was checked** (#4881). `fetch`
+ * resolves the name again to connect, so a name with a near-zero TTL that
+ * answers public, then private (DNS rebinding), used to pass between the
+ * check and the connection. `pinnedFetch` connects through Node's
+ * `http(s).request` with a `lookup` that answers only the checked address,
+ * keeping the host name for TLS (SNI and the certificate check) and the Host
+ * header.
  */
 import { lookup as dnsLookup } from 'dns/promises'
 import { isIP } from 'net'
+import { request as httpRequest, type IncomingMessage } from 'http'
+import { request as httpsRequest } from 'https'
+import { Readable } from 'stream'
+import { createBrotliDecompress, createGunzip, createInflate } from 'zlib'
 
 type Range = [base: number, bits: number]
 
@@ -119,17 +126,28 @@ export async function publicUrlProblem(
   lookup: Lookup = systemLookup,
   { ports }: { ports?: readonly number[] } = {}
 ): Promise<string | null> {
+  const checked = await checkPublicUrl(url, lookup, { ports })
+  return 'problem' in checked ? checked.problem : null
+}
+
+/** `publicUrlProblem`, and on success the checked address to connect to. */
+export async function checkPublicUrl(
+  url: string,
+  lookup: Lookup = systemLookup,
+  { ports }: { ports?: readonly number[] } = {}
+): Promise<{ problem: string } | { address: string }> {
+  const problem = (why: string) => ({ problem: why })
   let parsed: URL
   try {
     parsed = new URL(url)
   } catch {
-    return 'not a URL'
+    return problem('not a URL')
   }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return 'only http and https URLs'
-  if (parsed.username || parsed.password) return 'no credentials in the URL'
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return problem('only http and https URLs')
+  if (parsed.username || parsed.password) return problem('no credentials in the URL')
   if (ports) {
     const port = Number(parsed.port || (parsed.protocol === 'https:' ? 443 : 80))
-    if (!ports.includes(port)) return `only ports ${ports.join(' and ')}`
+    if (!ports.includes(port)) return problem(`only ports ${ports.join(' and ')}`)
   }
   // The URL parser has already normalised numeric hosts (2130706433, 0x7f.1).
   const host = parsed.hostname.replace(/^\[|\]$/g, '')
@@ -137,16 +155,76 @@ export async function publicUrlProblem(
   try {
     addresses = isIP(host) ? [host] : await lookup(host)
   } catch {
-    return `${host} does not resolve`
+    return problem(`${host} does not resolve`)
   }
-  if (!addresses.length) return `${host} does not resolve`
-  if (!addresses.every(isPublicAddress)) return `${host} is not a public address`
-  return null
+  if (!addresses.length) return problem(`${host} does not resolve`)
+  if (!addresses.every(isPublicAddress)) return problem(`${host} is not a public address`)
+  return { address: addresses[0] }
 }
+
+/** What a caller-chosen fetch is told about the address it must connect to. */
+export type PinnedFetch = (url: string, init: { redirect: 'manual'; signal: AbortSignal }, address: string) => Promise<Response>
+
+const NULL_BODY_STATUS = new Set([101, 204, 205, 304])
+
+/** A response's body, decoded as its Content-Encoding says (gzip, deflate, br), or as is. */
+function decoded(res: IncomingMessage): NodeJS.ReadableStream {
+  const encoding = String(res.headers['content-encoding'] ?? '').trim().toLowerCase()
+  if (encoding === 'gzip' || encoding === 'x-gzip') return res.pipe(createGunzip())
+  if (encoding === 'deflate') return res.pipe(createInflate())
+  if (encoding === 'br') return res.pipe(createBrotliDecompress())
+  return res
+}
+
+/**
+ * GET `url`, connecting only to `address` (#4881): the request's own lookup
+ * answers that address and nothing else, so the name is never resolved again
+ * between the check and the connection. The URL's host name still names the
+ * server for TLS and in the Host header. Redirects are not followed; the
+ * caller decides each hop.
+ */
+export const pinnedFetch: PinnedFetch = (url, init, address) =>
+  new Promise<Response>((resolve, reject) => {
+    const u = new URL(url)
+    const family = isIP(address) === 6 ? 6 : 4
+    const request = u.protocol === 'https:' ? httpsRequest : httpRequest
+    const req = request(
+      u,
+      {
+        method: 'GET',
+        signal: init.signal,
+        headers: { accept: '*/*', 'accept-encoding': 'gzip, deflate, br', 'user-agent': 'tosijs-platform' },
+        lookup: (_host: string, options: { all?: boolean }, callback: (...args: unknown[]) => void) => {
+          if (options?.all) callback(null, [{ address, family }])
+          else callback(null, address, family)
+        },
+      } as never,
+      (res) => {
+        const headers = new Headers()
+        for (const [name, value] of Object.entries(res.headers)) {
+          if (value === undefined) continue
+          // The body is handed on decoded, so its length and encoding no longer apply.
+          if (name === 'content-encoding' || (name === 'content-length' && res.headers['content-encoding'])) continue
+          for (const v of Array.isArray(value) ? value : [value]) headers.append(name, v)
+        }
+        const status = res.statusCode ?? 502
+        if (NULL_BODY_STATUS.has(status)) {
+          res.resume()
+          resolve(new Response(null, { status, headers }))
+          return
+        }
+        const body = Readable.toWeb(decoded(res) as Readable) as unknown as ReadableStream<Uint8Array>
+        resolve(new Response(body, { status, headers }))
+      }
+    )
+    req.on('error', reject)
+    req.end()
+  })
 
 export interface FetchPublicOptions {
   lookup?: Lookup
-  fetch?: (url: string, init: RequestInit) => Promise<Response>
+  /** Defaults to `pinnedFetch`: connects only to the address the check approved (#4881). */
+  fetch?: PinnedFetch
   maxRedirects?: number
   /** For the whole call, every hop included. */
   timeoutMs?: number
@@ -169,16 +247,16 @@ export class EgressRefused extends Error {}
  * URL, and every redirect it leads to, is a public address.
  */
 export async function fetchPublic(url: string, options: FetchPublicOptions = {}): Promise<Response> {
-  const { lookup = systemLookup, fetch: fetchImpl = fetch, maxRedirects = 3, timeoutMs = 15_000, hopTimeoutMs, ports, hopPolicy } = options
+  const { lookup = systemLookup, fetch: fetchImpl = pinnedFetch, maxRedirects = 3, timeoutMs = 15_000, hopTimeoutMs, ports, hopPolicy } = options
   const total = AbortSignal.timeout(timeoutMs)
   let current = url
   for (let hop = 0; ; hop++) {
-    const problem = await publicUrlProblem(current, lookup, { ports })
-    if (problem) throw new EgressRefused(problem)
+    const checked = await checkPublicUrl(current, lookup, { ports })
+    if ('problem' in checked) throw new EgressRefused(checked.problem)
     const refused = hopPolicy?.(new URL(current), hop)
     if (refused) throw new EgressRefused(refused)
     const signal = hopTimeoutMs ? AbortSignal.any([total, AbortSignal.timeout(hopTimeoutMs)]) : total
-    const response = await fetchImpl(current, { redirect: 'manual', signal })
+    const response = await fetchImpl(current, { redirect: 'manual', signal }, checked.address)
     const location = response.headers.get('location')
     if (response.status < 300 || response.status >= 400 || !location) return response
     if (hop >= maxRedirects) throw new EgressRefused(`more than ${maxRedirects} redirects`)
