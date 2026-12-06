@@ -53,6 +53,12 @@
 
 ### Fixed
 
+- A collection's schema may require a field its `derive` fills (#4875). The
+  schema was checked on the caller's content before the derive ran, so such a
+  write was refused unless the caller sent the field itself. Now the derived
+  fields aren't required of the caller (their types still are), and the whole
+  schema is checked again after the derive.
+
 - `/run` picks its status from what happened, not from the error's text, which
   a procedure's author writes (#4885). 503 (with Retry-After) only when a
   capability reports it could not finish; 400 only when the VM refused the

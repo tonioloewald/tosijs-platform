@@ -246,6 +246,12 @@ export interface CollectionConfig {
   immutable?: boolean
 
   schema?: Base<any> // tosijs-schema for automatic validation
+  /**
+   * Fields the transform (`validate`, where a manifest's `derive` runs) may
+   * fill. The schema's `required` does not bind them in the caller's content;
+   * the whole schema is checked again on what the transform returns (#4875).
+   */
+  derived?: string[]
   unique?: string[]
   tagFields?: string[] // fields that support array-contains queries via tagField=<value> syntax
   validate?: (

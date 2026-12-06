@@ -450,6 +450,10 @@ export function compileCollection(
   }
 
   if (collection.schema) config.schema = collection.schema as never
+  // What the derive fills is required of what lands, not of what the caller
+  // sends (#4875: a schema requiring a derived owner refused every write that
+  // left it to the derive).
+  if (collection.derive?.length) config.derived = [...new Set(collection.derive.map((op) => op.to))]
   if (collection.blob) {
     config.blob = { ...collection.blob }
     // A storage area's metadata documents are written only by /blob, which

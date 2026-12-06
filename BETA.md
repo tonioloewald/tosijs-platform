@@ -287,6 +287,9 @@ Rules worth knowing before you write one:
   empty field. With `"required": true`, `principal` refuses a write that would
   leave the field empty: a byline must name someone. Each op takes only its
   own keys, so a misspelled one is refused at install, not ignored.
+  - **The schema may require a derived field.** The caller's content is
+    checked with the derived fields not required (their types still are),
+    and the whole schema is checked again on what the derive filled.
 - **Which rows a role sees is a `visible` rule** on its `read` or `list`:
   `{"field": "tags", "op": "includes", "value": "public"}`, combined with
   `all`/`any`. Put `"principal": "uid"` in place of `value` to compare a row to

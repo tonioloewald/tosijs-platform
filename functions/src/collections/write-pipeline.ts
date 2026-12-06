@@ -221,6 +221,27 @@ function stableStringify(value: unknown): string {
  * (existence guard → merge+stamp → strip envelope → schema → validate → unique)
  * with the §3 no-op check added before the expensive privileged reads.
  */
+const callerSchemas = new WeakMap<object, unknown>()
+/**
+ * The schema the caller's content is checked against when a transform fills
+ * some fields: the same, with those dropped from `required` (top level, where
+ * a manifest's derive writes). Cached per config, so tosijs-schema sees one
+ * object per collection.
+ */
+function callerSchema(config: CollectionConfig): unknown {
+  const schema = config.schema as unknown
+  if (!schema || typeof schema !== 'object') return schema
+  let relaxed = callerSchemas.get(schema)
+  if (relaxed === undefined) {
+    const s = schema as { required?: unknown }
+    relaxed = Array.isArray(s.required)
+      ? { ...s, required: s.required.filter((f) => !(config.derived ?? []).includes(f as string)) }
+      : schema
+    callerSchemas.set(schema, relaxed)
+  }
+  return relaxed
+}
+
 export async function runWritePipeline(
   input: WritePipelineInput,
   deps: WritePipelineDeps
@@ -315,7 +336,9 @@ export async function runWritePipeline(
     // Without it tosijs-schema stride-samples arrays past ~100 entries, so the
     // write gate would only spot-check long arrays. Kept in lockstep with
     // `doc.ts` deliberately: a divergence here is a shadow-mode false match.
-    const valid = schemaValidate(content, config.schema, {
+    // Fields the transform fills are not required of the caller (#4875); the
+    // full schema is checked on the transform's output below.
+    const valid = schemaValidate(content, (config.derived?.length ? callerSchema(config) : config.schema) as typeof config.schema & object, {
       onError: (path: string, message: string) => {
         errors.push({ path, message })
       },
@@ -331,6 +354,9 @@ export async function runWritePipeline(
     }
   }
 
+  // The caller's own fields, before the transform adds any (#4875, below).
+  const callerKeys = Object.keys(withoutStamps(data))
+
   // The transform (§4.1 beforeWrite). Compiled TCB per ROADMAP Phase 0.
   if (config.validate) {
     const result = await config.validate(data, userRoles, existing)
@@ -342,6 +368,24 @@ export async function runWritePipeline(
       }
     }
     data = stripEnvelope(result as Record<string, unknown>)
+  }
+
+  // What lands must satisfy the whole schema, the derived fields included
+  // (#4875): checked on the caller's fields plus what the derive filled, not
+  // on what else the transform adds (a version bump the schema needn't list).
+  if (config.schema && config.derived?.length) {
+    const judged = new Set([...callerKeys, ...config.derived])
+    const landing = Object.fromEntries(Object.entries(withoutStamps(data)).filter(([k]) => judged.has(k)))
+    const errors: Array<{ path: string; message: string }> = []
+    const valid = schemaValidate(landing, config.schema, {
+      onError: (path: string, message: string) => {
+        errors.push({ path, message })
+      },
+      strict: true,
+    })
+    if (!valid) {
+      return { status: 'rejected', reason: 'schema', message: 'schema validation failed after the transform', details: errors }
+    }
   }
 
   // The row the caller would store must be theirs too, under the SAME grant

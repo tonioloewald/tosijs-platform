@@ -793,3 +793,54 @@ describe('an id rule reads the address, never a stored field (#4790)', () => {
     expect(compileVisibility({ field: '_id', op: 'neq', value: 'private' } as never)({ _path: 'a:b/private' })).toBe(false)
   })
 })
+
+describe("a schema may require what the derive fills (#4875, found live by the podcast app)", () => {
+  const ada = { name: 'Ada', userIds: ['uid-ada'], roles: ['author'], contacts: [], principal: { uid: 'uid-ada', name: 'Ada' } } as never
+  const pipe = async (collection: Record<string, unknown>, body: Record<string, unknown>) => {
+    const { runWritePipeline } = await import('../collections/write-pipeline')
+    return runWritePipeline(
+      { method: 'POST', body, existing: null, config: compileCollection(collection as never), userRoles: ada },
+      { isUnique: async () => true, now: () => '2026-12-06T00:00:00.000Z' } as never
+    )
+  }
+  const library = {
+    schema: { type: 'object', properties: { library: { type: 'array' }, owner: { type: 'string' } }, required: ['library', 'owner'] },
+    derive: [{ op: 'principal', to: 'owner', field: 'uid', required: true }],
+    access: [{ role: 'author', write: 'ALL' }],
+  }
+
+  test('the caller leaves it to the derive: written, with it filled', async () => {
+    const out = await pipe(library, { library: [] })
+    expect(out.status).toBe('write')
+    expect((out as { data: Record<string, unknown> }).data.owner).toBe('uid-ada')
+  })
+
+  test('still required of what lands: a derive that fills the wrong type is refused after the transform', async () => {
+    const stamped = {
+      schema: { type: 'object', properties: { t: { type: 'string' }, at: { type: 'number' } }, required: ['t', 'at'] },
+      derive: [{ op: 'now', to: 'at' }],
+      access: [{ role: 'author', write: 'ALL' }],
+    }
+    expect(await pipe(stamped, { t: 'x' })).toMatchObject({ status: 'rejected', reason: 'schema', message: 'schema validation failed after the transform' })
+  })
+
+  test("the caller's own fields are still type-checked before the transform", async () => {
+    expect(await pipe(library, { library: 'not an array' })).toMatchObject({ status: 'rejected', reason: 'schema', message: 'schema validation failed' })
+    expect(await pipe(library, { library: [], owner: 42 })).toMatchObject({ status: 'rejected', reason: 'schema' })
+  })
+
+  test('a version bump the closed schema does not list is not judged after the transform', async () => {
+    const versioned = {
+      schema: { type: 'object', properties: { body: { type: 'string' }, owner: { type: 'string' } }, required: ['body', 'owner'], additionalProperties: false },
+      derive: [{ op: 'principal', to: 'owner', field: 'uid' }],
+      envelope: { version: { bumpOn: ['body'] } },
+      access: [{ role: 'author', write: 'ALL' }],
+    }
+    expect((await pipe(versioned, { body: 'b' })).status).toBe('write')
+  })
+
+  test('without derive, nothing changes: a missing required field is refused before anything runs', async () => {
+    const plain = { schema: library.schema, access: library.access }
+    expect(await pipe(plain, { library: [] })).toMatchObject({ status: 'rejected', reason: 'schema', message: 'schema validation failed' })
+  })
+})
