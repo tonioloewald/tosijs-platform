@@ -44,10 +44,11 @@ import { setLogSink } from './log'
 import { firebaseLogger } from './adapters/firebase/logger'
 import { setIdentityProvider } from './identity'
 import { firebaseIdentity } from './adapters/firebase/identity'
-import { setDataStoreProvider } from './datastore'
+import { dataStore, setDataStoreProvider } from './datastore'
 import { firebaseDataStore } from './adapters/firebase/datastore'
 import { setFilesProvider } from './files'
 import { firebaseFiles } from './adapters/firebase/cloud-storage'
+import { setEmailSender, emailSenderFrom } from './email'
 
 // The kernel reaches the vendor only through ports. Deployed, the log sink is
 // Cloud Logging's structured logger, identities are Firebase Auth's, the
@@ -57,6 +58,8 @@ setLogSink(firebaseLogger)
 setIdentityProvider(firebaseIdentity)
 setDataStoreProvider(firebaseDataStore)
 setFilesProvider(firebaseFiles)
+// Email goes where the host's EMAIL_SENDER says, or nowhere (email.ts).
+setEmailSender(emailSenderFrom(process.env, dataStore))
 
 import { firebaseEndpoint } from './adapters/firebase/http'
 import { hostSettings } from '../shared/host'
@@ -86,6 +89,7 @@ export const token = firebaseEndpoint(ENDPOINTS.token)
 export const authorize = firebaseEndpoint(ENDPOINTS.authorize)
 export const blob = firebaseEndpoint(ENDPOINTS.blob)
 export const outbound = firebaseEndpoint(ENDPOINTS.outbound)
+export const signin = firebaseEndpoint(ENDPOINTS.signin)
 
 export const prefetch = siteEndpoint(ENDPOINTS.prefetch)
 export const prefetchData = siteEndpoint(ENDPOINTS.prefetchData)

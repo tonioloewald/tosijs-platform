@@ -774,6 +774,7 @@ const PUBLIC_FUNCTIONS = [
   'token',
   'authorize',
   'outbound',
+  'signin',
 ]
 
 async function grantPublicInvokers(projectId, dry) {

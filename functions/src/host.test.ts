@@ -208,6 +208,9 @@ describe("a shared host never touches the project's Auth claims (0.6.0 review M4
         'src/install/proposal-page.ts': "the browser's own sign-in on the install consent page",
         'src/auth/consent-page.ts': "the browser's own sign-in on the agent consent page",
       }],
+      [/createCustomToken\(|createUser\(|updateUser\(|revokeRefreshTokens\(|getUserByEmail\(/, {
+        'src/adapters/firebase/identity.ts': 'email sign-in (#4840): finding or making the account and minting its token',
+      }],
       [/setCustomClaims\(|setCustomUserClaims\(/, {
         'src/adapters/firebase/identity.ts': 'the port itself',
         'src/utilities.ts': 'the roles claim sync, which rolesClaimSync turns off on a shared host',

@@ -32,6 +32,13 @@ export interface IdentityProvider {
   setCustomClaims(uid: string, claims: Record<string, unknown>): Promise<void>
   /** The client-side sign-in config the consent pages embed. */
   webConfig(): Promise<Record<string, unknown>>
+  /**
+   * Sign in someone who has just proved they hold this email address (#4840):
+   * their account, created verified if there is none, and a custom token the
+   * client exchanges for a session (`signInWithCustomToken`). Optional: a
+   * provider without it has no email sign-in. Rejects for a disabled account.
+   */
+  signInByEmail?(email: string): Promise<{ uid: string; customToken: string; created: boolean }>
 }
 
 const unconfigured = (): Promise<never> => Promise.reject(new Error('no identity provider is installed'))

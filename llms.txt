@@ -79,6 +79,9 @@ loewald.com. Verified against a real deployed host by seven acceptance scripts
   installed `outbound` capability admits. Only the formats it `accept`s (RSS, Atom),
   sniffed from the body, answered as inert text with no CORS header. Nothing is stored
   or logged. See BETA.md "Read public feeds".
+- `/signin` — sign-in with an emailed code, for apps in a native shell: `POST {action:"send",
+  email}`, then `{action:"verify", email, code}` → `{customToken}` for
+  `signInWithCustomToken`. Off unless the host sets `EMAIL_SENDER` (only `test` so far).
 - `/esm`, `/stored`, `/gen`, `/prefetch`, `/cachedQuery` (for a caller with a
   role; fetches public addresses only), `/user`, `/sitemap` — the older surface. See `reference/`, but trust the code over
   the file paths in it: they predate the `collections/` reorganisation.

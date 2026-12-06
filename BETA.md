@@ -651,6 +651,45 @@ Your site then calls
 
 ---
 
+## 5d. Sign in inside a native app (an emailed code)
+
+Inside a native shell (a WKWebView, an Android WebView), Google's popup or
+redirect can't happen, but `signInWithCustomToken` can. So a host can sign
+people in with a code sent to their email:
+
+```js
+await fetch(`${functionsBase}/signin`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ action: 'send', email }) })                 // → { sent: true, expiresInSeconds: 600 }
+const { customToken } = await (await fetch(`${functionsBase}/signin`, { method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ action: 'verify', email, code }) })).json()
+await signInWithCustomToken(auth, customToken)
+```
+
+The session is an ordinary one: its ID token carries the address, verified, so
+roles resolve as for any signed-in person.
+- **The code:** six digits, good once, for 10 minutes, with 5 tries. At most 5
+  codes an hour go to one address.
+- **What's stored:** only a salted hash of the code, under a hash of the
+  address.
+- **No account oracle:** `send` answers the same whether or not the address
+  has an account.
+- **New and unverified accounts:** a new address gets an account, created
+  verified. An unverified account with the address is taken over by whoever
+  proves it, which stops account pre-hijacking: any password on it is replaced,
+  and its sessions end.
+- **Turning it on:** it's off until the host has a sender. Set one in
+  `functions/.env.<alias>`:
+  - `EMAIL_SENDER=test` sends nothing. It keeps each message in `system:outbox`
+    in the host's database, where `bun scripts/read-outbox.js --alias <host> --to
+    <email>` prints the latest. **Not for real users:** anyone with the
+    datastore can read their codes. A real provider comes before sign-in ships.
+  - `SIGNIN_APP_NAME=<name>` (optional) names the app in the email's subject.
+- **The functions' identity:** it mints tokens with the functions' service
+  account, which the provisioner already lets sign (step 5c).
+
+---
+
 ## 6. Give an agent its own identity
 
 ```bash

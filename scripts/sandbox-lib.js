@@ -72,6 +72,8 @@ export const PLATFORM_FUNCTIONS = [
   'blob',
   // Public resources an installed `outbound` capability reads (#4841).
   'outbound',
+  // Sign-in with an emailed code, for apps in a native shell (#4840).
+  'signin',
 ]
 
 /**

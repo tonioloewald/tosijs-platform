@@ -24,6 +24,18 @@
   - It's the first capability the host enforces. An `outbound` declaration
     without `accept` stays inert.
   - BETA.md "Read public feeds".
+- **Sign-in with an emailed code, for apps in a native shell (#4840).**
+  `POST /signin` with `{action: "send", email}`, then
+  `{action: "verify", email, code}`, answers a custom token for
+  `signInWithCustomToken`.
+  - The code is six digits, good once for 10 minutes, with 5 tries and 5 codes
+    an hour per address. Only hashes are stored.
+  - A new address gets a verified account. An unverified one is taken over by
+    its proven holder.
+  - It's off until the host names an email sender (`EMAIL_SENDER`). Only `test`
+    exists so far: it keeps messages in `system:outbox` for
+    `scripts/read-outbox.js`. The provider is chosen before sign-in ships.
+  - BETA.md "Sign in inside a native app".
 - The egress guard can be limited to some ports, with a timeout for each hop,
   and refuses URLs that carry credentials. `/cachedQuery` gets the
   credentials refusal too.
