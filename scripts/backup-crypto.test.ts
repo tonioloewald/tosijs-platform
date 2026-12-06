@@ -14,9 +14,18 @@ import { generateKey } from 'tosijs-encrypt'
 import { SEALED, mirrorBlob, openBytes, openFile, sealFile } from './backup-crypto.js'
 
 const ROOT = resolve(import.meta.dir, '..')
-const PROJECT = JSON.parse(readFileSync(join(ROOT, '.firebaserc'), 'utf8')).projects.default
+// The scripts read the project id from .firebaserc, which is gitignored: a CI
+// checkout has none (the 0.6.0 publish dry run failed here). Supply one for the
+// run when it is missing, and never touch a real one.
+const RC = join(ROOT, '.firebaserc')
+const madeRc = !existsSync(RC)
+if (madeRc) writeFileSync(RC, JSON.stringify({ projects: { default: 'ci-backup-test' } }))
+const PROJECT = JSON.parse(readFileSync(RC, 'utf8')).projects.default
 const scratch = mkdtempSync(join(tmpdir(), 'sealed-backup-'))
-afterAll(() => rmSync(scratch, { recursive: true, force: true }))
+afterAll(() => {
+  rmSync(scratch, { recursive: true, force: true })
+  if (madeRc) rmSync(RC, { force: true })
+})
 
 // A stand-in for macOS `security`: items live in $FAKE_KEYCHAIN, one per line.
 const FAKE_SECURITY = `#!/bin/sh
