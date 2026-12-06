@@ -5,10 +5,26 @@
 import { randomBytes } from 'crypto'
 import { firebaseAdmin } from './app'
 import type { IdentityProvider, VerifiedIdentity } from '../../identity'
+import { log } from '../../log'
 
 type Auth = ReturnType<ReturnType<typeof firebaseAdmin>['auth']>
 /** The part of Firebase Auth that email sign-in uses (a stub in tests). */
-export type EmailSignInAuth = Pick<Auth, 'getUserByEmail' | 'createUser' | 'updateUser' | 'revokeRefreshTokens' | 'createCustomToken'>
+export type EmailSignInAuth = Pick<Auth, 'getUserByEmail' | 'getUser' | 'createUser' | 'updateUser' | 'revokeRefreshTokens' | 'createCustomToken'>
+
+type AuthUser = Awaited<ReturnType<Auth['getUser']>>
+
+/** What a maker could have left on an account that signs in some other way. */
+function leftovers(user: AuthUser) {
+  const providers = user.providerData.map((p) => p.providerId)
+  return {
+    // The phone goes by `phoneNumber: null`; naming it in providersToUnlink as
+    // well is refused by the Admin SDK.
+    unlink: providers.filter((p) => p !== 'password' && p !== 'phone'),
+    phone: Boolean(user.phoneNumber),
+    factors: Boolean(user.multiFactor?.enrolledFactors?.length),
+    password: providers.includes('password'),
+  }
+}
 
 /**
  * Email sign-in (#4840): find or make the account for a proven address and
@@ -16,7 +32,8 @@ export type EmailSignInAuth = Pick<Auth, 'getUserByEmail' | 'createUser' | 'upda
  *
  * An UNVERIFIED account with the address may have been made by someone else,
  * waiting for its owner to arrive (account pre-hijacking). The proven holder
- * takes it over, and nothing its maker set survives (0.7.0 review M1):
+ * takes it over, and its sign-in methods and profile are reset (0.7.0 review
+ * M1):
  * - every other sign-in provider is unlinked (a Google account or phone the
  *   maker linked would otherwise land in the same uid, now with a verified
  *   email);
@@ -24,8 +41,14 @@ export type EmailSignInAuth = Pick<Auth, 'getUserByEmail' | 'createUser' | 'upda
  * - its display name and photo are cleared;
  * - a password nobody knows replaces any set;
  * - every earlier session ends.
+ *
+ * **No window to re-link** (0.7.0 re-review m1, #4910): the account is
+ * disabled and its sessions revoked BEFORE it is stripped, so a maker holding
+ * a live session cannot link a provider in between; the strip reads the
+ * account afresh, is checked once more, and the account is enabled last.
+ * Records the platform keeps under the uid (its account token) stay with it.
  */
-export async function signInByEmailWith(auth: EmailSignInAuth, email: string) {
+export async function signInByEmailWith(auth: EmailSignInAuth, email: string, { note = (line: string) => log.info(line) } = {}) {
   const existing = await auth.getUserByEmail(email).catch((e) => {
     if ((e as { code?: string }).code === 'auth/user-not-found') return null
     throw e
@@ -36,20 +59,28 @@ export async function signInByEmailWith(auth: EmailSignInAuth, email: string) {
   }
   if (existing.disabled) throw Object.assign(new Error('this account is disabled'), { code: 'auth/user-disabled' })
   if (!existing.emailVerified) {
-    const providers = existing.providerData.map((p) => p.providerId)
-    // The phone goes by `phoneNumber: null`; naming it in providersToUnlink as
-    // well is refused by the Admin SDK.
-    const unlink = providers.filter((p) => p !== 'password' && p !== 'phone')
-    await auth.updateUser(existing.uid, {
-      emailVerified: true,
-      displayName: null,
-      photoURL: null,
-      ...(unlink.length ? { providersToUnlink: unlink } : {}),
-      ...(existing.phoneNumber ? { phoneNumber: null } : {}),
-      ...(existing.multiFactor?.enrolledFactors?.length ? { multiFactor: { enrolledFactors: null } } : {}),
-      ...(providers.includes('password') ? { password: randomBytes(32).toString('base64url') } : {}),
-    })
-    await auth.revokeRefreshTokens(existing.uid)
+    const uid = existing.uid
+    await auth.updateUser(uid, { disabled: true })
+    await auth.revokeRefreshTokens(uid)
+    const strip = (left: ReturnType<typeof leftovers>) =>
+      auth.updateUser(uid, {
+        ...(left.unlink.length ? { providersToUnlink: left.unlink } : {}),
+        ...(left.phone ? { phoneNumber: null } : {}),
+        ...(left.factors ? { multiFactor: { enrolledFactors: null } } : {}),
+        ...(left.password ? { password: randomBytes(32).toString('base64url') } : {}),
+      })
+    const first = leftovers(await auth.getUser(uid))
+    await strip(first)
+    // Linked while the first strip ran? Strip once more; the account is still disabled.
+    const second = leftovers(await auth.getUser(uid))
+    if (second.unlink.length || second.phone || second.factors) await strip({ ...second, password: false })
+    await auth.updateUser(uid, { emailVerified: true, displayName: null, photoURL: null, disabled: false })
+    // One line per takeover, never the address (#4914).
+    note(
+      `signin: took over unverified account ${uid}: unlinked ${[...new Set([...first.unlink, ...second.unlink])].join(', ') || 'none'}` +
+        `${first.phone || second.phone ? ', phone removed' : ''}${first.factors || second.factors ? ', second factors removed' : ''}` +
+        `${first.password ? ', password replaced' : ''}, profile cleared, sessions revoked`
+    )
   }
   return { uid: existing.uid, customToken: await auth.createCustomToken(existing.uid), created: false }
 }

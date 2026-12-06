@@ -6,6 +6,12 @@
 
 ### Security
 
+- **Email sign-in's takeover of an unverified account leaves no window to
+  re-link a provider (#4910).** The account is disabled and its sessions
+  revoked before it is stripped, the strip is checked once more, and it is
+  enabled last. Each takeover logs one line (the uid and what was removed,
+  never the address; #4914).
+
 - **Server-side fetches of a caller's URL connect to the address that was
   checked (#4881).** `/outbound` and `/cachedQuery` resolved a name to check it
   was public, then `fetch` resolved it again to connect, so a name answering
