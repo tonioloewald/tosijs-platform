@@ -25,6 +25,7 @@
 import { createHash } from 'crypto'
 import type { CapabilityEntry } from './apply'
 import type { CapabilityDeclaration } from './manifest'
+import { PROCEDURE_DEFAULT_FUEL } from '../procedures/declaration'
 
 /** How long a proposal can be approved. */
 export const PROPOSAL_TTL_MS = 10 * 60 * 1000
@@ -150,6 +151,11 @@ export interface ManifestSummary {
     notes: string[]
   }>
   capabilities: Array<{ name: string; kind: string }>
+  /**
+   * Stored code (D30): everything that decides what it does, shown whole, so
+   * approving a manifest never approves code nobody saw (0.7.0 review M3).
+   */
+  procedures: Array<{ name: string; capabilities: string[]; invoke: string[]; fuel: number; sourceHash: string; source: string; tests: number }>
 }
 
 const rights = (grant: Record<string, unknown>): string => {
@@ -190,11 +196,24 @@ export function summarize(manifest: unknown): ManifestSummary {
     name,
     kind: String(c?.kind ?? '?'),
   }))
+  const procedures = Object.entries((m.procedures ?? {}) as Record<string, any>).map(([name, p]) => {
+    const source = typeof p?.source === 'string' ? p.source : ''
+    return {
+      name,
+      capabilities: Array.isArray(p?.capabilities) ? p.capabilities.map(String) : [],
+      invoke: Array.isArray(p?.invoke) ? p.invoke.map((r: { role?: unknown }) => String(r?.role ?? '?')) : [],
+      fuel: Number.isFinite(p?.fuel) ? Number(p.fuel) : PROCEDURE_DEFAULT_FUEL,
+      sourceHash: createHash('sha256').update(source).digest('hex').slice(0, 32),
+      source,
+      tests: Array.isArray(p?.tests) ? p.tests.length : 0,
+    }
+  })
   return {
     name: String(m.name ?? ''),
     version: String(m.version ?? ''),
     ...(typeof m.description === 'string' ? { description: m.description } : {}),
     collections,
     capabilities,
+    procedures,
   }
 }

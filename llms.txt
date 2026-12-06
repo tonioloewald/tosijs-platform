@@ -102,8 +102,10 @@ loewald.com. Verified against a real deployed host by seven acceptance scripts
 - **A published version's content is immutable.** Re-POSTing the same version is
   normal; re-POSTing different content under the same version is a `409`.
 - **Revoking never drops rows.** Collections become unreachable; documents stay.
-- **v1 is declarative only.** A `functions` key is a hard failure, not an ignored
-  field. Stored ajs is install v2.
+- **Code is `procedures`, and nothing else.** Collections, rules and capabilities are
+  declarative; `procedures` are stored ajs run with only their declared capabilities, installed
+  only when their own tests pass (D30, BETA.md §5e). A `functions` key is a hard failure, not an
+  ignored field.
 - **`envelope: { seq: true }`** assigns a monotonic `_seq` so a replica can resume.
   Opt-in: a total order serialises writes to that collection at roughly one per
   second, through one counter document. **`requireAttribution: true`** refuses a

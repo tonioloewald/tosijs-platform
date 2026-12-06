@@ -478,3 +478,24 @@ test('a shared host with its own site is refused until its rewrites are designed
   writeFileSync(join(dir, '.env.sited'), withHostEnv('', sharedHostEnv('sited-app', 'sync', { site: 'sync-site' })))
   expect(() => hostSettingsOf('sited-app', { alias: 'sited', dir })).toThrow('not supported yet')
 })
+
+describe('every functions deploy makes the outbound log exclusion, or refuses (0.7.0 review M5)', () => {
+  test('firebase.json runs the hook in the functions predeploy, and a shared host inherits it', async () => {
+    const base = JSON.parse(readFileSync(resolve(import.meta.dir, '..', 'firebase.json'), 'utf8'))
+    const fns = Array.isArray(base.functions) ? base.functions : [base.functions]
+    for (const f of fns) expect(f.predeploy).toContain('bun scripts/ensure-log-exclusion.js')
+    const { hostFirebaseConfig } = await import('./sandbox-lib.js')
+    const shared = hostFirebaseConfig(base, { codebase: 'sync', database: 'sync-db', bucket: 'b', site: 'none', shared: true })
+    for (const f of shared.functions) expect(f.predeploy).toContain('bun scripts/ensure-log-exclusion.js')
+  })
+
+  test('the hook: exits 1 without a target or when the sink cannot be made right, 0 when it is', async () => {
+    const { run } = await import('./ensure-log-exclusion.js')
+    const quiet = { say: () => undefined, warn: () => undefined }
+    expect(await run({ env: {}, ...quiet })).toBe(1)
+    expect(await run({ env: { GCLOUD_PROJECT: 'p' }, ensure: async () => { throw new Error('cannot read _Default: 403') }, ...quiet })).toBe(1)
+    const asked = []
+    expect(await run({ env: { GCLOUD_PROJECT: 'p' }, ensure: async (id, fns) => { asked.push([id, fns]); return { present: [], added: fns } }, ...quiet })).toBe(0)
+    expect(asked).toEqual([['p', ['outbound']]])
+  })
+})

@@ -34,3 +34,15 @@ test('the reference pages that still say post say when the names changed', () =>
     expect(readFileSync(join(ROOT, page), 'utf8')).toContain('since 0.4.0 the blog\'s posts and pages are `blog:post`')
   }
 })
+
+// Stored ajs shipped in 0.7.0 as `procedures` (D30). The consumer docs said
+// "declarative only … install v2" for a release after it landed (0.7.0 review M6).
+test('the consumer docs no longer say stored ajs is a later version', () => {
+  const STALE = /install v2|declarative only/i
+  const found = DOCS.flatMap((doc) =>
+    readFileSync(join(ROOT, doc), 'utf8')
+      .split('\n')
+      .flatMap((line, i) => (STALE.test(line) ? [`${doc}:${i + 1}: ${line.trim()}`] : []))
+  )
+  expect(found).toEqual([])
+})

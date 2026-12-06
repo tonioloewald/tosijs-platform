@@ -39,7 +39,6 @@ import { handleGen, GEN_SECRETS } from './gen'
 import { handleRoom } from './room-endpoint'
 import { handleOutbound } from './outbound'
 import { handleSignin } from './signin'
-import { handleRun } from './procedures/run-endpoint'
 
 export interface Endpoint {
   handler: Handler
@@ -56,6 +55,12 @@ export interface Endpoint {
  * rooms does not use Firebase.
  */
 export const HOST_ONLY_ENDPOINTS = ['room']
+
+/**
+ * `/run`, loaded on its first request: it brings tjs-lang's VM and Apple's
+ * library, which no other endpoint needs at cold start (0.7.0 review M4).
+ */
+const lazyRun: Handler = async (req, res) => (await import('./procedures/run-endpoint')).handleRun(req, res)
 
 export const ENDPOINTS = {
   doc: { handler: handleDoc },
@@ -80,7 +85,7 @@ export const ENDPOINTS = {
   signin: { handler: handleSignin },
   // Installed stored procedures (D30): the first piece of the universal
   // stored-ajs endpoint. Apple's OCSP check can take seconds.
-  run: { handler: handleRun, timeoutSeconds: 60 },
+  run: { handler: lazyRun, timeoutSeconds: 60 },
   // Game rooms (D26); their sockets are the host's (adapters/bun/rooms-socket.ts).
   room: { handler: handleRoom },
   // A proofread rewrites the whole post; a long one takes Gemini over a minute.

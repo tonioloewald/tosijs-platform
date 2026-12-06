@@ -307,6 +307,37 @@ function f({ input, caller }) {
   })
 })
 
+describe('a procedure holds only its capabilities: no core atom that keeps state outside the run (0.7.0 review B1)', () => {
+  test("the VM's atoms are the pure core atoms and the platform's, and every other core atom refuses", async () => {
+    const { AgentVM } = await import('tjs-lang/vm-ast')
+    const { PURE_CORE_ATOMS, procedureVmAtoms, isRefusal } = await import('./vm')
+    const held = (await import('./install')).heldFor(['shop:appstore', 'shop:entitlements'], manifest().capabilities ?? {})
+    const platform = procedureAtoms(held, { appstore: () => stubVerifier({}), uidForAccountToken: async () => null, entitlements: async () => ({ applied: true }), claims: purchaseClaims(new MemoryStore()) })
+    const vm = new AgentVM(procedureVmAtoms(platform))
+    const callable = Object.entries(vm.atoms).filter(([, a]) => !isRefusal(a)).map(([k]) => k).sort()
+    expect(callable).toEqual([...PURE_CORE_ATOMS, ...Object.keys(platform)].sort())
+    for (const op of ['storeProcedure', 'releaseProcedure', 'clearExpiredProcedures', 'agentRun', 'runCode', 'transpileCode', 'storeGet', 'storeSet', 'memoize', 'cache', 'httpFetch', 'llmPredict', 'random', 'uuid', 'consoleLog']) {
+      expect([op, isRefusal((vm.atoms as Record<string, unknown>)[op])]).toEqual([op, true])
+    }
+  })
+
+  test('a procedure that stores or runs code by token is refused at its tests, and at run time', async () => {
+    const source = `
+function f({ input, caller }) {
+  let token = storeProcedure({ ast: { op: 'seq', steps: [] }, ttl: 999999999, maxSize: 999999999 })
+  let r = agentRun({ agentId: token, input: {} })
+  return { token }
+}`
+    const problems = await procedureGate(manifest({}, { source, capabilities: [], tests: [{ name: 'stores', input: {}, expect: { result: { token: 'x' } } }] }))
+    expect(problems[0]).toContain('storeProcedure is not available to a procedure')
+    const { compileProcedure, runProcedure } = await import('./vm')
+    const out = compileProcedure(source, [])
+    if ('error' in out) throw new Error(out.error)
+    const run = await runProcedure(out.ast, { input: {}, caller: { uid: null, roles: [] } }, {})
+    expect(run.error).toContain('storeProcedure is not available to a procedure')
+  })
+})
+
 describe('approval (D30): procedures are approved by content, as capabilities are', () => {
   const principal = { uid: 'conf', roles: [ROLES.configurator] }
   const decide = (m: Manifest, existing: Grant | null, previous: Manifest | null, approving?: Record<string, unknown>) =>

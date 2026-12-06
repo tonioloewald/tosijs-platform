@@ -90,13 +90,15 @@ const platformOnly = has('platform') || settings.shared
 
 // ── the request logs this host must not keep (#4841) ────────────────────────
 // `outbound` promises no record of what it read or for whom, and Cloud Run logs
-// every request's URL. So the project's _Default sink drops its request log,
-// made and checked here, before the function can serve; no exclusion, no deploy.
+// every request's URL. So the project's _Default sink drops its request log.
+// The functions predeploy hook makes it (scripts/ensure-log-exclusion.js), on
+// every deploy path; here it is only READ, so an unreadable sink refuses early
+// and a deploy refused below has changed nothing (0.7.0 review M5).
 {
   try {
-    const { present, added } = await lib.ensureRequestLogExclusion(projectId, lib.UNLOGGED_FUNCTIONS, { dryRun })
+    const { present, added } = await lib.ensureRequestLogExclusion(projectId, lib.UNLOGGED_FUNCTIONS, { dryRun: true })
     for (const f of present) console.log(`   ok  ${f}: request log excluded at the _Default sink`)
-    for (const f of added) console.log(`   ${dryRun ? 'would exclude' : 'excluded'} ${f}'s request log at the _Default sink`)
+    for (const f of added) console.log(`   ${f}'s request log will be excluded at the _Default sink by the predeploy hook`)
   } catch (e) {
     console.error(`\nRefusing to deploy to ${projectId}: ${e.message}\n`)
     process.exit(1)

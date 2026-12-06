@@ -20,7 +20,7 @@ import type { Store } from '../collections/store'
 import { decideInstall, type Grant, type InstallDecision } from './apply'
 import { commitInstall } from './install-store'
 import type { CapabilityDeclaration, Manifest } from './manifest'
-import { procedureApprovals, procedureGate } from '../procedures/install'
+import { procedureApprovals } from '../procedures/approvals'
 
 export interface OperatorInstallInput {
   manifest: Manifest
@@ -72,7 +72,7 @@ export async function installAsOperator(
     ? await store.get(`manifest/${manifest.name}@${existing.activeVersion}`)
     : null
   // The D12 gate holds for the operator too: a procedure whose tests fail is not installed.
-  const failing = manifest.procedures ? await procedureGate(manifest) : []
+  const failing = manifest.procedures ? await (await import('../procedures/install')).procedureGate(manifest) : []
   if (failing.length) throw new Error(`${manifest.name}@${manifest.version} refused: ${failing.join('; ')}`)
   const decision = operatorInstall({
     manifest,

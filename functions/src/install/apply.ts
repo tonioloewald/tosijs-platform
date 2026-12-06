@@ -40,7 +40,7 @@ import {
   type ValidateManifestOptions,
 } from './manifest'
 import { canonical } from './manifest-identity'
-import { procedureApprovals } from '../procedures/install'
+import { procedureApprovals } from '../procedures/approvals'
 import type { ProcedureApproval } from '../procedures/declaration'
 
 export interface Grant {

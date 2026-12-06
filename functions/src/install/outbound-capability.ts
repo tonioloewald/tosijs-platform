@@ -129,6 +129,8 @@ export function refusedUrl(refuse: OutboundRefuse | undefined, url: URL): string
   return null
 }
 
+const READ_KEYS = ['kind', 'accept', 'maxBytes', 'perHostPerMinute', 'host', 'refuse', 'access']
+
 const wholeIn = (value: unknown, min: number, max: number) =>
   Number.isInteger(value) && (value as number) >= min && (value as number) <= max
 
@@ -136,6 +138,11 @@ const wholeIn = (value: unknown, min: number, max: number) =>
 export function outboundProblems(cap: Record<string, unknown>, where: string): string[] {
   if (cap.accept === undefined) return []
   const problems: string[] = []
+  // Closed once it says what it reads: a misspelt `host` or `refuse` would
+  // otherwise install as no pin and no refusal (0.7.0 review).
+  for (const key of Object.keys(cap)) {
+    if (!READ_KEYS.includes(key)) problems.push(`${where}.${key}: not a field of an outbound read (${READ_KEYS.join(', ')})`)
+  }
   const { accept, maxBytes, perHostPerMinute, host, refuse } = cap
   if (
     !Array.isArray(accept) ||

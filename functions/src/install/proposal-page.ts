@@ -89,6 +89,20 @@ export function proposalPage(proposal: Proposal | null, state: ProposalState | '
         .map((c) => `<li><code>${escape(c.name)}</code> — ${escape(c.kind)}</li>`)
         .join('')}</ul></section>`
     : ''
+  // Stored code, shown whole: what it holds, who may call it, its budget and
+  // its source (D30; 0.7.0 review M3).
+  const procedures = s.procedures.length
+    ? `<section><h2>Code it installs (procedures)</h2>${s.procedures
+        .map(
+          (p) => `<section><h3><code>${escape(p.name)}</code></h3><ul>
+<li>holds: ${p.capabilities.length ? p.capabilities.map((c) => `<code>${escape(c)}</code>`).join(', ') : 'no capabilities'}</li>
+<li>may be called by: ${escape(p.invoke.join(', ') || 'nobody')}</li>
+<li>fuel per run: ${escape(p.fuel)}; ${escape(p.tests)} test(s), run before it installs</li>
+<li>source sha256: <code>${escape(p.sourceHash)}</code></li></ul>
+<details open><summary>Source</summary><pre><code>${escape(p.source)}</code></pre></details></section>`
+        )
+        .join('')}</section>`
+    : ''
 
   return `${head(`Install ${s.name}`)}
 <main>
@@ -100,6 +114,7 @@ export function proposalPage(proposal: Proposal | null, state: ProposalState | '
   ${s.description ? `<p>${escape(s.description)}</p>` : ''}
   ${collections}
   ${capabilities}
+  ${procedures}
   <p class="muted">Request expires ${escape(proposal.expiresAt)}. Installing makes these collections reachable under
      exactly these rules. It deletes nothing.</p>
   <div class="row">
@@ -135,7 +150,7 @@ const call = (action, data, authed) => fetch('/install?action=' + action, {
 }).then(async (r) => ({ ok: r.ok, status: r.status, body: await r.json().catch(() => ({})) }))
 
 const describe = (b) => {
-  if (b.status === 'needs-approval') return ['This upgrade adds capabilities: ' + (b.added || []).map((c) => c.name).join(', ') + '. Installing approves them.']
+  if (b.status === 'needs-approval') return ['This upgrade adds or changes: ' + (b.added || []).map((c) => c.name).join(', ') + ' (a "procedure" is stored code, shown above). Installing approves them.']
   if (b.status === 'unchanged') return ['This exact version is already installed. Installing changes nothing.']
   if (b.from) return ['This UPGRADES ' + b.name + ' from ' + b.from + ' to ' + b.version + '.']
   return ['This is a NEW install of ' + b.name + ' ' + b.version + '.']

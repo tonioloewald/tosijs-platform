@@ -115,6 +115,22 @@ describe('fetching follows redirects only to public addresses', () => {
     const { fetchImpl } = scripted({ 'https://public.example/a': redirect('/a') })
     await expect(fetchPublic('https://public.example/a', { lookup, fetch: fetchImpl })).rejects.toThrow('redirects')
   })
+
+  test("the caller's hop policy sees every URL, numbered, and a refused one is never asked", async () => {
+    const { asked, fetchImpl } = scripted({
+      'https://public.example/a': redirect('/b'),
+      'https://public.example/b': redirect('https://other.example/c'),
+      'https://other.example/c': Response.json({ ok: 1 }),
+    })
+    const seen: string[] = []
+    const hopPolicy = (url: URL, hop: number) => {
+      seen.push(`${hop} ${url.hostname}`)
+      return url.hostname === 'other.example' ? 'not that host' : null
+    }
+    await expect(fetchPublic('https://public.example/a', { lookup, fetch: fetchImpl, hopPolicy })).rejects.toThrow('not that host')
+    expect(seen).toEqual(['0 public.example', '1 public.example', '2 other.example'])
+    expect(asked).toEqual(['https://public.example/a', 'https://public.example/b'])
+  })
 })
 
 describe('a response is read only up to a cap', () => {

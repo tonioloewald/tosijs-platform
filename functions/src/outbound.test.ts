@@ -320,6 +320,30 @@ describe('GET /outbound', () => {
     expect(redirected.fetched).toEqual([FEED_URL])
   })
 
+  test('a redirect answers to the host pin, the access rules and the per-host limit, as the first URL does (0.7.0 review M2)', async () => {
+    const VICTIM = 'https://victim.example/feed.xml'
+    const off = harness(
+      { [FEED_URL]: { status: 302, headers: { location: VICTIM } }, [VICTIM]: { body: RSS } },
+      { capabilities: { 'longtime:feeds': { ...FEEDS, host: 'feeds.example' } } }
+    )
+    expect((await call(off.handler, { capability: 'longtime:feeds', url: FEED_URL })).status).toBe(403)
+    expect(off.fetched).toEqual([FEED_URL])
+
+    const conditioned = harness(
+      { [FEED_URL]: { status: 302, headers: { location: VICTIM } }, [VICTIM]: { body: RSS } },
+      { capabilities: { 'longtime:feeds': { ...FEEDS, access: [{ role: 'public', use: { visible: { field: 'host', op: 'eq', value: 'feeds.example' } } }] } } }
+    )
+    expect((await call(conditioned.handler, { capability: 'longtime:feeds', url: FEED_URL })).status).toBe(403)
+    expect(conditioned.fetched).toEqual([FEED_URL])
+
+    // Distinct redirectors all pointing at one victim: it is fetched at most perHostPerMinute times.
+    const routes: Record<string, Route> = { [VICTIM]: { body: RSS } }
+    for (let i = 0; i < 5; i++) routes[`https://r${i}.example/feed.xml`] = { status: 302, headers: { location: VICTIM } }
+    const flood = harness(routes, { capabilities: { 'longtime:feeds': { ...FEEDS, perHostPerMinute: 2 } } })
+    for (let i = 0; i < 5; i++) await call(flood.handler, { capability: 'longtime:feeds', url: `https://r${i}.example/feed.xml` })
+    expect(flood.fetched.filter((u) => u === VICTIM)).toHaveLength(2)
+  })
+
   test('the size cap, the upstream status, and the capability host', async () => {
     const small = harness({ [FEED_URL]: { body: RSS + ' '.repeat(100) } }, { capabilities: { 'longtime:feeds': { ...FEEDS, maxBytes: 50 } } })
     expect((await call(small.handler, { capability: 'longtime:feeds', url: FEED_URL })).status).toBe(413)

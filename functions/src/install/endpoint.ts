@@ -30,7 +30,7 @@ rather than for a few seconds.
 import { PAGE_HEADERS } from '../page-csp'
 import type { Handler } from '../http'
 import { log } from '../log'
-import { randomBytes } from 'crypto'
+import { createHash, randomBytes } from 'crypto'
 import { unenforcedKeywords } from 'tosijs-schema'
 import { denied, proposalState, type Proposal } from './proposal'
 import { approveProposal, proposeManifest, type InstallResult, type ProposalStore } from './proposal-handler'
@@ -58,7 +58,6 @@ import {
   type Manifest,
   type CapabilityDeclaration,
 } from './manifest'
-import { procedureGate } from '../procedures/install'
 import { ManifestConflict } from './manifest-identity'
 import { commitInstall, updateProposalIf } from './install-store'
 import { createDocument, newDocId } from '../collections/store'
@@ -67,6 +66,8 @@ import { fail, noStore } from '../errors'
 
 const MANIFESTS = 'manifest'
 const GRANTS = 'grant'
+
+const sourceHashOf = (source: string): string => createHash('sha256').update(source).digest('hex').slice(0, 32)
 
 const validateOptions = {
   unenforced: (schema: unknown) =>
@@ -134,6 +135,8 @@ export async function runInstall(input: {
   // (the gate needs its capabilities to make sense).
   const m = manifest as Manifest
   if (m.procedures && validateManifest(manifest, validateOptions).length === 0) {
+    // On first use: the gate loads tjs-lang's VM (0.7.0 review M4).
+    const { procedureGate } = await import('../procedures/install')
     const failing = await procedureGate(m)
     if (failing.length) {
       return {
@@ -171,7 +174,7 @@ export async function runInstall(input: {
     if (!dryRun) {
       await commit(decision.records)
       log.info(
-        `install: ${name} parked pending approval of ${decision.added.length} capability request(s)`
+        `install: ${name} parked pending approval of ${decision.added.length} capability or procedure change(s)`
       )
     }
     // 202: recorded, deliberately not applied. The grant still names the
@@ -190,7 +193,7 @@ export async function runInstall(input: {
         ...(dryRun ? { from } : {}),
         note:
           'nothing changed. re-POST with `approving` set to exactly these ' +
-          'capabilities to apply the upgrade.',
+          'capabilities and procedures ("procedure <name>": stored code) to apply the upgrade.',
       },
     }
   }
@@ -437,6 +440,12 @@ export const handleInstall: Handler = async (request, response: Response) => {
               version: g.activeVersion,
               status: g.status,
               capabilities: g.capabilities ?? [],
+              procedures: Object.fromEntries(
+                Object.entries(g.procedures ?? {}).map(([key, p]) => [
+                  key.replace(/^procedure /, ''),
+                  { capabilities: p.capabilities, invoke: p.invoke.map((r) => r.role), fuel: p.fuel, sourceHash: sourceHashOf(p.source) },
+                ])
+              ),
             }
           }),
         })

@@ -129,6 +129,17 @@ export function hostOverLimit(capability: string, host: string, perMinute: numbe
 
 export const forgetOutboundLimits = (): void => hostWindows.clear()
 
+/** Why a redirect to `next` is refused under `cap`, or null. */
+export function hopRefusal(capability: string, cap: OutboundRead, who: UserRoles | null, next: URL, at: number): string | null {
+  const host = next.hostname.toLowerCase()
+  if (cap.host && host !== cap.host) return `a redirect left ${cap.host}, the only host this capability reads`
+  if (!admits(cap, who, { url: next.toString(), host })) return 'a redirect went where this capability does not admit you'
+  const refused = refusedUrl(cap.refuse, next)
+  if (refused) return refused
+  if (hostOverLimit(capability, host, cap.perHostPerMinute, at)) return 'a redirect went to a host asked too often this minute'
+  return null
+}
+
 // --- reading the body ------------------------------------------------------
 
 /** The body's first bytes as text, decoded as its byte-order mark says. */
@@ -257,7 +268,11 @@ export function outboundHandler(deps: OutboundDeps): Handler {
       upstream = await fetchPublic(url, {
         ...deps.fetchOptions,
         ports: OUTBOUND_PORTS,
-        refuse: (hop) => refusedUrl(cap.refuse, hop),
+        // Every redirect answers to the same rules as the URL asked for: the
+        // host pin, the access rules (with the hop's own url and host), what
+        // the declaration refuses, and the per-host limit (0.7.0 review M2).
+        // Hop 0 was checked above, with answers of its own.
+        hopPolicy: (next, hop) => (hop === 0 ? null : hopRefusal(capability, cap, who, next, now())),
         maxRedirects: OUTBOUND_MAX_REDIRECTS,
         hopTimeoutMs: OUTBOUND_HOP_TIMEOUT_MS,
         timeoutMs: (OUTBOUND_MAX_REDIRECTS + 1) * OUTBOUND_HOP_TIMEOUT_MS,

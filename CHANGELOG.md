@@ -13,6 +13,11 @@
 - A host on its own project deploys a new public function, `run`, and a shared
   host gets it too (it is a platform function). The provisioner makes it
   publicly invocable like the others.
+- Every functions deploy, by any path (`bun run deploy`, `initial-deploy`,
+  `deploy-functions`, a plain `firebase deploy`), now runs
+  `scripts/ensure-log-exclusion.js` as a predeploy hook. It makes the
+  `outbound` log exclusion or refuses the deploy, so gcloud must be signed in
+  as a project owner.
 
 ### Added
 

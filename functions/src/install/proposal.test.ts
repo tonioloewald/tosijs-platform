@@ -110,7 +110,7 @@ describe('summarize — what the approver reads', () => {
     expect(s.capabilities).toEqual([{ name: 'x:mail', kind: 'email' }])
   })
   test('malformed input is described, not thrown on', () => {
-    expect(summarize(null)).toEqual({ name: '', version: '', collections: [], capabilities: [] })
+    expect(summarize(null)).toEqual({ name: '', version: '', collections: [], capabilities: [], procedures: [] })
     expect(summarize({ collections: { a: null } }).collections[0]).toMatchObject({ name: 'a', access: [] })
   })
 })
@@ -150,6 +150,7 @@ describe('the approval page with a hostile manifest (0.4.0 review T11)', () => {
       description: evil,
       collections: { [evil]: { blob: { maxBytes: 1, contentTypes: [evil] }, unique: [evil], access: [{ role: evil, read: 'ALL' }] } },
       capabilities: { [evil]: { kind: evil } },
+      procedures: { [evil]: { source: evil, capabilities: [evil], invoke: [{ role: evil }], tests: [] } },
     })
     const html = proposalPage(p, 'pending', evil)
     // The page's own module script is the only script; the payload never opens one.
@@ -162,3 +163,22 @@ describe('the approval page with a hostile manifest (0.4.0 review T11)', () => {
   })
 })
 
+describe('the approval page shows stored code whole (0.7.0 review M3)', () => {
+  test("each procedure's name, what it holds, who may call it, its fuel, and its source", async () => {
+    const { proposalPage } = await import('./proposal-page')
+    const source = "function notification({ input, caller }) {\n  let n = appstoreNotification({ signedPayload: input.signedPayload })\n  return { seen: true }\n}"
+    const p = ok({
+      manifest: 1,
+      name: 'shop',
+      version: '1.0.0',
+      collections: {},
+      capabilities: { 'shop:appstore': { kind: 'appstore' } },
+      procedures: { 'shop:appstore-notification': { source, capabilities: ['shop:appstore'], invoke: [{ role: 'public' }], fuel: 1500, tests: [{}, {}] } },
+    })
+    const html = proposalPage(p, 'pending', 'req-1')
+    for (const expected of ['shop:appstore-notification', 'Code it installs', 'shop:appstore', 'may be called by: public', 'fuel per run: 1500', '2 test(s)', 'source sha256', 'appstoreNotification({ signedPayload: input.signedPayload })']) {
+      expect([expected, html.includes(expected)]).toEqual([expected, true])
+    }
+    expect(summarize(p.manifest).procedures[0]).toMatchObject({ name: 'shop:appstore-notification', invoke: ['public'], fuel: 1500, tests: 2 })
+  })
+})

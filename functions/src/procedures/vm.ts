@@ -9,13 +9,20 @@
  *   parser), with the procedure's atoms and nothing else: no clock, no random
  *   source, no fetch, no model. Fuel-metered, with a deadline and per-atom
  *   call quotas.
+ * - **Only pure core atoms.** tjs-lang's VM merges its own core atoms into
+ *   every VM, and some keep state outside the run (`storeProcedure`,
+ *   `agentRun` by token, `memoize`, the store atoms) whether or not a
+ *   capability is passed. A procedure gets the core atoms that compute on data
+ *   already in the run (`PURE_CORE_ATOMS`), its capabilities' atoms, and for
+ *   every other core atom, one that refuses (0.7.0 review B1). A core atom
+ *   tjs-lang adds later is refused until it is listed here.
  * - **Test** (`testProcedure`): each test runs on the same VM with the
  *   platform's mocks, and its own fuel. A procedure installs only when all
  *   pass.
  */
 import { createHash } from 'crypto'
 import { transpile } from 'tjs-lang/lang'
-import { AgentVM } from 'tjs-lang/vm-ast'
+import { AgentVM, defineAtom } from 'tjs-lang/vm-ast'
 import { PROCEDURE_DEFAULT_FUEL, PROCEDURE_MAX_SOURCE_BYTES, type ProcedureCaller, type ProcedureDeclaration, type ProcedureTest } from './declaration'
 import { atomSignatures, mockAtoms, MockMismatch, type Atoms, type Held } from './atoms'
 
@@ -29,6 +36,44 @@ export const PROCEDURE_QUOTAS: Record<string, number> = {
 }
 
 export type Ast = Record<string, unknown>
+
+/**
+ * The core atoms a procedure may use: control flow, variables, and operations
+ * on data already in the run (tjs-lang marks each `effects: 'pure'`). Listed
+ * by name, so an atom tjs-lang adds is refused until someone reads it.
+ */
+export const PURE_CORE_ATOMS: readonly string[] = [
+  'seq', 'evaluate', 'if', 'while', 'return', 'try', 'Error',
+  'varSet', 'varAssign', 'constSet', 'varGet', 'varsImport', 'varsLet', 'varsExport', 'scope', 'callLocal',
+  'map', 'filter', 'reduce', 'find', 'push', 'len', 'split', 'join', 'template', 'regexMatch',
+  'pick', 'omit', 'merge', 'keys', 'jsonParse', 'jsonStringify', 'hash',
+]
+
+const refusals = new WeakSet<object>()
+const refusalOf = (op: string) => {
+  const atom = defineAtom(
+    op,
+    undefined,
+    undefined,
+    async () => {
+      throw new Error(`${op} is not available to a procedure: it can do only what its capabilities give it (D30)`)
+    },
+    { effects: 'pure', resolveInputs: false, docs: 'Refused: not a procedure capability.' }
+  )
+  refusals.add(atom)
+  return atom
+}
+/** Is this atom one of the refusals? (Tests.) */
+export const isRefusal = (atom: unknown): boolean => typeof atom === 'object' && atom !== null && refusals.has(atom)
+
+let coreNames: string[] | null = null
+/** What a procedure's VM is built from: pure core atoms, `atoms`, and a refusal for every other core atom. */
+export function procedureVmAtoms(atoms: Atoms): Atoms {
+  coreNames ??= Object.keys(new AgentVM({}).atoms)
+  const refused: Atoms = {}
+  for (const op of coreNames) if (!PURE_CORE_ATOMS.includes(op) && !(op in atoms)) refused[op] = refusalOf(op)
+  return { ...refused, ...atoms }
+}
 
 export const sourceHash = (source: string): string => createHash('sha256').update(source).digest('hex').slice(0, 32)
 
@@ -70,7 +115,7 @@ export async function runProcedure(
   atoms: Atoms,
   { fuel = PROCEDURE_DEFAULT_FUEL, timeoutMs = PROCEDURE_TIMEOUT_MS }: { fuel?: number; timeoutMs?: number } = {}
 ): Promise<RunOutcome> {
-  const vm = new AgentVM(atoms)
+  const vm = new AgentVM(procedureVmAtoms(atoms))
   const run = await vm.run(ast as never, args, {
     fuel,
     timeoutMs,

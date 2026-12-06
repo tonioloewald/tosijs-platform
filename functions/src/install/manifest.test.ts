@@ -521,6 +521,12 @@ describe('outbound in its read form (#4841)', () => {
     expect(cap({ ...READ, host: 'http://feeds.example' }).join()).toContain('.host')
   })
 
+  test('once it says what it reads, the declaration is closed: a misspelt key is refused, not ignored', () => {
+    expect(cap({ ...READ, hots: 'feeds.example' }).join()).toContain('.hots: not a field of an outbound read')
+    expect(cap({ ...READ, refuses: { hosts: ['patreon.com'] } }).join()).toContain('.refuses: not a field')
+    expect(cap({ host: 'api.github.com', whatever: 1 })).toEqual([])
+  })
+
   test('refuse (#4872): lists of plain lowercase strings, nothing else', () => {
     expect(cap({ ...READ, refuse: { hosts: ['patreon.com'], queryNames: ['auth', 'access_token'], pathSegments: ['private'] } })).toEqual([])
     expect(cap({ ...READ, refuse: [] }).join()).toContain('.refuse:')

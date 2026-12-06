@@ -235,9 +235,13 @@ Rules worth knowing before you write one:
 - **`access` is an ARRAY, not a role-keyed object.** Grants are joined as a
   lattice, so order is meaningless; the array makes that explicit. Holding more
   roles never grants less.
-- **v1 is declarative only.** A `functions` key is a hard failure, not an
-  ignored field — silently dropping the executable half of your manifest and
-  reporting success is the worst available outcome. Stored ajs is install v2.
+- **Code is `procedures`, and nothing else.** Collections, rules and
+  capabilities are declarative. The one executable part is `procedures`: stored
+  ajs that runs with only the capabilities it declares and installs only when
+  its own tests pass ([§5e](#5e-stored-procedures-and-purchases-from-the-app-store),
+  D30). A `functions` key is a hard failure, not an ignored field — silently
+  dropping the executable half of your manifest and reporting success is the
+  worst available outcome.
 - **Schemas are checked for keywords the validator silently ignores.** If your
   schema uses one, the install is refused rather than accepted-and-unenforced.
 - **`derive` fills fields on each write**, in order: `slug` (`to`, `from`,
@@ -630,6 +634,9 @@ Your site then calls
     checked again: at most 5, 10 s a hop;
   - `host` (optional) pins it to one host.
   - never a URL carrying a user name or password.
+  - **every redirect answers to the same rules as the URL asked for:** the
+    `host` pin, the `access` rules (with the redirect's own url and host), what
+    `refuse` lists, and `perHostPerMinute`, counted for the host redirected to.
 - **What it never fetches (`refuse`, optional):** private feeds, as your app
   defines them. A match answers `403` before anything is fetched, and every
   redirect is checked again:
@@ -700,8 +707,10 @@ roles resolve as for any signed-in person.
   has an account.
 - **New and unverified accounts:** a new address gets an account, created
   verified. An unverified account with the address is taken over by whoever
-  proves it, which stops account pre-hijacking: any password on it is replaced,
-  and its sessions end.
+  proves it, which stops account pre-hijacking. Nothing its maker set
+  survives: every other sign-in provider (a linked Google account, a phone) is
+  unlinked, second factors and the profile's name and photo are cleared, any
+  password is replaced, and its sessions end.
 - **Turning it on:** it's off until the host has a sender. Set one in
   `functions/.env.<alias>`:
   - `EMAIL_SENDER=test` sends nothing. It keeps each message in `system:outbox`
@@ -761,8 +770,11 @@ A whole working example, with its tests, is `functions/src/procedures/procedures
   `{ input, caller }`: `input` is the body, `caller` is `{ uid, roles }` (uid
   null when anonymous). The caller is for the procedure's own decisions; it
   never adds to what the procedure can do.
-- **What it can do:** its capabilities' atoms, and nothing else: no clock, no
-  random source, no network, no model. Runs are fuel-metered (`fuel`, default
+- **What it can do:** its capabilities' atoms and tjs-lang's pure core atoms
+  (control flow, variables, operations on data in the run), and nothing else:
+  no clock, no random source, no network, no model, and none of tjs-lang's
+  atoms that keep state outside the run (`storeProcedure`, `agentRun`,
+  `memoize`, the store atoms), which refuse. Runs are fuel-metered (`fuel`, default
   1000, at most 5000; a typical run costs about 20).
 - **Tests are the gate:** at least one, and the install is refused unless they
   all pass. They run on the platform's mocks: `given` is what each atom answers,
