@@ -10,7 +10,8 @@ import { join, resolve } from 'path'
 import { hostSettings } from '../shared/host'
 import { hostBucket, hostFirestore } from './adapters/firebase/app'
 import { identity, setIdentityProvider, type IdentityProvider } from './identity'
-import { rolesClaimSync } from './utilities'
+import { getUserRoles, rolesClaimSync, type AuthenticatedRequest } from './utilities'
+import { setDataStoreProvider, type DataStoreProvider } from './datastore'
 
 const SHARED = { HOST_DATABASE: 'podcast-sync', HOST_BUCKET: 'podcast-app-sync', HOST_CODEBASE: 'sync', HOST_SITE: 'none' }
 
@@ -117,11 +118,53 @@ describe("a shared host never touches the project's Auth claims (0.6.0 review M4
     }
   })
 
+  test('getUserRoles itself never writes a claim on a shared host (the call site, 0.6.0 re-review MD)', async () => {
+    // The real resolver, with a stub identity and a stub store: a signed-in
+    // `ada` holding `admin`. Unshared, her roles reach the claim; shared, never.
+    const savedIdentity = identity()
+    const writes: string[] = []
+    setIdentityProvider({
+      ...savedIdentity,
+      verifyIdToken: async () => ({ uid: 'ada', email: 'ada@example.test', email_verified: true }) as never,
+      customClaims: async () => ({}),
+      setCustomClaims: async (uid: string) => void writes.push(uid),
+    } as IdentityProvider)
+    const role = { _id: 'r-ada', _path: 'role/r-ada', userIds: ['ada'], roles: ['admin'] }
+    const store = {
+      get: async () => null,
+      set: async () => undefined,
+      delete: async () => undefined,
+      query: async (collection: string) => (collection === 'role' ? [{ path: role._path, data: role }] : []),
+      transaction: async () => undefined,
+      async* scan() {
+        // the role lookup never scans
+      },
+    }
+    const previous = setDataStoreProvider({ store, storeFor: () => store, computedBackend: () => ({}) } as unknown as DataStoreProvider)
+    const ask = () => getUserRoles({ headers: { authorization: 'Bearer test' } } as unknown as AuthenticatedRequest)
+    try {
+      Object.assign(process.env, SHARED)
+      expect((await ask()).roles).toContain('admin')
+      expect(writes).toEqual([])
+      for (const key of Object.keys(SHARED)) delete process.env[key]
+      await ask()
+      expect(writes).toEqual(['ada'])
+    } finally {
+      setIdentityProvider(savedIdentity)
+      setDataStoreProvider(previous)
+    }
+  })
+
   test('the doors to project-wide Auth: who may call it, and why', () => {
     // Auth is one user pool per project, shared by the app and every host in it.
     // DOORS lists each file allowed through each door, with the reason.
     const DOORS: Array<[RegExp, Record<string, string>]> = [
       [/\.auth\(\)/, { 'src/adapters/firebase/identity.ts': 'the identity port: verifying tokens and reading claims' }],
+      [/getAuth\(|firebase-admin\/auth/, {
+        'src/claim-page.ts': "the browser's own sign-in on the claim page (the client SDK, the user's session)",
+        'src/install/proposal-page.ts': "the browser's own sign-in on the install consent page",
+        'src/auth/consent-page.ts': "the browser's own sign-in on the agent consent page",
+      }],
       [/setCustomClaims\(|setCustomUserClaims\(/, {
         'src/adapters/firebase/identity.ts': 'the port itself',
         'src/utilities.ts': 'the roles claim sync, which rolesClaimSync turns off on a shared host',

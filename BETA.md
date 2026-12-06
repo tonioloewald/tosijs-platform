@@ -84,8 +84,10 @@ What the deploy and the provisioner check first, and refuse on:
   and refuse if any of ours is already the app's (`doc`, `docs`, `user`,
   `hello`, `claim`, `install`, `token`, `authorize`, `blob`).
 - **Whose database this is.** The database the deploy would write must carry
-  this host's marker, even under `--i-own-this-host`. A host whose `.env` went
-  missing would otherwise aim at the app's (default) database.
+  this host's marker, naming its alias, even under `--i-own-this-host`. A host
+  whose `.env` went missing would otherwise aim at the app's (default)
+  database. Every other script that writes to a host (claims, resets,
+  migrations, seeding, URL signing) checks the same marker by the same rule.
 - **Half-shared settings.** Set all four or none: a named database with the
   default codebase would still delete the app's functions.
 - **Existing resources.** An existing database or bucket of the chosen name is

@@ -9,8 +9,16 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs
 import { tmpdir } from 'os'
 import { join, resolve } from 'path'
 import {
+  databaseFlag,
   deployRefusal,
   functionTakeovers,
+  hostEnv,
+  hostRefusal,
+  listFunctions,
+  ownProjectEvidence,
+  ownProjectRefusal,
+  preDeployRefusals,
+  resetCommand,
   HOST_STORAGE_TARGET,
   hostDatabaseOf,
   hostFirebaseConfig,
@@ -126,7 +134,8 @@ describe('what --shared records', () => {
 test('no script reaches the (default) database by name, except the two that must', () => {
   // The provisioner creates the default database for a host that owns its
   // project; the emulator seeder only ever runs against demo projects.
-  const allowed = new Set(['scripts/provision-sandbox.js', 'scripts/seed-emulators.js'])
+  // sandbox-lib: ownProjectEvidence reads (default) to tell whether an own-project host may take it.
+  const allowed = new Set(['scripts/provision-sandbox.js', 'scripts/seed-emulators.js', 'scripts/sandbox-lib.js'])
   const files = execFileSync('git', ['ls-files', 'scripts'], { cwd: ROOT, encoding: 'utf8' })
     .split('\n')
     .filter((f) => /\.(js|ts)$/.test(f) && !f.endsWith('.test.ts') && !allowed.has(f))
@@ -172,7 +181,7 @@ test("no script reaches the project's default bucket, or runs a Firestore CLI co
       .forEach((line, i) => {
         if (/^\s*(\*|\/\/)/.test(line)) return
         const at = `${file}:${i + 1}: ${line.trim()}`
-        if (/firestore:(delete|indexes|databases|export|import)/.test(line) && !line.includes('--database')) hits.push(at)
+        if (/firestore:(delete|indexes|databases|export|import)/.test(line) && !/--database|databaseFlag\(/.test(line)) hits.push(at)
         if (/defaultBucket\(|\.appspot\.com|\.firebasestorage\.app/.test(line) && !(file in DEFAULT_BUCKET_OK)) hits.push(at)
         if (/ensureSignedUrlCors\(/.test(line) && !/bucket/.test(line) && !/^export /.test(line.trim())) hits.push(at)
       })
@@ -219,4 +228,174 @@ describe('whether deploy.js may deploy to a host (0.6.0 review M1)', () => {
     expect(deployRefusal({ ...base, marker: { purpose: 'platform-sandbox', alias: 'sync' }, iOwnThisHost: false })).toBeNull()
     expect(deployRefusal({ ...base, projectId: 'prod', marker: null, iOwnThisHost: false })).toBeNull()
   })
+})
+
+describe('the reset command runs in a shell (0.6.0 re-review MA)', () => {
+  test.each(['(default)', 'sctest'])('--database %s passes sh -n', (database) => {
+    const command = resetCommand({ database, alias: 'sandbox' })
+    expect(command).toContain(`--database '${database}'`)
+    // sh -n parses without running: an unquoted (default) is a syntax error.
+    execFileSync('sh', ['-n', '-c', command])
+  })
+
+  test('a database id that is not one is refused before it reaches a shell', () => {
+    expect(() => databaseFlag("x'; rm -rf ~")).toThrow('not a database id')
+  })
+})
+
+describe('the one host rule (0.6.0 re-review MB)', () => {
+  const base = { projectId: 'p', productionId: 'prod', alias: 'sync', database: '(default)' }
+  const mine = { purpose: 'consumer', alias: 'sync' }
+
+  test("a missing .env resolves to (default), which carries another host's marker: a reset is refused, whatever the flags", () => {
+    expect(hostRefusal({ ...base, marker: { purpose: 'platform-sandbox', alias: 'sandbox' }, need: 'platform-sandbox', iOwnThisHost: true })).toContain('belongs to host "sandbox"')
+  })
+
+  test('no marker, a marker naming no alias, or another alias: refused even with --i-own-this-host', () => {
+    expect(hostRefusal({ ...base, marker: null, iOwnThisHost: true })).toContain('no host marker')
+    expect(hostRefusal({ ...base, marker: { purpose: 'consumer', alias: null }, iOwnThisHost: true })).toContain('names no alias')
+    expect(hostRefusal({ ...base, marker: { purpose: 'consumer', alias: 'other' }, iOwnThisHost: true })).toContain('belongs to host "other"')
+  })
+
+  test('the flag overrides a consumer marker for ordinary work, never for a wipe', () => {
+    expect(hostRefusal({ ...base, marker: mine, iOwnThisHost: true })).toBeNull()
+    expect(hostRefusal({ ...base, marker: mine, iOwnThisHost: false })).toContain('consumer')
+    expect(hostRefusal({ ...base, marker: mine, iOwnThisHost: true, need: 'platform-sandbox' })).toContain('not platform-sandbox')
+  })
+
+  test('production: exempt from the marker rule, never wiped', () => {
+    expect(hostRefusal({ ...base, projectId: 'prod', marker: null })).toBeNull()
+    expect(hostRefusal({ ...base, projectId: 'prod', marker: null, need: 'platform-sandbox' })).toContain('production')
+  })
+
+  // Scripts that write to a host, and those allowed not to call the guard, with why.
+  const NO_GUARD: Record<string, string> = {
+    'scripts/sandbox-lib.js': 'the library that holds the guard',
+    'scripts/provision-sandbox.js': 'makes the host: ownProjectRefusal and preDeployRefusals instead (pinned below)',
+    'scripts/seed-emulators.js': 'emulator demo projects only',
+    'scripts/audit-host.js': 'reads only (accounts:query is a POST that reads)',
+    'scripts/backup-firestore.js': 'reads the host; writes only local files',
+    'scripts/backup-storage.js': 'reads the host; writes only local files',
+    'scripts/cli-login.js': "talks to the host's own API as a signed-in user; the host's RBAC decides",
+    'scripts/restore-firestore.js': "writes through the host's own API as a signed-in user; the host's RBAC decides",
+    'scripts/compare-render.js': 'reads only',
+    'scripts/deploy-rooms-host.ts': 'the rooms host, not a Firebase project',
+    'scripts/kill-ports.js': 'local processes only',
+    'scripts/module-graph.js': 'reads a deployed site',
+    'scripts/verify-rooms.ts': 'the rooms host, not a Firebase project',
+  }
+  const WRITES = /resetCommand\(|firestore:delete|'(PATCH|POST|DELETE)'|method: '(PATCH|POST|DELETE)'|\.(set|update|delete|create|commit)\(|setCustomUserClaims|:commit|:batchWrite|deploy -P|fsq\(/
+  const GUARD = /assertHost\(|assertProbeAllowed\(|preDeployRefusals\(/
+  const scripts = () =>
+    execFileSync('git', ['ls-files', 'scripts'], { cwd: ROOT, encoding: 'utf8' })
+      .split('\n')
+      .filter((f) => /\.(js|ts)$/.test(f) && !f.endsWith('.test.ts'))
+
+  test('every script that writes to a host calls the guard, or is listed with a reason', () => {
+    const unguarded = scripts().filter((f) => {
+      const src = readFileSync(join(ROOT, f), 'utf8')
+      return WRITES.test(src) && !GUARD.test(src) && !(f in NO_GUARD)
+    })
+    expect(unguarded).toEqual([])
+  })
+
+  test('no script lets --i-own-this-host skip the marker read; the flag only reaches the guard', () => {
+    const hits: string[] = []
+    for (const f of scripts()) {
+      readFileSync(join(ROOT, f), 'utf8')
+        .split('\n')
+        .forEach((line, i) => {
+          if (/^\s*(\*|\/\/)/.test(line)) return
+          if (/if\s*\(\s*!?\s*(has\(\s*'i-own-this-host'\s*\)|[\w.]+\.includes\(\s*'--i-own-this-host'\s*\))/.test(line)) hits.push(`${f}:${i + 1}: ${line.trim()}`)
+        })
+    }
+    expect(hits).toEqual([])
+  })
+})
+
+describe('an own-project provisioning needs a project that is ours or empty (0.6.0 re-review MC)', () => {
+  const empty = { marker: { found: false }, data: { found: false }, functions: { found: false }, hosting: { found: false }, bucket: { found: false } }
+
+  test('ours, or provably empty: proceed', () => {
+    expect(ownProjectRefusal({ ...empty, marker: { found: true, alias: 'sandbox' } }, 'sandbox')).toBeNull()
+    expect(ownProjectRefusal(empty, 'fresh')).toBeNull()
+  })
+
+  test("another host's marker, or anything already there, or anything unknown: refused", () => {
+    expect(ownProjectRefusal({ ...empty, marker: { found: true, alias: 'sandbox' } }, 'other')).toContain('host "sandbox"')
+    expect(ownProjectRefusal({ ...empty, functions: { found: true, where: 'europe-west1/functions/feed' } }, 'x')).toContain('feed')
+    expect(ownProjectRefusal({ ...empty, hosting: { found: true } }, 'x')).toContain('Hosting release')
+    expect(ownProjectRefusal({ ...empty, bucket: { unknown: '500' } }, 'x')).toContain('could not check')
+    expect(ownProjectRefusal({ ...empty, marker: { unknown: '403' } }, 'x')).toContain('cannot tell')
+  })
+
+  test('the evidence: an API never enabled is an absence; any other failure is unknown', async () => {
+    const disabled = { ok: false, status: 403, json: { error: { details: [{ reason: 'SERVICE_DISABLED' }] } } }
+    const apiFn = async (_m: string, url: string) =>
+      url.includes('cloudfunctions') ? { ok: false, status: 500, json: {} } : disabled
+    const e = await ownProjectEvidence('p', { apiFn })
+    expect(e.marker.found).toBe(false)
+    expect(e.data.found).toBe(false)
+    expect(e.functions.unknown).toContain('500')
+    expect(ownProjectRefusal(e, 'x')).toContain('could not check functions')
+  })
+})
+
+describe('the deploy checks, as both scripts call them (0.6.0 re-review MD)', () => {
+  test('listFunctions: a function with no codebase label is default\'s, and every page is read', async () => {
+    const pages: Record<string, unknown> = {
+      '': { functions: [{ name: 'projects/p/locations/r/functions/doc' }], nextPageToken: 't2' },
+      t2: { functions: [{ name: 'projects/p/locations/r/functions/feed', labels: { 'firebase-functions-codebase': 'app' } }] },
+    }
+    const apiFn = async (_m: string, url: string) => ({ ok: true, status: 200, json: pages[new URL(url).searchParams.get('pageToken') ?? ''] })
+    expect(await listFunctions('p', 'r', { apiFn })).toEqual([
+      { id: 'doc', codebase: 'default' },
+      { id: 'feed', codebase: 'app' },
+    ])
+  })
+
+  test('preDeployRefusals: the host rule and the takeover check together', () => {
+    const args = { projectId: 'p', productionId: 'prod', alias: 'sync', iOwnThisHost: true, database: 'sync', ids: ['doc'], codebase: 'sync', region: 'r' }
+    expect(preDeployRefusals({ ...args, marker: { purpose: 'consumer', alias: 'sync' }, listing: [] })).toEqual([])
+    expect(preDeployRefusals({ ...args, marker: null, listing: [{ id: 'doc', codebase: 'default' }] })).toHaveLength(2)
+  })
+
+  test('deploy.js and the provisioner call them before any firebase deploy', () => {
+    for (const [file, guards] of [
+      ['scripts/deploy.js', ['preDeployRefusals(']],
+      ['scripts/provision-sandbox.js', ['ownProjectRefusal(', 'preDeployRefusals(']],
+    ] as const) {
+      const src = readFileSync(join(ROOT, file), 'utf8')
+      const firstDeploy = src.indexOf('deploy -P')
+      expect(firstDeploy).toBeGreaterThan(-1)
+      for (const guard of guards) {
+        expect([file, guard, src.indexOf(guard) > -1 && src.indexOf(guard) < firstDeploy]).toEqual([file, guard, true])
+      }
+    }
+  })
+
+  test('and act on what they say: a refusal ends the run', () => {
+    // Calling the check and ignoring its answer was a mutation no test saw.
+    expect(readFileSync(join(ROOT, 'scripts/deploy.js'), 'utf8')).toMatch(
+      /const refusals = lib\.preDeployRefusals\(\{[\s\S]*?\}\)\s*\n\s*if \(refusals\.length\) \{\s*\n[^\n]*\n\s*process\.exit\(1\)/
+    )
+    const provision = readFileSync(join(ROOT, 'scripts/provision-sandbox.js'), 'utf8')
+    expect(provision).toMatch(/const refusals = preDeployRefusals\(\{[\s\S]*?\}\)\s*\n\s*if \(refusals\.length\) throw new Error/)
+    expect(provision).toMatch(/const refusal = ownProjectRefusal\(await ownProjectEvidence\(projectId\), ALIAS\)\s*\n\s*if \(refusal\) throw new Error/)
+  })
+
+  test('hostEnv reads export lines and inline comments as the CLI does', () => {
+    const dir = mkdtempSync(join(scratch, 'env-export-'))
+    writeFileSync(
+      join(dir, '.env.exp'),
+      'export HOST_DATABASE=sync # its own\nexport HOST_BUCKET=app-sync\n  export HOST_CODEBASE = sync\nHOST_SITE="none"\n'
+    )
+    expect(hostEnv('exp-proj', { alias: 'exp', dir })).toEqual({ HOST_DATABASE: 'sync', HOST_BUCKET: 'app-sync', HOST_CODEBASE: 'sync', HOST_SITE: 'none' })
+  })
+})
+
+test('a shared host with its own site is refused until its rewrites are designed (0.6.0 re-review)', () => {
+  const dir = mkdtempSync(join(scratch, 'env-site-'))
+  writeFileSync(join(dir, '.env.sited'), withHostEnv('', sharedHostEnv('sited-app', 'sync', { site: 'sync-site' })))
+  expect(() => hostSettingsOf('sited-app', { alias: 'sited', dir })).toThrow('not supported yet')
 })

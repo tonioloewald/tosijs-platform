@@ -81,6 +81,10 @@ import {
   readHostMarker,
   listFunctions,
   functionTakeovers,
+  preDeployRefusals,
+  ownProjectEvidence,
+  ownProjectRefusal,
+  productionProjectId as productionId,
   ensureSignedUrlCors,
   run,
   capture,
@@ -255,22 +259,15 @@ async function main() {
     SETTINGS = hostSettingsOf(projectId, { alias: ALIAS })
   }
 
-  // --- Whose project is this? (0.6.0 review M1) ------------------------------
-  // A host that owns its project writes (default). If (default) already holds
-  // data and no marker of ours, it is someone else's, an app's, and this run
-  // (say, a re-run whose --shared settings went missing) would deploy deny-all
-  // rules and --force indexes over it.
+  // --- Whose project is this? (0.6.0 review M1, re-review MC) ----------------
+  // A host that owns its project writes its (default) database, default bucket,
+  // default codebase and default site. So the project must already be this
+  // host's (its marker, with this alias) or provably empty: data in any
+  // database, functions, a Hosting release or objects in the default bucket
+  // mean it is somebody's, and a lookup that fails is "cannot tell", a refusal.
   if (!SETTINGS.shared) {
-    const marker = await readHostMarker(projectId, '(default)')
-    if (!marker) {
-      const cols = await api('POST', `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents:listCollectionIds`, { pageSize: 5 })
-      if (cols.ok && (cols.json?.collectionIds ?? []).length) {
-        throw new Error(
-          `${projectId}'s (default) database holds data and no host marker of ours, so it is someone else's. ` +
-            'To put a host beside it, provision with --shared <name>.'
-        )
-      }
-    }
+    const refusal = ownProjectRefusal(await ownProjectEvidence(projectId), ALIAS)
+    if (refusal) throw new Error(`${projectId}: ${refusal}`)
   }
 
   // Whose functions would this host take over? (0.6.0 review B1) The CLI
@@ -380,10 +377,18 @@ async function main() {
       }
     } else if (state === 'created') {
       // Marked at once, so a later failure cannot leave an unclaimed database
-      // that a re-run would refuse as someone else's.
-      await api('PATCH', `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${SETTINGS.database}/documents/${encodeURIComponent(HOST_IDENTITY.collection)}/${HOST_IDENTITY.doc}`, {
-        fields: { purpose: { stringValue: 'consumer' }, alias: { stringValue: ALIAS }, at: { stringValue: new Date().toISOString() } },
-      })
+      // that a re-run would refuse as someone else's. The database is created
+      // by a long-running operation, so the write is retried until it is ready,
+      // and a write that never lands stops the run (0.6.0 re-review).
+      let marked = null
+      for (let attempt = 0; attempt < 20; attempt++) {
+        marked = await api('PATCH', `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${SETTINGS.database}/documents/${encodeURIComponent(HOST_IDENTITY.collection)}/${HOST_IDENTITY.doc}`, {
+          fields: { purpose: { stringValue: 'consumer' }, alias: { stringValue: ALIAS }, at: { stringValue: new Date().toISOString() } },
+        })
+        if (marked.ok) break
+        await new Promise((resolve) => setTimeout(resolve, 3000))
+      }
+      if (!marked?.ok) throw new Error(`could not mark the new database ${SETTINGS.database} as this host's: ${marked?.status}`)
     }
   }
   const existing = SETTINGS.shared ? { ok: true, json: {}, skip: true } : await api(
@@ -535,7 +540,42 @@ async function main() {
 
   // --- 5. Deploy ----------------------------------------------------------
   step(5, 'Deploy')
-  await checkTakeovers({ mustList: !dry })
+  // Marked BEFORE the deploy, so the deploy's own checks (preDeployRefusals,
+  // shared with deploy.js) see whose host this is (0.6.0 re-review MD).
+  const purpose = PLATFORM_ONLY ? 'consumer' : 'platform-sandbox'
+  const hostMarker = { purpose, alias: ALIAS }
+  if (!dry) {
+    const marked = await api(
+      'PATCH',
+      `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${SETTINGS.database}/documents/${encodeURIComponent(HOST_IDENTITY.collection)}/${HOST_IDENTITY.doc}`,
+      { fields: { purpose: { stringValue: purpose }, alias: { stringValue: ALIAS }, at: { stringValue: new Date().toISOString() } } }
+    )
+    if (!marked.ok) throw new Error(`could not mark ${SETTINGS.database} as this host's: ${marked.status}`)
+  }
+  {
+    let listing = []
+    try {
+      listing = await listFunctions(projectId, FUNCTIONS_REGION)
+    } catch (e) {
+      if (!dry) throw e
+      console.log(`   could not list functions (${e.message.slice(0, 80)}); a real run refuses here`)
+    }
+    const refusals = preDeployRefusals({
+      projectId,
+      productionId: productionId(),
+      marker: dry ? hostMarker : await readHostMarker(projectId, SETTINGS.database),
+      alias: ALIAS,
+      // The provisioner is making this host: it owns what it marked. The marker
+      // must still name this alias, so it cannot deploy over another host.
+      iOwnThisHost: true,
+      database: SETTINGS.database,
+      listing,
+      ids: takeoverIds,
+      codebase: SETTINGS.codebase,
+      region: FUNCTIONS_REGION,
+    })
+    if (refusals.length) throw new Error(refusals.join(' '))
+  }
   // Point the checkout at the sandbox BEFORE building. Without this the client
   // is built from whatever `src/firebase-config.ts` happens to hold — which is
   // production — and that bundle then gets deployed to the sandbox's hosting,
@@ -583,8 +623,7 @@ async function main() {
   // The verify scripts read this and refuse a `consumer` host (#23). Written
   // before anything else could tempt somebody to probe it.
   step('4a', 'Host identity marker')
-  const purpose = PLATFORM_ONLY ? 'consumer' : 'platform-sandbox'
-  console.log(`   purpose: ${purpose}${dry ? ' [dry-run]' : ''}`)
+  console.log(`   purpose: ${purpose}${dry ? ' [dry-run]' : ''} (written before the deploy)`)
   if (!dry) {
     await api(
       'PATCH',
@@ -689,7 +728,7 @@ async function main() {
       '\nUntil then no human can sign in to the sandbox; public/anonymous paths work.\n' +
       `\nThen:  bun scripts/claim.js --alias ${ALIAS}   # arms the claim for you and opens the page: sign in, click Claim\n` +
       `       bun run use ${ALIAS}     # point this checkout at it\n` +
-      `       bun scripts/reset-sandbox.js --alias ${ALIAS}   # wipe + reseed whenever you want a clean slate\n`
+      (purpose === 'platform-sandbox' ? `       bun scripts/reset-sandbox.js --alias ${ALIAS}   # wipe + reseed whenever you want a clean slate\n` : '')
   )
 }
 

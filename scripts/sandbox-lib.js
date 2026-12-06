@@ -111,16 +111,63 @@ export async function readHostMarker(projectId, database) {
   return { purpose: res.json?.fields?.purpose?.stringValue ?? null, alias: res.json?.fields?.alias?.stringValue ?? null }
 }
 
+/** The host's purpose, or null when its database is unmarked or marked for another alias (0.6.0 re-review MB). */
 export const readHostPurpose = async (projectId, options) => {
   if (!options?.alias) throw new Error(`readHostPurpose(${projectId}): pass the alias the script resolved`)
-  const res = await fetch(
-    `https://firestore.googleapis.com/v1/projects/${projectId}` +
-      `/databases/${hostDatabaseOf(projectId, options)}/documents/${encodeURIComponent(HOST_IDENTITY.collection)}/${HOST_IDENTITY.doc}`,
-    { headers: { Authorization: `Bearer ${token()}` } }
-  )
-  if (!res.ok) return null
-  const json = await res.json().catch(() => null)
-  return json?.fields?.purpose?.stringValue ?? null
+  const marker = await readHostMarker(projectId, hostDatabaseOf(projectId, options))
+  return marker && marker.alias === options.alias ? marker.purpose : null
+}
+
+/**
+ * Whether a script may act on a host, or why not: the ONE rule for every
+ * script that writes to a host (0.6.0 review M1, re-review MB). It was five
+ * copies, and the fix for M1 reached one of them.
+ *
+ * `marker` is read from the database the action touches. A shared host whose
+ * functions/.env is missing or misread falls back to the app's defaults, and
+ * the app's (default) database carries no marker of ours, or another host's.
+ * So:
+ * - no marker, or a marker naming another alias (or none): refused, whatever
+ *   the flags;
+ * - `need: 'platform-sandbox'` (wiping tools): only a platform sandbox;
+ * - otherwise a platform sandbox, or a `consumer` host with --i-own-this-host,
+ *   which overrides that marker only and never the read.
+ * Production is exempt (it has its own guards), except from wiping tools.
+ */
+export function hostRefusal({ projectId, productionId, marker, alias, iOwnThisHost = false, need = 'host', database = '(default)' }) {
+  if (projectId === productionId) return need === 'platform-sandbox' ? `${projectId} is production` : null
+  if (!marker) {
+    return (
+      `Its database ${database} carries no host marker (system:host/identity), so this cannot be shown to be ` +
+      'aimed at a host of ours. A shared host whose functions/.env file is missing or misread looks exactly like this, ' +
+      "aimed at the app's (default) database, so --i-own-this-host does not override it. Provision the host (which marks it), " +
+      `or check functions/.env.${alias}.`
+    )
+  }
+  if (marker.alias !== alias) {
+    return marker.alias
+      ? `Its database ${database} belongs to host "${marker.alias}", not "${alias}". Check functions/.env.${alias}: without its settings this would land on the other host.`
+      : `Its database ${database}'s marker names no alias, so it cannot be shown to be "${alias}"'s. Re-provision the host, which writes the alias into its marker.`
+  }
+  if (marker.purpose === 'platform-sandbox') return null
+  if (need === 'platform-sandbox') return `It is marked \`${marker.purpose}\`, not platform-sandbox: this wipes only throwaway sandboxes.`
+  if (iOwnThisHost) return null
+  return marker.purpose === 'consumer'
+    ? 'It is marked `consumer`: somebody else runs it. If it really is yours: --i-own-this-host'
+    : `It is marked \`${marker.purpose}\`, which this script does not know. If it really is yours: --i-own-this-host`
+}
+
+/** Read the marker of the host's database and refuse (exit 1) if the rule says no. Every writing script calls this. */
+export async function assertHost(projectId, { alias, argv = process.argv, need = 'host' } = {}) {
+  if (!alias) throw new Error(`assertHost(${projectId}): pass the alias the script resolved`)
+  const productionId = productionProjectId()
+  const database = projectId === productionId ? '(default)' : hostDatabaseOf(projectId, { alias })
+  const marker = projectId === productionId ? null : await readHostMarker(projectId, database)
+  const refusal = hostRefusal({ projectId, productionId, marker, alias, iOwnThisHost: argv.includes('--i-own-this-host'), need, database })
+  if (refusal) {
+    console.error(`\nRefusing to run against ${projectId} (${alias}).\n  ${refusal}\n`)
+    process.exit(1)
+  }
 }
 
 /**
@@ -130,28 +177,8 @@ export const readHostPurpose = async (projectId, options) => {
  * existed is unmarked, and one of them turned out to be a consumer's. "I could
  * not tell" must not read as "go ahead".
  */
-export const assertProbeAllowed = async (projectId, { alias, argv = process.argv } = {}) => {
-  // The guard reads the host the script acts on: the alias it resolved, never
-  // one re-derived from argv (0.6.0 review M2).
-  if (!alias) throw new Error(`assertProbeAllowed(${projectId}): pass the alias the script resolved`)
-  if (argv.includes('--i-own-this-host')) return
-  const purpose = await readHostPurpose(projectId, { alias })
-  if (purpose === 'platform-sandbox') return
-  console.error(
-    `\nRefusing to run against ${projectId}.\n\n` +
-      (purpose === 'consumer'
-        ? '  This host is marked `consumer` — somebody is using it. These\n' +
-          '  scripts mint privileged principals, delete role documents and\n' +
-          '  install libraries.\n'
-        : '  This host carries no `system:host/identity` marker, so it cannot be\n' +
-          '  shown to be a throwaway. Unmarked fails closed: every host made\n' +
-          '  before the marker existed is unmarked, and one of them was a\n' +
-          "  consumer's.\n") +
-      '\n  If it really is yours to wreck:\n' +
-      '    --i-own-this-host\n'
-  )
-  process.exit(1)
-}
+/** Refuse to run a destructive probe against somebody else's host: assertHost, kept under its old name for the probes. */
+export const assertProbeAllowed = (projectId, options) => assertHost(projectId, options)
 
 /**
  * The address a PERSON is sent to: the host's own site, never its functions'
@@ -225,6 +252,11 @@ export function hostSettingsOf(projectId, options) {
   }
   if (settings.shared && settings.site === projectId) {
     throw new Error(`HOST_SITE ${projectId} is the project's default site, the app's: use none, or a second site`)
+  }
+  // Its rewrites would reach functions a shared host never deploys, or the
+  // app's of the same name (0.6.0 re-review). Not designed yet: #4847.
+  if (settings.shared && settings.site !== 'none') {
+    throw new Error(`HOST_SITE ${settings.site}: a shared host with its own site is not supported yet (#4847); use none`)
   }
   return settings
 }
@@ -781,44 +813,15 @@ export async function ensureHostBucket(projectId, bucket, location, { dryRun = f
   return state
 }
 
-/**
- * Why deploy.js must not deploy to this host, or null (0.6.0 review M1).
- *
- * `purpose` is the marker read from the database this deploy would write: the
- * shared host's own, or (default). A host with no marker is refused even under
- * --i-own-this-host, because that is what a shared host looks like when its
- * .env file is missing or misread: its settings vanish, the deploy targets
- * (default), and (default) is the app's, which carries no marker of ours.
- * --i-own-this-host overrides only a `consumer` marker; it never skips the read.
- */
-export function deployRefusal({ projectId, productionId, marker, alias, iOwnThisHost, database }) {
-  if (projectId === productionId) return null
-  const purpose = marker?.purpose ?? null
-  // The marker names the host that wrote it. Another alias's marker means this
-  // deploy is aimed at another host's database: what a shared host with a
-  // missing .env looks like in a project where the other host is ours too.
-  if (marker?.alias && marker.alias !== alias) {
-    return `Its database ${database} belongs to host "${marker.alias}", not "${alias}". Check functions/.env.${alias}: without its settings this deploy would land on the other host.`
-  }
-  if (purpose === 'platform-sandbox') return null
-  if (purpose === 'consumer') {
-    return iOwnThisHost ? null : 'It is marked `consumer`: somebody else runs it and deploys it themselves. If it really is yours: --i-own-this-host'
-  }
-  if (purpose) return iOwnThisHost ? null : `It is marked \`${purpose}\`, which this script does not know. If it really is yours: --i-own-this-host`
-  return (
-    `Its database ${database} carries no host marker (system:host/identity), so this deploy cannot be shown to be ` +
-    'aimed at a host of ours. A shared host whose functions/.env file is missing or misread looks exactly like this, ' +
-    "aimed at the app's (default) database, so --i-own-this-host does not override it. Provision the host (which marks it), " +
-    'or check its functions/.env.<alias>.'
-  )
-}
+/** deploy.js's refusal: the shared rule, for a deploy. */
+export const deployRefusal = (args) => hostRefusal({ ...args, need: 'host' })
 
 /** The functions in one region of a project, as [{ id, codebase }]; a function with no codebase label is `default`'s. */
-export async function listFunctions(projectId, region) {
+export async function listFunctions(projectId, region, { apiFn = api } = {}) {
   const found = []
   let pageToken = ''
   do {
-    const res = await api(
+    const res = await apiFn(
       'GET',
       `https://cloudfunctions.googleapis.com/v2/projects/${projectId}/locations/${region}/functions?pageSize=500${pageToken ? `&pageToken=${pageToken}` : ''}`
     )
@@ -837,6 +840,8 @@ export async function listFunctions(projectId, region) {
  * before it looks at the codebase label, so a same-named function of another
  * codebase is silently UPDATED to run our code and relabelled ours. Any id we
  * deploy that exists here under another codebase is refused, by name.
+ * Upstream: drafted in UPSTREAM.md ("firebase-tools: a deploy silently takes
+ * over …"), awaiting the owner's filing. Drop this guard when the CLI refuses.
  */
 export function functionTakeovers(existing, ids, codebase) {
   const ours = new Set(ids.map((id) => id.toLowerCase()))
@@ -852,4 +857,117 @@ export function functionTakeovers(existing, ids, codebase) {
  */
 export async function hostBucketName(projectId, options) {
   return hostSettingsOf(projectId, options).bucket ?? (await defaultBucket(projectId))
+}
+
+/**
+ * `--database '<id>'`, quoted for the shell (0.6.0 re-review MA): an unquoted
+ * `(default)` is a syntax error to /bin/sh, so the reset could not run at all.
+ */
+export function databaseFlag(database) {
+  if (!/^\(default\)$|^[a-z][a-z0-9-]{2,61}[a-z0-9]$/.test(database)) throw new Error(`not a database id: ${JSON.stringify(database)}`)
+  return `--database '${database}'`
+}
+
+/** The command reset-sandbox runs: the host's own database, by alias. */
+export const resetCommand = ({ database, alias }) => `${FIREBASE} firestore:delete --all-collections --force ${databaseFlag(database)} -P ${alias}`
+
+/**
+ * Everything that must hold before a deploy, in one place, so deploy.js and the
+ * provisioner run the same checks and a test can pin that both call it (0.6.0
+ * re-review MD): the host rule on the database the deploy writes, and no
+ * function of another codebase taken over in the region.
+ */
+export function preDeployRefusals({ projectId, productionId, marker, alias, iOwnThisHost, database, listing, ids, codebase, region }) {
+  const refusals = []
+  const host = hostRefusal({ projectId, productionId, marker, alias, iOwnThisHost, need: 'host', database })
+  if (host) refusals.push(host)
+  const takeovers = functionTakeovers(listing, ids, codebase)
+  if (takeovers.length) {
+    refusals.push(
+      `in ${region} this would take over ${takeovers.join(', ')}. A function belongs to one codebase per region: ` +
+        'choose another HOST_REGION for this host, or another name.'
+    )
+  }
+  return refusals
+}
+
+/** Is this API answer a service that was never enabled? Nothing can exist behind it. */
+const serviceDisabled = (res) => res.status === 403 && /SERVICE_DISABLED|has not been used|is disabled/.test(JSON.stringify(res.json ?? {}))
+
+/**
+ * What an own-project provisioning must know about a project before it writes
+ * anything (0.6.0 re-review MC). Each item is `{ found }` (true/false) or
+ * `{ unknown: why }` when the lookup failed for any reason but a confirmed
+ * absence (404, or an API never enabled).
+ */
+export async function ownProjectEvidence(projectId, { apiFn = api } = {}) {
+  const evidence = {}
+  const look = async (name, fn) => {
+    try {
+      evidence[name] = await fn()
+    } catch (e) {
+      evidence[name] = { unknown: String(e.message ?? e).slice(0, 120) }
+    }
+  }
+  const read = async (method, url, body) => {
+    const res = await apiFn(method, url, body)
+    if (res.ok) return res
+    if (res.status === 404 || serviceDisabled(res)) return null
+    throw new Error(`${res.status} from ${url.split('?')[0]}`)
+  }
+  await look('marker', async () => {
+    const res = await read('GET', `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/${encodeURIComponent(HOST_IDENTITY.collection)}/${HOST_IDENTITY.doc}`)
+    return { found: Boolean(res), purpose: res?.json?.fields?.purpose?.stringValue ?? null, alias: res?.json?.fields?.alias?.stringValue ?? null }
+  })
+  await look('data', async () => {
+    const dbs = await read('GET', `https://firestore.googleapis.com/v1/projects/${projectId}/databases`)
+    for (const db of dbs?.json?.databases ?? []) {
+      const id = db.name.split('/').pop()
+      const cols = await read('POST', `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${id}/documents:listCollectionIds`, { pageSize: 5 })
+      const own = (cols?.json?.collectionIds ?? []).filter((c) => c !== HOST_IDENTITY.collection)
+      if (own.length) return { found: true, where: `${id}: ${own.join(', ')}` }
+    }
+    return { found: false }
+  })
+  await look('functions', async () => {
+    const res = await read('GET', `https://cloudfunctions.googleapis.com/v2/projects/${projectId}/locations/-/functions?pageSize=50`)
+    const names = (res?.json?.functions ?? []).map((f) => f.name.split('/').slice(-3).join('/'))
+    return { found: names.length > 0, where: names.slice(0, 5).join(', ') }
+  })
+  await look('hosting', async () => {
+    const res = await read('GET', `https://firebasehosting.googleapis.com/v1beta1/sites/${projectId}/releases?pageSize=1`)
+    return { found: (res?.json?.releases ?? []).length > 0 }
+  })
+  await look('bucket', async () => {
+    const def = await read('GET', `https://firebasestorage.googleapis.com/v1beta/projects/${projectId}/defaultBucket`)
+    const bucket = def?.json?.bucket?.name?.split('/').pop()
+    if (!bucket) return { found: false }
+    const objs = await read('GET', `https://storage.googleapis.com/storage/v1/b/${bucket}/o?maxResults=1&fields=items(name)`)
+    return { found: (objs?.json?.items ?? []).length > 0, where: bucket }
+  })
+  return evidence
+}
+
+/**
+ * Why an own-project provisioning must not proceed, or null (0.6.0 re-review
+ * MC). It writes (default), the default bucket, the default codebase and the
+ * default site, so the project must be this host's already (its marker, with
+ * this alias) or provably empty. Anything else is somebody's, and "could not
+ * tell" is a refusal, not a pass.
+ */
+export function ownProjectRefusal(evidence, alias) {
+  const marker = evidence.marker
+  if (marker?.unknown) return `cannot tell whose project this is (marker: ${marker.unknown})`
+  if (marker?.found) {
+    return marker.alias === alias ? null : `its (default) database is host "${marker.alias ?? 'unnamed'}"'s, not "${alias}"'s`
+  }
+  const problems = []
+  for (const [name, label] of [['data', 'data in its databases'], ['functions', 'functions'], ['hosting', 'a Hosting release'], ['bucket', 'objects in its default bucket']]) {
+    const item = evidence[name]
+    if (item?.unknown) problems.push(`could not check ${label} (${item.unknown})`)
+    else if (item?.found) problems.push(`it has ${label}${item.where ? ` (${item.where})` : ''}`)
+  }
+  return problems.length
+    ? `this project is not empty and carries no marker of ours: ${problems.join('; ')}. To put a host beside an app, provision with --shared <name>.`
+    : null
 }

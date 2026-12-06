@@ -33,7 +33,7 @@
  * flipping the switch onto an unseeded or stale registry makes collections
  * inaccessible.
  */
-import { readRc, token, parseArgs, productionProjectId, hostDatabaseOf } from './sandbox-lib.js'
+import { readRc, token, parseArgs, productionProjectId, hostDatabaseOf, assertHost } from './sandbox-lib.js'
 
 const { has, val } = parseArgs(process.argv)
 // --emulator: seed the LOCAL Firestore emulator (what `bun seed` calls), so the
@@ -54,6 +54,8 @@ if (isProduction && !has('production')) {
   console.error(`Refusing: "${alias}" is PRODUCTION (${projectId}). Add --production to confirm.`)
   process.exit(2)
 }
+// The one host rule (0.6.0 re-review MB).
+if (!EMULATOR) await assertHost(projectId, { alias })
 
 const { PLATFORM_CONFIGS } = await import('../functions/src/collections/seed-configs.ts')
 const { platformDocId, PLATFORM_REGISTRY_COLLECTION } = await import(

@@ -35,7 +35,7 @@
 import fs from 'fs'
 import path from 'path'
 import { randomBytes } from 'crypto'
-import { resolveSandbox, projectRoot, parseArgs, hostDatabaseOf } from './sandbox-lib.js'
+import { resolveSandbox, projectRoot, parseArgs, hostDatabaseOf, assertHost } from './sandbox-lib.js'
 
 const { has, val } = parseArgs(process.argv)
 const ALIAS = val('alias') ?? 'sandbox'
@@ -43,6 +43,8 @@ const ROLE = val('role') ?? 'owner'
 const EXPORT = has('export')
 
 const { projectId } = resolveSandbox(ALIAS)
+// The one host rule (0.6.0 re-review MB).
+await assertHost(projectId, { alias: ALIAS })
 
 const configPath = path.join(projectRoot, 'src', `firebase-config.${ALIAS}.ts`)
 const apiKey = (

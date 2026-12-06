@@ -20,6 +20,8 @@ if (!projectId) {
   process.exit(2)
 }
 const dry = has('dry-run')
+// The one host rule: the marker of the database this touches (0.6.0 re-review MB).
+await lib.assertHost(projectId, { alias })
 const { account, changed } = await lib.grantSelfSigning(projectId, { dryRun: dry, region: lib.hostRegion(projectId, { alias }) })
 console.log(
   `${projectId}: ${account} ` +

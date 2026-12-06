@@ -59,14 +59,7 @@
 import fs from 'fs'
 import path from 'path'
 import { execSync } from 'child_process'
-import {
-  resolveSandbox,
-  productionProjectId,
-  homeBackupRoot,
-  token,
-  parseArgs,
-  hostDatabaseOf,
-} from './sandbox-lib.js'
+import { resolveSandbox, productionProjectId, homeBackupRoot, token, parseArgs, hostDatabaseOf, assertHost } from './sandbox-lib.js'
 import { planRepair, applyPlan } from './migrate-schema-residue.js'
 import { movedPageData } from './blog-collections-lib.js'
 
@@ -217,6 +210,8 @@ async function writeDoc(projectId, tok, collection, id, data) {
 
 async function main() {
   const { projectId } = resolveSandbox(ALIAS)
+  // The one host rule (0.6.0 re-review MB).
+  await assertHost(projectId, { alias: ALIAS, need: 'platform-sandbox' })
   const prod = productionProjectId()
   const snapshot = latestSnapshot(prod)
   if (!snapshot) {

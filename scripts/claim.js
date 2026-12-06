@@ -33,13 +33,8 @@ if (!projectId) {
   console.error(`No project for alias "${alias}" in .firebaserc`)
   process.exit(2)
 }
-if (!has('i-own-this-host') && projectId !== lib.productionProjectId()) {
-  const purpose = await lib.readHostPurpose(projectId, { alias })
-  if (purpose !== 'platform-sandbox') {
-    console.error(`Refusing to arm a claim on ${projectId} (${purpose ?? 'unmarked'}). If it really is yours: --i-own-this-host`)
-    process.exit(1)
-  }
-}
+// The one host rule: the marker of the database this touches (0.6.0 re-review MB).
+await lib.assertHost(projectId, { alias })
 
 const gcloudAccount = () => {
   try {

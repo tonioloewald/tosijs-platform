@@ -15,7 +15,7 @@
 import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
-import { hostDatabaseOf } from './sandbox-lib.js'
+import { hostDatabaseOf, assertHost } from './sandbox-lib.js'
 // firebase-admin lives under functions/ (npm-managed), not at the root, so it is
 // imported by explicit path — same resolution as scripts/backup-firestore.js.
 // The bare specifier worked only when this script happened to be run from a
@@ -59,6 +59,17 @@ if (!ALIAS) {
   console.error('Error: --project needs --alias, the host to seed (a project can hold more than one)')
   process.exit(1)
 }
+// The alias names the project too, or the two can point at different hosts
+// (0.6.0 re-review): a mismatched --project is refused.
+{
+  const aliased = JSON.parse(fs.readFileSync(path.join(projectRoot, '.firebaserc'), 'utf-8')).projects?.[ALIAS]
+  if (aliased !== PROJECT_ID) {
+    console.error(`Error: alias ${ALIAS} is ${aliased ?? 'no project'}, not ${PROJECT_ID}`)
+    process.exit(1)
+  }
+}
+// The one host rule (0.6.0 re-review MB).
+await assertHost(PROJECT_ID, { alias: ALIAS })
 
 if (!PROJECT_ID) {
   console.error('Error: Could not read project ID from .firebaserc')

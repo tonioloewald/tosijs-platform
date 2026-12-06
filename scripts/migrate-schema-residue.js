@@ -57,7 +57,7 @@
 import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
-import { assertRecentBackup, hostDatabaseOf } from './sandbox-lib.js'
+import { assertRecentBackup, hostDatabaseOf, assertHost } from './sandbox-lib.js'
 import { validate } from 'tosijs-schema'
 
 import { PostSchema } from '../functions/shared/post.ts'
@@ -180,6 +180,8 @@ async function main() {
     console.error('Could not read project ID from .firebaserc')
     process.exit(1)
   }
+  // The one host rule (0.6.0 re-review MB).
+  await assertHost(projectId, { alias: 'default' })
 
   const backup = assertRecentBackup(projectId)
   console.log(

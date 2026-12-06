@@ -66,10 +66,15 @@ const log = (...a) => {
   if (!QUIET) console.log(...a)
 }
 
-const projectId =
-  val('project') ||
-  JSON.parse(fs.readFileSync(path.join(projectRoot, '.firebaserc'), 'utf-8'))
-    .projects?.default
+// The host to back up, by alias (production's is `default`). --alias and
+// --project naming different hosts would write one host's listing into the
+// other's backup (0.6.0 re-review), so a mismatch is refused.
+const ALIAS = val('alias') ?? 'default'
+const projectId = JSON.parse(fs.readFileSync(path.join(projectRoot, '.firebaserc'), 'utf-8')).projects?.[ALIAS]
+if (val('project') && val('project') !== projectId) {
+  console.error(`backup-storage: alias ${ALIAS} is ${projectId ?? 'no project'}, not ${val('project')}`)
+  process.exit(1)
+}
 
 if (!projectId) {
   console.error('backup-storage: could not read project id')
@@ -77,7 +82,7 @@ if (!projectId) {
 }
 
 // The host's own bucket: in a shared project the default one is the app's (0.6.0 review M3).
-const bucket = val('bucket') || (await hostBucketName(projectId, { alias: val('alias') ?? 'default' }))
+const bucket = val('bucket') || (await hostBucketName(projectId, { alias: ALIAS }))
 const backupRoot = path.join(os.homedir(), 'Backups', 'tosijs-platform', projectId)
 const objectsDir = path.join(backupRoot, 'storage', 'objects')
 

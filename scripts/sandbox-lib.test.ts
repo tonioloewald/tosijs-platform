@@ -81,7 +81,8 @@ describe('the destructive command is reachable only through the guard', () => {
     // the file's header prose, which made the first version of this test pass
     // for the wrong reason.
     const guardAt = src.indexOf('resolveSandbox(ALIAS)')
-    const deleteAt = src.indexOf('run(`${FIREBASE} firestore:delete')
+    // The delete is built by resetCommand (sandbox-lib.js) since the 0.6.0 re-review (MA).
+    const deleteAt = src.indexOf('run(resetCommand(')
     expect(guardAt).toBeGreaterThan(-1)
     expect(deleteAt).toBeGreaterThan(-1)
     expect(guardAt).toBeLessThan(deleteAt)
@@ -92,8 +93,10 @@ describe('the destructive command is reachable only through the guard', () => {
     // bypass the .firebaserc indirection the guard depends on. And by the
     // host's own database: without --database the CLI empties (default), which
     // in a shared project is the app's (0.6.0 review M3).
+    // The command itself is built by resetCommand and checked through the shell
+    // in host.test.ts (0.6.0 re-review MA: a regex once pinned a command /bin/sh rejects).
     const src = read('reset-sandbox.js')
-    expect(src).toMatch(/firestore:delete --all-collections --force --database \$\{database\} -P \$\{ALIAS\}/)
+    expect(src).toMatch(/run\(resetCommand\(\{ database, alias: ALIAS \}\)/)
     expect(src).not.toMatch(/firestore:delete[^\n]*\$\{projectId\}/)
   })
 

@@ -62,38 +62,28 @@ try {
 // project-wide secrets (0.6.0 review).
 const platformOnly = has('platform') || settings.shared
 
-// ── whose host is this? ─────────────────────────────────────────────────────
-// Always read, even under --i-own-this-host, from the database this deploy
-// would write (0.6.0 review M1): see deployRefusal.
+// ── may this deploy go ahead? ───────────────────────────────────────────────
+// One call, shared with the provisioner (0.6.0 re-review MD): the host rule on
+// the database this deploy writes, read even under --i-own-this-host (M1), and
+// no same-named function of another codebase in the region, which the CLI
+// would silently take over (B1). Dry run or not.
 {
-  const production = projectId === lib.productionProjectId()
-  const marker = production ? null : await lib.readHostMarker(projectId, settings.database)
-  const purpose = marker?.purpose ?? null
-  const refusal = lib.deployRefusal({
+  const productionId = lib.productionProjectId()
+  const marker = projectId === productionId ? null : await lib.readHostMarker(projectId, settings.database)
+  const refusals = lib.preDeployRefusals({
     projectId,
-    productionId: lib.productionProjectId(),
+    productionId,
     marker,
     alias,
     iOwnThisHost: has('i-own-this-host'),
     database: settings.database,
+    listing: await lib.listFunctions(projectId, settings.region),
+    ids: platformOnly ? lib.PLATFORM_FUNCTIONS : [...lib.PLATFORM_FUNCTIONS, ...lib.SITE_FUNCTIONS],
+    codebase: settings.codebase,
+    region: settings.region,
   })
-  if (refusal) {
-    console.error(`\nRefusing to deploy to ${projectId} (${purpose ?? 'unmarked'}).\n  ${refusal}\n`)
-    process.exit(1)
-  }
-}
-
-// ── whose functions would this deploy replace? ──────────────────────────────
-// The CLI silently takes over a same-named function of another codebase in the
-// same region (0.6.0 review B1), so look first, dry run or not.
-{
-  const ids = platformOnly ? lib.PLATFORM_FUNCTIONS : [...lib.PLATFORM_FUNCTIONS, ...lib.SITE_FUNCTIONS]
-  const takeovers = lib.functionTakeovers(await lib.listFunctions(projectId, settings.region), ids, settings.codebase)
-  if (takeovers.length) {
-    console.error(
-      `\nRefusing to deploy to ${projectId}: in ${settings.region} this would take over ${takeovers.join(', ')}.\n` +
-        '  A function belongs to one codebase per region. Choose another HOST_REGION for this host, or rename the other.\n'
-    )
+  if (refusals.length) {
+    console.error(`\nRefusing to deploy to ${projectId} (${alias}).\n  ${refusals.join('\n  ')}\n`)
     process.exit(1)
   }
 }

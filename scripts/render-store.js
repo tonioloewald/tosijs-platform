@@ -17,6 +17,8 @@ import * as lib from './sandbox-lib.js'
 const { has, val, args } = lib.parseArgs(process.argv)
 const alias = val('alias') ?? 'default'
 const projectId = lib.readRc().projects?.[alias]
+// The one host rule (0.6.0 re-review MB).
+if (projectId) await lib.assertHost(projectId, { alias })
 if (!projectId) throw new Error(`no project for alias ${alias}`)
 const version = val('version') ?? 'r3'
 // 'legacy': the unversioned collection the first prototype used (2026-10-03).

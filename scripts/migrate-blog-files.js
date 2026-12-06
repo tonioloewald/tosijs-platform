@@ -36,13 +36,8 @@ if (!alias) {
 const projectId = lib.readRc().projects?.[alias]
 if (!projectId) throw new Error(`no project for alias "${alias}"`)
 const isProduction = projectId === lib.productionProjectId()
-if (!isProduction && !has('i-own-this-host')) {
-  const purpose = await lib.readHostPurpose(projectId, { alias })
-  if (purpose !== 'platform-sandbox') {
-    console.error(`Refusing to migrate files on ${projectId} (${purpose ?? 'unmarked'}). If it really is yours: --i-own-this-host`)
-    process.exit(1)
-  }
-}
+// The one host rule: the marker of the database this touches (0.6.0 re-review MB).
+await lib.assertHost(projectId, { alias })
 
 const folder = (val('folder') ?? 'blog').replace(/\/+$/, '')
 const area = val('area') ?? 'blog:public'

@@ -34,7 +34,7 @@
  */
 import fs from 'fs'
 import path from 'path'
-import { readRc, productionProjectId, api, parseArgs, assertRecentBackup, hostDatabaseOf } from './sandbox-lib.js'
+import { readRc, productionProjectId, api, parseArgs, assertRecentBackup, hostDatabaseOf, assertHost } from './sandbox-lib.js'
 
 const { has, val, args } = parseArgs(process.argv)
 const planFile = args.find((a) => !a.startsWith('--') && a.endsWith('.json'))
@@ -44,6 +44,8 @@ if (!planFile) {
 }
 const alias = val('alias') ?? 'default'
 const projectId = readRc().projects?.[alias]
+// The one host rule (0.6.0 re-review MB).
+if (projectId) await assertHost(projectId, { alias })
 if (!projectId) throw new Error(`no project for alias ${alias}`)
 const apply = has('apply')
 const base = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${hostDatabaseOf(projectId, { alias })}/documents`

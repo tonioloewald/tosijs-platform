@@ -34,6 +34,7 @@ import path from 'path'
 import crypto from 'crypto'
 import { execSync } from 'child_process'
 import { fileURLToPath } from 'url'
+import { assertHost } from './sandbox-lib.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const projectRoot = path.resolve(__dirname, '..')
@@ -67,6 +68,8 @@ const bucket = val('bucket') || manifest.bucket
 const projectId = JSON.parse(
   fs.readFileSync(path.join(projectRoot, '.firebaserc'), 'utf-8')
 ).projects?.default
+// The one host rule (0.6.0 re-review MB).
+await assertHost(projectId, { alias: 'default' })
 const objectsDir = path.join(
   os.homedir(),
   'Backups',

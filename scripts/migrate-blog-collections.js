@@ -69,13 +69,8 @@ if (isProduction && !has('production')) {
   console.error(`Refusing: "${alias}" is PRODUCTION (${projectId}). Add --production to confirm.`)
   process.exit(2)
 }
-if (!EMULATOR && !isProduction && !has('i-own-this-host')) {
-  const purpose = await lib.readHostPurpose(projectId, { alias })
-  if (purpose !== 'platform-sandbox') {
-    console.error(`Refusing: ${projectId} is ${purpose ?? 'unmarked'}, not this repo's production or a platform sandbox.`)
-    process.exit(2)
-  }
-}
+// The one host rule: the marker of the database this touches (0.6.0 re-review MB).
+if (!EMULATOR) await lib.assertHost(projectId, { alias })
 
 const API = EMULATOR ? 'http://127.0.0.1:8080/v1' : 'https://firestore.googleapis.com/v1'
 const root = `projects/${projectId}/databases/${lib.hostDatabaseOf(projectId, { alias })}/documents`

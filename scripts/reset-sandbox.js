@@ -38,13 +38,13 @@
 
 import readline from 'readline'
 import {
-  FIREBASE,
   resolveSandbox,
   productionProjectId,
   run,
   parseArgs,
   hostDatabaseOf,
-  readHostPurpose,
+  assertHost,
+  resetCommand,
 } from './sandbox-lib.js'
 
 const { has, val } = parseArgs(process.argv)
@@ -70,16 +70,11 @@ const confirm = (question) =>
 async function main() {
   // Throws on anything production-shaped, before we do anything at all.
   const { projectId } = resolveSandbox(ALIAS)
-  // The host's own database (0.6.0 review M3): without --database the CLI
-  // empties (default), which in a shared project is the app's.
+  // The host's own database (0.6.0 review M3), and only a platform sandbox's,
+  // whatever database that is (re-review MB): a host whose .env is missing
+  // resolves to (default), which in a shared project is the app's.
   const database = hostDatabaseOf(projectId, { alias: ALIAS })
-  if (database !== '(default)') {
-    const purpose = await readHostPurpose(projectId, { alias: ALIAS })
-    if (purpose !== 'platform-sandbox') {
-      console.error(`\nRefusing to reset "${ALIAS}": it shares its project and is marked ${purpose ?? 'nothing'}, not platform-sandbox.`)
-      process.exit(1)
-    }
-  }
+  await assertHost(projectId, { alias: ALIAS, need: 'platform-sandbox' })
 
   console.log(
     `\n${dry ? 'DRY RUN' : 'APPLYING'} — reset sandbox "${ALIAS}" (${projectId})`
@@ -101,7 +96,7 @@ async function main() {
   }
 
   console.log('\n[1] Delete all Firestore documents')
-  run(`${FIREBASE} firestore:delete --all-collections --force --database ${database} -P ${ALIAS}`, {
+  run(resetCommand({ database, alias: ALIAS }), {
     dryRun: dry,
   })
 

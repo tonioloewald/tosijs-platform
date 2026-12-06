@@ -23,12 +23,23 @@
   - `deploy.js` deploys it from a generated config naming only those and the
     platform's functions, so the app's rules, indexes and site are out of
     reach.
-  - Both `deploy.js` and the provisioner refuse to start if a function of
-    ours already belongs to another codebase in the region. The firebase CLI
-    itself would silently take it over.
-  - Both also refuse a deploy aimed at a database that doesn't carry this
-    host's marker, even under `--i-own-this-host`, so a missing or misread
-    `.env` can't fall back to deploying over the app.
+  - `deploy.js` and the provisioner run the same checks before any deploy.
+    - No function of ours may already belong to another codebase in the
+      region. The firebase CLI itself would silently take it over.
+    - The database the deploy writes must carry this host's marker, naming
+      its alias. `deploy.js` holds to this even under `--i-own-this-host`.
+      The provisioner marks the host first and refuses a database marked for
+      another one.
+  - Every script that writes to a host checks that host's marker by the same
+    rule. That covers claims, resets, migrations, seeding, URL signing and
+    the test probes. No marker, or another alias's, is refused whatever the
+    flags. `--i-own-this-host` overrides only a `consumer` marker. Resets
+    run only on a platform sandbox. So a missing or misread `.env` can't
+    fall back onto the app's resources.
+  - The provisioner sets up a host that owns its project only if the
+    project is already that host's or provably empty: no data, functions,
+    Hosting release or stored files. Anything it can't check counts as a
+    refusal.
   - The `.env` file is read with the firebase CLI's own grammar.
   - A shared host writes no `roles` claim on the project-wide user pool, and
     its storage rules trust none.
