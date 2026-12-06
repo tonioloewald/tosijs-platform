@@ -10,9 +10,9 @@
 - The deploy now also adds an exclusion for the `outbound` function's request
   log to the project's `_Default` log sink. It refuses to deploy if it can't.
   The account deploying needs `logging.sinks.update`, which owners have.
-- A host on its own project deploys a new public function, `run`, and a shared
-  host gets it too (it is a platform function). The provisioner makes it
-  publicly invocable like the others.
+- Three new public functions: `outbound`, `signin` and `run`. A host on its
+  own project deploys them, and a shared host gets them too (they are platform
+  functions). The provisioner makes them publicly invocable like the others.
 - Every functions deploy, by any path (`bun run deploy`, `initial-deploy`,
   `deploy-functions`, a plain `firebase deploy`), now runs
   `scripts/ensure-log-exclusion.js` as a predeploy hook. It makes the
@@ -46,7 +46,8 @@
   `GET /outbound?capability=<name>&url=<url>` then fetches one public URL. The
   answer is inert text with no CORS header, and only the site, same-origin,
   can read it.
-  - Nothing is stored or logged.
+  - Nothing is stored, and the function's request log is excluded at the
+    project's `_Default` log sink (other sinks are not checked yet).
   - Both deployers exclude the function's request log, or refuse to deploy.
   - It's the first capability the host enforces. An `outbound` declaration
     without `accept` stays inert.
@@ -59,7 +60,9 @@
   `{action: "verify", email, code}`, answers a custom token for
   `signInWithCustomToken`.
   - The code is six digits, good once for 10 minutes, with 5 tries and 5 codes
-    an hour per address. Only hashes are stored.
+    an hour per address. Only hashes of codes are kept for checking; the
+    `test` sender keeps each message, code included, in `system:outbox`,
+    which backups leave out.
   - A new address gets a verified account. An unverified one is taken over by
     its proven holder.
   - It's off until the host names an email sender (`EMAIL_SENDER`). Only `test`

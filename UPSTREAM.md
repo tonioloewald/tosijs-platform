@@ -22,3 +22,18 @@ references.
 The guard that works around it is `functionTakeovers` in `scripts/sandbox-lib.js`, run by
 `deploy.js` and the provisioner before any deploy. Drop the guard only once a released
 firebase-tools refuses this itself, and check that against a live repro.
+
+### tjs-lang: the procedure store and agentRun's token route keep process-global state, ungated
+
+**Filed 2026-12-06** on tjs-lang's board as #4897, from tosijs-platform's 0.7.0 review (B1;
+`reviews/0.7.0-pre-tag-review.md`), against tjs-lang 0.14.2.
+
+`new AgentVM(customAtoms)` merges every core atom. `storeProcedure`, `releaseProcedure`,
+`clearExpiredProcedures` and `agentRun` by token share a module-level store, with a TTL and size
+the guest picks, and no capability gates them. The ask is an `AgentVM` allowlist option, or
+excluding the core atoms, and a capability gate with a ceiling on the store.
+
+The workaround is `procedureVmAtoms` in `functions/src/procedures/vm.ts`. A procedure's VM gets
+the pure core atoms (`PURE_CORE_ATOMS`) and its capabilities' atoms, and every other core atom
+refuses. Keep it even after upstream adds a seam: it is also what makes a core atom tjs-lang adds
+later refused until someone reads it.

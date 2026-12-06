@@ -159,6 +159,8 @@ All Firestore access goes through Cloud Functions, not the client SDK:
 - **`/stored`** - LEGACY file reader: Admin SDK, so `storage.rules` never applies to it; serves only the allowlisted legacy folders (`legacy-storage.ts`, mirrored in `storage.rules`, agreement tested)
 - **`/install`**, **`/claim`**, **`/token`**, **`/authorize`** - Library install, host bootstrap (D16), scoped agent tokens, and the browser loop that issues them (see BETA.md)
 - **`/cachedQuery`** - Fetches a JSON URL for a caller holding a role, cached for 24 h. Only public addresses, checked again on every redirect (`egress.ts`), and at most 1 MB
+- **`/outbound`** - One public RSS/Atom URL fetched for whoever an installed `outbound` capability admits (#4841): sniffed, answered inert, no CORS header, every redirect re-checked against the capability; its request log is excluded at the `_Default` sink by the functions predeploy hook
+- **`/signin`** - Sign-in with an emailed code for apps in a native shell (#4840): `send`, then `verify` → a custom token. Off unless `EMAIL_SENDER` is set (only `test` so far)
 - **`/run`** - Installed stored procedures (D30): ajs from a manifest's `procedures`, run on tjs-lang's `vm-ast` with only its declared capabilities (`appstore`, `entitlement`; `functions/src/procedures/`). Installed only when its own tests pass (D12)
 - **`/sitemap`** - Sitemap generation
 - **`/user`** - User and role management

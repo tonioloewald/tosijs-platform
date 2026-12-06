@@ -27,6 +27,11 @@ describe('selectCollections', () => {
 
   test('a collection nobody has heard of is backed up', () => {
     expect(selectCollections(['virta:files', 'brand-new']).backup).toEqual(['brand-new', 'virta:files'])
+    // 0.7.0: sign-in codes stay out (the test sender's in plain text); account
+    // tokens, purchase claims and entitlements are records a restore needs.
+    const v07 = selectCollections(['system:outbox', 'system:signin', 'system:account', 'system:account-token', 'system:purchase-claim', 'longtime:entitlement'])
+    expect(v07.excluded.map((e) => e.name)).toEqual(['system:outbox', 'system:signin'])
+    expect(v07.backup).toEqual(['longtime:entitlement', 'system:account', 'system:account-token', 'system:purchase-claim'])
   })
 
   test('a future render version is still a cache; a look-alike name is not', () => {
