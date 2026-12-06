@@ -5,6 +5,9 @@
  * rules and storage on their host, so it is written to be read:
  * - the CONFIRMATION CODE first: it must match the terminal that proposed
  *   this, which is what stops a link in a message being approved by reflex;
+ * - STORED CODE first: each procedure's source, linked from a line at the
+ *   top, since it is the part most worth reading (and on a phone, the part
+ *   that otherwise sat below everything else);
  * - EVERYTHING the manifest declares: each collection, each grant, each limit,
  *   each capability — described, never summarised away;
  * - after sign-in, a DRY RUN from the host: new install or upgrade, from which
@@ -100,7 +103,7 @@ export function proposalPage(proposal: Proposal | null, state: ProposalState | '
   // Stored code, shown whole: what it holds, who may call it, its budget and
   // its source (D30; 0.7.0 review M3).
   const procedures = s.procedures.length
-    ? `<section><h2>Code it installs (procedures)</h2>${s.procedures
+    ? `<section id="code"><h2>Code it installs (procedures)</h2>${s.procedures
         .map(
           (p) => `<section><h3><code>${escape(p.name)}</code></h3>${said(p.description, 'What it does')}<ul>
 <li>holds: ${p.capabilities.length ? p.capabilities.map((c) => `<code>${escape(c)}</code>`).join(', ') : 'no capabilities'}</li>
@@ -120,9 +123,10 @@ export function proposalPage(proposal: Proposal | null, state: ProposalState | '
      <span class="code">${escape(proposal.code)}</span><br>
      If you did not just propose this install yourself, do not approve it.</p>
   ${s.description ? `<p>${escape(s.description)}</p>` : ''}
+  ${s.procedures.length ? `<p><strong>It installs code:</strong> ${s.procedures.map((p) => `<code>${escape(p.name)}</code>`).join(', ')}. <a href="#code">Read it first</a>: stored code is the part to check most carefully.</p>` : ''}
+  ${procedures}
   ${collections}
   ${capabilities}
-  ${procedures}
   <p class="muted">Request expires ${escape(proposal.expiresAt)}. Installing makes these collections reachable under
      exactly these rules. It deletes nothing.</p>
   <section><h2>A second opinion</h2>

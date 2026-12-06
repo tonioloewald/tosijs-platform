@@ -256,3 +256,29 @@ describe('GET /install lists each grant, procedures included (#4913)', () => {
     expect(entry.procedures['shop:odd']).toEqual({ capabilities: [], invoke: [], fuel: undefined, sourceHash: null })
   })
 })
+
+describe('stored code comes first on the approval page', () => {
+  test('a line at the top links to the procedures, which come before collections and capabilities', async () => {
+    const { proposalPage } = await import('./proposal-page')
+    const html = proposalPage(
+      ok({
+        manifest: 1,
+        name: 'shop',
+        version: '1.0.0',
+        collections: { 'shop:entitlement': { schema: { type: 'object' }, access: [{ role: 'public', read: 'ALL' }] } },
+        capabilities: { 'shop:verifier': { kind: 'appstore' } },
+        procedures: { 'shop:notify': { source: 'function f({ input, caller }) { return { ok: true } }', capabilities: [], invoke: [{ role: 'public' }], tests: [{}] } },
+      }),
+      'pending',
+      'req-1'
+    )
+    const link = html.indexOf('href="#code"')
+    const code = html.indexOf('id="code"')
+    const collections = html.indexOf('shop:entitlement')
+    const capabilities = html.indexOf('Capabilities it asks for')
+    expect(link).toBeGreaterThan(0)
+    expect(link).toBeLessThan(code)
+    expect(code).toBeLessThan(collections)
+    expect(code).toBeLessThan(capabilities)
+  })
+})
