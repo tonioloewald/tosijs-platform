@@ -4,6 +4,26 @@
 
 ## Unreleased
 
+## 0.6.0 — 2026-12-06
+
+A host can run where its data must stay, and beside an app in that app's own
+Firebase project. You choose the functions' region once, and everything
+follows it (#4844). A host sharing an app's project gets its own database,
+bucket and codebase (#4845). It can't reach the app's functions, data, rules,
+claims or default resources by any route the two pre-tag reviews found. Every
+script that writes to a host now checks that host's marker by one rule. Off-site
+backups are encrypted, and `/cachedQuery` no longer trusts SHA-1.
+
+### Upgrading a host
+
+- **Action:** deploy functions (`bun run deploy`, after `bun run backup`).
+  That is all an existing host needs: with no `HOST_*` settings, it stays where
+  it is and owns its project as before.
+- The `/cachedQuery` fix below takes effect only once functions are deployed.
+- Scripts that write to a host now need its `system:host/identity` marker, with
+  its alias, in the database they touch. Production is exempt. Hosts made by
+  the provisioner carry one already.
+
 ### Added
 
 - A host chooses its functions' region (#4844). `provision-sandbox.js
@@ -61,6 +81,9 @@
   and keys its cache by SHA-256 of the URL instead of SHA-1. SHA-1 collisions
   can be made to order, and two URLs sharing a key were served each other's
   data. Answers cached under the old keys are fetched again once.
+  - **Affected:** every release through 0.5.0, on hosts that deploy the site
+    functions (`cachedQuery` is one). Platform-only hosts don't have it.
+  - **Action:** deploy functions.
 
 ### Repository
 

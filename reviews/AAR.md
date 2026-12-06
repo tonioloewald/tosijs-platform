@@ -2,6 +2,30 @@
 
 Newest first. Facts, not analysis (tosijs-coding-practices releasing.md step 10).
 
+## 0.6.0 — 2026-12-06
+
+- Went well: the feature was proved on the sandbox before review. A second, shared host stood
+  beside the sandbox's own, and each host's deploys were checked to leave the other's
+  functions, rules, indexes and data alone. The claim and the first install ran on the shared
+  host, which has no Hosting. The reviews then found what the sandbox couldn't: a takeover by
+  function name, which the sandbox missed only because the test host picked another region.
+- Didn't: BETA.md asserted that the firebase CLI refuses another codebase's function, and it
+  doesn't. The first remediation fixed one caller of five (M1 reached deploy.js only), and its
+  tests pinned helpers instead of call sites, so reverting a call site stayed green. Each
+  mistake became a class test.
+- Surprised: firebase-tools files an existing function into the deploying codebase by name
+  before it reads the label. And the .env grammar, Auth claims and the default compute account
+  are all project-wide doors a shared host can walk through.
+- Friction: three reviews (pre-tag BLOCK, re-review GO_WITH_FOLLOWUPS, then the re-review's
+  majors fixed with counterfactuals run). The production deploy is blocked by the auto-mode
+  classifier, so the owner runs it.
+- Cycle: B1 plus M1 to M4 → a149c52 → re-review: no blocker, five majors in the remediation's
+  own guards → one shared guard (hostRefusal) and one pre-deploy check (preDeployRefusals),
+  with call sites pinned → 796e723.
+- Found along the way: revoking a human reaches their agent tokens seconds late on the live
+  sandbox (#4846). Roles claims outlive role removal: 0 stale in production, many in the
+  sandbox (#4851).
+
 ## 0.5.0 — 2026-12-05
 
 - Went well: the pre-tag review earned its cost. It found a regression the 0.4.0 remediation

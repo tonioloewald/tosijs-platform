@@ -36,7 +36,7 @@
  * Everything is dependency-injected, so it runs in a test with no emulator, no
  * network and no clock.
  *
- * ## Stability (0.2.x to 0.5.x)
+ * ## Stability (0.2.x to 0.6.x)
  *
  * Settled, and changed within 0.2.x only to fix bugs: the exports below, the
  * `WriteOutcome` shape and its rejection reasons, the lattice-join semantics of
@@ -46,7 +46,7 @@
  * 0.5.0 added one: `forbidden`, returned only when the caller passes the new,
  * provisional `guards` input (`WriteGuard[]`: restricted write grants, which
  * the platform's host builds with its own `getWriteAccess`, not exported yet).
- * Code that passes no `guards` never receives it.
+ * Code that passes no `guards` never receives it. 0.6.0 changed nothing here.
  *
  * New in 0.3.0 and still provisional through 0.4.x: the storage-area
  * decisions. Their wire behaviour (BETA.md "Store files") is settled; the
