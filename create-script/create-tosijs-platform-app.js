@@ -113,6 +113,21 @@ function checkFirebaseLogin() {
   }
 }
 
+/**
+ * gcloud, signed in: every functions deploy runs a predeploy hook
+ * (scripts/ensure-log-exclusion.js) that makes the outbound function's
+ * request-log exclusion with it, and refuses the deploy without it.
+ */
+function checkGcloud() {
+  try {
+    execSync('gcloud auth print-access-token', { stdio: 'pipe', encoding: 'utf-8' })
+    console.log('✓ gcloud installed and signed in')
+    return true
+  } catch {
+    return false
+  }
+}
+
 async function ensurePrerequisites() {
   console.log('\n📋 Checking prerequisites...\n')
 
@@ -139,6 +154,15 @@ async function ensurePrerequisites() {
       console.log('\n❌ Login failed. Please try again.\n')
       process.exit(1)
     }
+  }
+
+  if (!checkGcloud()) {
+    console.log('\n❌ The gcloud CLI is required, installed and signed in as an owner of your project.')
+    console.log('   Every functions deploy uses it to keep the feed fetcher\'s request log out of Cloud Logging,')
+    console.log('   and refuses to deploy without it.')
+    console.log('\nInstall: https://cloud.google.com/sdk/docs/install')
+    console.log('Then:    gcloud auth login\n')
+    process.exit(1)
   }
 }
 

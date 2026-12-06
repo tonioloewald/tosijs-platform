@@ -6,6 +6,7 @@ Create a full-stack web app with [tosijs](https://github.com/tonioloewald/tosijs
 
 - [Bun](https://bun.sh/) - Install with `curl -fsSL https://bun.sh/install | bash`
 - [Firebase CLI](https://firebase.google.com/docs/cli) - Install with `bun install -g firebase-tools`
+- [gcloud CLI](https://cloud.google.com/sdk/docs/install), signed in (`gcloud auth login`) as an owner of the project. Every functions deploy uses it to exclude the feed fetcher's request log from Cloud Logging, and refuses to deploy without it.
 - A Firebase project (create one at [console.firebase.google.com](https://console.firebase.google.com))
 
 ## Quick Start
@@ -15,7 +16,7 @@ npx create-tosijs-platform-app my-awesome-site
 ```
 
 The CLI will:
-1. Check prerequisites (Bun, Firebase CLI, Firebase login)
+1. Check prerequisites (Bun, Firebase CLI, Firebase login, gcloud signed in)
 2. Ask for your Firebase project ID and admin email*
 3. Clone the tosijs-platform template
 4. Configure Firebase settings automatically
