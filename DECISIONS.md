@@ -42,6 +42,7 @@ time, carry the entry with the code.
 | [D27](#d27) | Rooms v1: our host only, on the preview box, with host-issued guest tokens; Firebase deferred (amends D26) | this repo + tosijs-rooms |
 | [D28](#d28) | The blog and asset manager are installable extensions of the core, built and published from this repo (amends D1) | this repo |
 | [D29](#d29) | Search for agents: `/.well-known/search` is a core feature, returning exactly what an anonymous listing returns | this repo (mechanism) + each extension (its searchable collections) |
+| [D30](#d30) | A stored procedure runs with the capabilities its manifest declares and a configurator approved; the caller is an input, not a source of authority (amends UNIVERSAL-ENDPOINT §2.1 for procedures) | this repo |
 
 ---
 
@@ -836,3 +837,39 @@ The platform serves the same contract itself, on every host it runs on, without 
 
 Board: #4388.
 
+---
+
+## D30
+**A stored procedure runs with the capabilities its manifest declares and a configurator approved,
+not with the caller's. The caller's identity is an input to it, never a source of authority.**
+*(2026-12-06, owner)* Amends UNIVERSAL-ENDPOINT.md §2.1 and §4.3 ("executed with caller's
+capabilities") for procedures. D13(c) stands unchanged.
+
+- **Why:** the first procedure the platform needs is a webhook (#4842). Its caller is a store
+  (Apple now, Google Play and Stripe next, Virta's #32), which is anonymous to the host. Under the
+  caller's authority it could write nothing, so every payment source would need its own deployed
+  endpoint, which is what "app-specific logic is never deployed code" (ROADMAP) rules out.
+- **The rule:** what a procedure can do is exactly the capabilities it declares, as the grant
+  approved them. The endpoint hands it the caller (`caller: { uid, roles }`) as data for its own
+  decisions; that never widens what it holds. Who may call it is the procedure's own `invoke`
+  list, checked by the endpoint before it runs.
+- **Approval:** a first install is the approval, as it is for capabilities. On an upgrade, a new
+  or changed procedure (its source, capabilities, `invoke` or fuel) is outstanding until a
+  configurator approves exactly that content, matched as an added capability is (apply.ts). Until
+  then the previous version keeps running.
+- **Capabilities stay narrow, because they act with the host's authority.** Each kind does one
+  thing with facts the platform owns. `appstore` checks Apple's signature against a pinned root
+  and returns the facts and a handle; `entitlement` writes a record whose account, product,
+  expiry and environment come from a verified handle. The procedure chooses only the policy:
+  which entitlement, and whether to grant or revoke.
+- **D13(c) holds:** no capability kind changes roles, ownership, rules or grants. Those stay
+  direct, attributed writes. A document-store capability, when one exists, stays bound to the
+  caller's token (§2.1), so token pass-through remains the rule for reading and writing documents.
+- **D12 is the install gate:** a procedure ships with tests, run at install against the
+  platform's mocks (the test supplies the facts; the platform fixes their shape), and one whose
+  tests fail is not installed.
+- **Parsing:** source is parsed at install (capped at 8 KB) and when an instance first loads an
+  installed version, never from a request. Runs are fuel-metered, with no clock, random source or
+  network unless a capability grants one.
+
+Board: #4842.
