@@ -208,3 +208,40 @@ describe('the connection goes to the address that was checked (DNS rebinding, #4
     expect(connectedTo).toEqual(['93.184.216.34'])
   })
 })
+
+describe('a body is judged on its head before the rest is read (#4880)', () => {
+  const counted = (chunks: number, chunk: string) => {
+    let pulled = 0
+    let cancelled = false
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (pulled >= chunks) return controller.close()
+        pulled++
+        controller.enqueue(new TextEncoder().encode(chunk))
+      },
+      cancel() {
+        cancelled = true
+      },
+    })
+    return { response: new Response(body), pulled: () => pulled, cancelled: () => cancelled }
+  }
+
+  test('an unwanted head stops the read after a few chunks, and cancels the stream', async () => {
+    const { readCappedBytes, HeadRefused } = await import('./egress')
+    const big = counted(80, '<html>' + 'x'.repeat(65_530)) // ~5 MB of not-a-feed
+    await expect(
+      readCappedBytes(big.response, 20_000_000, { head: { bytes: 4096, accept: (h) => h.toString().startsWith('<rss') } })
+    ).rejects.toBeInstanceOf(HeadRefused)
+    expect(big.pulled()).toBeLessThan(4)
+    expect(big.cancelled()).toBe(true)
+  })
+
+  test('a wanted head reads on to the end; a short body is judged at its end', async () => {
+    const { readCappedBytes } = await import('./egress')
+    const feed = counted(3, '<rss version="2.0">' + 'y'.repeat(5000))
+    const all = await readCappedBytes(feed.response, 1_000_000, { head: { bytes: 4096, accept: (h) => h.toString().startsWith('<rss') } })
+    expect(all.length).toBe(3 * (19 + 5000))
+    const tiny = counted(1, '<html>')
+    await expect(readCappedBytes(tiny.response, 1000, { head: { bytes: 4096, accept: () => false } })).rejects.toThrow('not what was asked for')
+  })
+})

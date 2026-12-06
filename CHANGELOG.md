@@ -49,6 +49,11 @@
 
 ### Fixed
 
+- `/outbound` judges a body on its first 4 KB and cancels a non-feed there,
+  instead of reading up to `maxBytes` first, and its function gets 1 GiB and at
+  most 16 requests at once, the memory for its worst case (20 MB each) (#4880).
+  Takes effect on the next functions deploy.
+
 - A parked upgrade of a revoked library no longer serves the revoked version
   again (#4898). Re-posting a manifest that needs approval to a revoked grant
   set it to `pending`, which is served, with nothing approved. It now stays

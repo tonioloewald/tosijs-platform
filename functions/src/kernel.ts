@@ -46,6 +46,10 @@ export interface Endpoint {
   secrets?: readonly string[]
   /** How long a request may run before Cloud Functions ends it with a 504 (default 60). */
   timeoutSeconds?: number
+  /** An instance's memory, when the default (256MiB) cannot hold its worst case. */
+  memory?: '512MiB' | '1GiB' | '2GiB'
+  /** Requests one instance serves at once (Cloud Functions' default is 80). */
+  concurrency?: number
 }
 
 /** Every endpoint by its name: the deployed function's name, and its path on the Bun server. */
@@ -80,7 +84,10 @@ export const ENDPOINTS = {
   blob: { handler: handleBlobEndpoint },
   // Public resources an installed `outbound` capability reads (#4841): up to
   // six hops of 10 s each, then the body.
-  outbound: { handler: handleOutbound, timeoutSeconds: 90 },
+  // Each request may hold up to 20 MB of body (OUTBOUND_MAX_BYTES), so an
+  // instance gets the memory for its worst case: 16 at once is 320 MB of
+  // bodies in 1 GiB, where the defaults (80 in 256 MiB) could not (#4880).
+  outbound: { handler: handleOutbound, timeoutSeconds: 90, memory: '1GiB', concurrency: 16 },
   // Sign-in with an emailed code, for apps in a native shell (#4840).
   signin: { handler: handleSignin },
   // Installed stored procedures (D30): the first piece of the universal

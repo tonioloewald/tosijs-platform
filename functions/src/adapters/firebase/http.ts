@@ -20,13 +20,15 @@ import { regionFrom } from '../../../shared/region'
 import type { HttpRequest, HttpResponse } from '../../http'
 import type { Endpoint } from '../../kernel'
 
-export const firebaseEndpoint = ({ handler, secrets, timeoutSeconds }: Endpoint) =>
+export const firebaseEndpoint = ({ handler, secrets, timeoutSeconds, memory, concurrency }: Endpoint) =>
   onRequest(
     {
       ...PUBLIC_ENDPOINT,
       region: regionFrom(process.env),
       ...(secrets?.length ? { secrets: secrets.map((name) => defineSecret(name)) } : {}),
       ...(timeoutSeconds ? { timeoutSeconds } : {}),
+      ...(memory ? { memory } : {}),
+      ...(concurrency ? { concurrency } : {}),
     },
     // Since 7.4, firebase-functions types its request and response with
     // Express 5's types, while the port (http.ts) uses Express 4's, matching

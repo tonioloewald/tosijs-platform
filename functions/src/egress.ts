@@ -273,13 +273,27 @@ export async function readCapped(response: Response, maxBytes: number): Promise<
 }
 
 /** `readCapped`, as bytes: for a body whose charset is not this module's to decide. */
-export async function readCappedBytes(response: Response, maxBytes: number): Promise<Buffer> {
+export async function readCappedBytes(
+  response: Response,
+  maxBytes: number,
+  { head }: { head?: { bytes: number; accept: (head: Buffer) => boolean } } = {}
+): Promise<Buffer> {
   const declared = Number(response.headers.get('content-length') ?? 0)
   if (declared > maxBytes) throw new EgressRefused(`the response is larger than ${maxBytes} bytes`)
   if (!response.body) return Buffer.alloc(0)
   const reader = response.body.getReader()
   const chunks: Uint8Array[] = []
   let total = 0
+  let judged = !head
+  // The head, judged as soon as it is in: a body that isn't wanted is
+  // cancelled after its first bytes, not read to the cap first (#4880).
+  const judge = async () => {
+    judged = true
+    if (head && !head.accept(Buffer.concat(chunks).subarray(0, head.bytes))) {
+      await reader.cancel()
+      throw new HeadRefused()
+    }
+  }
   for (;;) {
     const { done, value } = await reader.read()
     if (done) break
@@ -289,6 +303,15 @@ export async function readCappedBytes(response: Response, maxBytes: number): Pro
       throw new EgressRefused(`the response is larger than ${maxBytes} bytes`)
     }
     chunks.push(value)
+    if (!judged && head && total >= head.bytes) await judge()
   }
+  if (!judged) await judge()
   return Buffer.concat(chunks)
+}
+
+/** A body whose first bytes the caller did not accept; the rest was never read. */
+export class HeadRefused extends EgressRefused {
+  constructor() {
+    super('the body is not what was asked for')
+  }
 }

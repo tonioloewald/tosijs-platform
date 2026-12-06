@@ -32,7 +32,7 @@ import type { Handler, HttpResponse } from './http'
 import { dataStore, type DataStore } from './datastore'
 import { checkRateLimit, getUserRoles } from './utilities'
 import { fail, noStore, notFound } from './errors'
-import { EgressRefused, fetchPublic, readCappedBytes, type FetchPublicOptions } from './egress'
+import { EgressRefused, fetchPublic, HeadRefused, readCappedBytes, type FetchPublicOptions } from './egress'
 import { isOutboundRead, outboundProblems, refusedUrl, type OutboundFormat, type OutboundRead } from './install/outbound-capability'
 import { compileVisibility } from './install/compile'
 import { parseCollection } from './collections/namespace'
@@ -284,9 +284,14 @@ export function outboundHandler(deps: OutboundDeps): Handler {
         fail(res, 502, 'refused', `the server answered ${upstream.status}`)
         return
       }
-      body = await readCappedBytes(upstream, cap.maxBytes)
+      // Judged on its first 4 KB, before the rest is read (#4880).
+      body = await readCappedBytes(upstream, cap.maxBytes, {
+        head: { bytes: SNIFF_BYTES, accept: (head) => cap.accept.includes(sniffFeed(head) as OutboundFormat) },
+      })
     } catch (e) {
-      if (e instanceof EgressRefused) {
+      if (e instanceof HeadRefused) {
+        fail(res, 415, 'unsupported-type', `not ${cap.accept.join(' or ')}`)
+      } else if (e instanceof EgressRefused) {
         const tooLarge = e.message.startsWith('the response is larger')
         fail(res, tooLarge ? 413 : 403, tooLarge ? 'too-large' : 'refused', e.message)
       } else if (timedOut(e)) {
