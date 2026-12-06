@@ -74,6 +74,8 @@ export const PLATFORM_FUNCTIONS = [
   'outbound',
   // Sign-in with an emailed code, for apps in a native shell (#4840).
   'signin',
+  // Installed stored procedures (D30), e.g. a store's purchase notifications.
+  'run',
 ]
 
 /**

@@ -10,9 +10,27 @@
 - The deploy now also adds an exclusion for the `outbound` function's request
   log to the project's `_Default` log sink. It refuses to deploy if it can't.
   The account deploying needs `logging.sinks.update`, which owners have.
+- A host on its own project deploys a new public function, `run`, and a shared
+  host gets it too (it is a platform function). The provisioner makes it
+  publicly invocable like the others.
 
 ### Added
 
+- **Stored procedures, and App Store purchases recorded as entitlements
+  (#4842, D30).** A manifest's `procedures` are stored ajs, run on tjs-lang's
+  VM (pinned 0.14.2) with only the capabilities they declare: no clock, random
+  source, network or model. `POST /run/<namespace:name>` calls one.
+  - **The install gate (D12):** each procedure ships with tests, run at install
+    on the platform's mocks. A procedure whose tests fail is not installed.
+  - **Approval:** a new or changed procedure on an upgrade waits for approval
+    of exactly that content, as an added capability does.
+  - **`appstore`** verifies notifications and signed transactions with Apple's
+    own library (`@apple/app-store-server-library` 3.1.0) against Apple's G3
+    root, pinned. **`entitlement`** writes one row per account and
+    entitlement, from what Apple signed, in order of Apple's `signedDate`.
+  - **`GET /user`** now includes `accountToken` for a signed-in caller: the
+    UUID an app sets as StoreKit's `appAccountToken`.
+  - BETA.md "Stored procedures, and purchases from the App Store".
 - **The `outbound` capability, enforced: public feeds for a host's site
   (#4841).** A manifest declares what may be fetched (`accept: ["rss",
   "atom"]`), how much and how often, and for whom.

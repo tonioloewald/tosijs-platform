@@ -54,9 +54,11 @@ import {
 import {
   unenforcedCapabilities,
   supersededCapabilities,
+  validateManifest,
   type Manifest,
   type CapabilityDeclaration,
 } from './manifest'
+import { procedureGate } from '../procedures/install'
 import { ManifestConflict } from './manifest-identity'
 import { commitInstall, updateProposalIf } from './install-store'
 import { createDocument, newDocId } from '../collections/store'
@@ -126,6 +128,22 @@ export async function runInstall(input: {
   }
   const existing = await readGrant(name)
   const previousManifest = await readManifest(name, existing?.activeVersion ?? null)
+
+  // D12: a procedure is installed only when its own tests pass. They run here,
+  // before anything is decided, and only on a manifest that is otherwise valid
+  // (the gate needs its capabilities to make sense).
+  const m = manifest as Manifest
+  if (m.procedures && validateManifest(manifest, validateOptions).length === 0) {
+    const failing = await procedureGate(m)
+    if (failing.length) {
+      return {
+        httpStatus: 400,
+        error: 'refused',
+        message: "the manifest's procedures failed their own tests",
+        extra: { problems: failing },
+      }
+    }
+  }
 
   const decision = decideInstall({
     manifest,

@@ -16,6 +16,7 @@
   },
   "main": "lib/src/index.js",
   "dependencies": {
+    "@apple/app-store-server-library": "3.1.0",
     "@google/generative-ai": "^0.24.1",
     "@types/express": "^4.17.25",
     "compression": "^1.8.1",
@@ -24,6 +25,7 @@
     "firebase-functions": "^7.0.2",
     "linkedom": "0.18.15",
     "marked": "16.4.2",
+    "tjs-lang": "0.14.2",
     "tosijs-kilpi": "1.0.1",
     "tosijs-schema": "1.14.0"
   },
@@ -36,7 +38,7 @@
     "eslint-config-google": "^0.14.0",
     "eslint-plugin-import": "^2.32.0",
     "firebase-functions-test": "^3.4.1",
-    "tjs-lang": "0.14.2",
+    "jsrsasign": "11.1.5",
     "typescript": "^5.9.3"
   },
   "private": true

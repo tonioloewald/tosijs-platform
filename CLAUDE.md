@@ -159,6 +159,7 @@ All Firestore access goes through Cloud Functions, not the client SDK:
 - **`/stored`** - LEGACY file reader: Admin SDK, so `storage.rules` never applies to it; serves only the allowlisted legacy folders (`legacy-storage.ts`, mirrored in `storage.rules`, agreement tested)
 - **`/install`**, **`/claim`**, **`/token`**, **`/authorize`** - Library install, host bootstrap (D16), scoped agent tokens, and the browser loop that issues them (see BETA.md)
 - **`/cachedQuery`** - Fetches a JSON URL for a caller holding a role, cached for 24 h. Only public addresses, checked again on every redirect (`egress.ts`), and at most 1 MB
+- **`/run`** - Installed stored procedures (D30): ajs from a manifest's `procedures`, run on tjs-lang's `vm-ast` with only its declared capabilities (`appstore`, `entitlement`; `functions/src/procedures/`). Installed only when its own tests pass (D12)
 - **`/sitemap`** - Sitemap generation
 - **`/user`** - User and role management
 - **`/room`** + the **`/rooms`** WebSocket - Game rooms (D26, D27): make, join, leave and close rooms, and relay messages between members. **Host-only** (`HOST_ONLY_ENDPOINTS` in `kernel.ts`): Firebase does not deploy it, since Cloud Functions cannot hold a socket. Rules in `rooms/rooms.ts`, relay in `rooms/relay.ts`, socket in `adapters/bun/rooms-socket.ts`; the client is the `tosijs-rooms` package

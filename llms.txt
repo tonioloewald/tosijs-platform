@@ -82,6 +82,11 @@ loewald.com. Verified against a real deployed host by seven acceptance scripts
 - `/signin` — sign-in with an emailed code, for apps in a native shell: `POST {action:"send",
   email}`, then `{action:"verify", email, code}` → `{customToken}` for
   `signInWithCustomToken`. Off unless the host sets `EMAIL_SENDER` (only `test` so far).
+- `/run/<ns:name>` — call an installed stored procedure (D30): `POST` its input as JSON, get
+  what it returned. A procedure is ajs in a manifest's `procedures`, run with only the
+  capabilities it declares (`appstore`, `entitlement`), installed only when its own tests
+  pass. The first use: App Store notifications recorded as entitlements. `GET /user`
+  includes `accountToken` (StoreKit's `appAccountToken`). See BETA.md "Stored procedures".
 - `/esm`, `/stored`, `/gen`, `/prefetch`, `/cachedQuery` (for a caller with a
   role; fetches public addresses only), `/user`, `/sitemap` — the older surface. See `reference/`, but trust the code over
   the file paths in it: they predate the `collections/` reorganisation.
@@ -139,9 +144,10 @@ loewald.com. Verified against a real deployed host by seven acceptance scripts
   a claim anyone can make.
 - **The `system` namespace is the platform's.** A manifest named `system`, or
   declaring `system:*`, is refused.
-- **Only one capability is enforced: `outbound` in its read form** (with `accept`,
-  `maxBytes` and `perHostPerMinute`; `/outbound` consults it). Every other format is
-  settled and validated, but nothing consults it yet. The install response reports
+- **Enforced capabilities: `outbound` in its read form** (with `accept`,
+  `maxBytes` and `perHostPerMinute`; `/outbound` consults it), **and `appstore` and
+  `entitlement`**, which only a procedure that declares them can exercise (D30). Every
+  other format is settled and validated, but nothing consults it yet. The install response reports
   `unenforced: [...]` so you are never told you hold a power you do not.
 
 ## What a token is

@@ -1,0 +1,51 @@
+/**
+ * Writing an entitlement record (#4842). Only the `entitlement` capability
+ * writes these, and only from facts a store signed (atoms.ts `recordFor`).
+ *
+ * One row per account and entitlement, at `<collection>/<uid>_<entitlement>`:
+ *
+ *   { uid, entitlement, source, environment, productId, originalTransactionId,
+ *     transactionId, expiresAt, revokedAt, asOf, _created, _modified, _by }
+ *
+ * - **Active** is `revokedAt === null && (expiresAt === null || expiresAt > now)`;
+ *   the reader works it out, since it changes with the clock, not with a write.
+ * - **Order:** stores repeat notifications and send them out of order. A row
+ *   changes only for something signed at or after its `asOf`, so a repeat
+ *   writes the same thing again and an old one is `stale`.
+ * - **Reading:** the collection's own rules, in its manifest. The usual one is
+ *   the owner's rows only: `{ field: "uid", op: "eq", principal: "uid" }`.
+ */
+import type { DataStore } from '../datastore'
+import { physicalPath } from '../collections/namespace'
+
+export interface EntitlementRecord {
+  uid: string
+  entitlement: string
+  source: string
+  environment: string
+  productId: string | null
+  originalTransactionId: string | null
+  transactionId: string | null
+  expiresAt: string | null
+  revokedAt: string | null
+  asOf: string
+}
+
+export type ApplyOutcome = { applied: true } | { applied: false; reason: 'stale' }
+
+export type EntitlementWrite = (collection: string, record: EntitlementRecord, by: string, nowIso: string) => Promise<ApplyOutcome>
+
+export const entitlementPath = (collection: string, uid: string, entitlement: string): string =>
+  physicalPath(`${collection}/${uid}_${entitlement}`)
+
+/** The write, in one transaction over `store`. */
+export const entitlementWriter = (store: Pick<DataStore, 'transaction'>): EntitlementWrite =>
+  (collection, record, by, nowIso) =>
+    store.transaction(async (tx) => {
+      const path = entitlementPath(collection, record.uid, record.entitlement)
+      const doc = await tx.get(path)
+      const held = doc.exists ? (doc.data as Partial<EntitlementRecord> & { _created?: string }) : null
+      if (held && typeof held.asOf === 'string' && held.asOf > record.asOf) return { applied: false, reason: 'stale' } as const
+      tx.set(path, { ...record, _created: held?._created ?? nowIso, _modified: nowIso, _by: by })
+      return { applied: true } as const
+    })

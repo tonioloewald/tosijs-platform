@@ -39,6 +39,7 @@ import { handleGen, GEN_SECRETS } from './gen'
 import { handleRoom } from './room-endpoint'
 import { handleOutbound } from './outbound'
 import { handleSignin } from './signin'
+import { handleRun } from './procedures/run-endpoint'
 
 export interface Endpoint {
   handler: Handler
@@ -77,6 +78,9 @@ export const ENDPOINTS = {
   outbound: { handler: handleOutbound, timeoutSeconds: 90 },
   // Sign-in with an emailed code, for apps in a native shell (#4840).
   signin: { handler: handleSignin },
+  // Installed stored procedures (D30): the first piece of the universal
+  // stored-ajs endpoint. Apple's OCSP check can take seconds.
+  run: { handler: handleRun, timeoutSeconds: 60 },
   // Game rooms (D26); their sockets are the host's (adapters/bun/rooms-socket.ts).
   room: { handler: handleRoom },
   // A proofread rewrites the whole post; a long one takes Gemini over a minute.

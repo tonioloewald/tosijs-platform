@@ -7,16 +7,17 @@
  * write, not a deployment" only means anything if the thing being written is
  * data.
  *
- * ## v1 is DECLARATIVE ONLY
+ * ## Code is `procedures`, and nothing else
  *
- * No stored ajs. tjs-lang is a validated but entirely unwired dependency here.
- * When this was decided, tjs-lang#52/#54 corrupted transforms *and* predicates
- * silently while upstream coerced a corrupted result to a GRANT (fixed in
- * 0.13.12, with the last silent-value bugs fixed in 0.14.0; see
- * tjs-lang.baseline.test.ts). Shipping caller-authored code before a host for
- * it exists is still not a trade worth making, so `functions` in a manifest is a
- * HARD FAILURE rather than an ignored field — silently dropping the executable
- * half of someone's manifest and reporting success is the worst option.
+ * Collections, rules and capabilities are declarative. The one executable part
+ * is `procedures`: stored ajs, run on tjs-lang's VM with only the capabilities
+ * it declares, installed only when its own tests pass (D30, D12;
+ * procedures/declaration.ts). Until 0.7 there was no host for it, because
+ * tjs-lang#52/#54 corrupted transforms and predicates silently (fixed in
+ * 0.13.12 and 0.14.0; see tjs-lang.baseline.test.ts). `functions` in a
+ * manifest is still a HARD FAILURE rather than an ignored field — silently
+ * dropping the executable half of someone's manifest and reporting success is
+ * the worst option.
  *
  * ## The validator's job is to refuse
  *
@@ -29,6 +30,8 @@
 
 import { blobLimitsProblems } from '../collections/blob'
 import { isOutboundRead, outboundProblems } from './outbound-capability'
+import { procedureProblems, type ProcedureDeclaration } from '../procedures/declaration'
+import { appstoreProblems, entitlementProblems } from '../procedures/kinds'
 import {
   refuseDeclaration,
   NAMESPACE_PATTERN,
@@ -263,10 +266,12 @@ export interface InstalledCollection {
  * and for the same reason: an unrecognised kind cannot be enforced, and a
  * capability that is granted but unenforceable is worse than one refused.
  */
-export const CAPABILITY_KINDS = ['blob', 'email', 'sms', 'outbound', 'turn']
+export const CAPABILITY_KINDS = ['blob', 'email', 'sms', 'outbound', 'turn', 'appstore', 'entitlement']
 
 /**
- * Kinds this host can currently ENFORCE: `outbound`, in its read form (#4841).
+ * Kinds this host can currently ENFORCE: `outbound`, in its read form (#4841),
+ * and the kinds stored procedures hold, `appstore` and `entitlement` (D30,
+ * procedures/kinds.ts), which only a procedure that declares them exercises.
  *
  * Recognising a kind and enforcing it are different claims, and collapsing them
  * would let a human approve "this library may send email" for a power that no
@@ -276,7 +281,7 @@ export const CAPABILITY_KINDS = ['blob', 'email', 'sms', 'outbound', 'turn']
  * them. An `outbound` declaration is enforced only when it says what it reads
  * (`accept`, outbound-capability.ts); one without is inert like any other.
  */
-export const ENFORCED_CAPABILITY_KINDS: string[] = ['outbound']
+export const ENFORCED_CAPABILITY_KINDS: string[] = ['outbound', 'appstore', 'entitlement']
 
 /** Does the host enforce this declaration (and so grant what it says)? */
 export const isEnforcedCapability = (c: CapabilityDeclaration): boolean =>
@@ -334,6 +339,8 @@ export interface Manifest {
    * that renamed a capability looked like none.
    */
   capabilities?: Record<string, CapabilityDeclaration>
+  /** Stored ajs, keyed by namespaced name (D30, procedures/declaration.ts). */
+  procedures?: Record<string, ProcedureDeclaration>
   usesRoles?: string[]
   functions?: never
 }
@@ -610,11 +617,11 @@ export function validateManifest(
     fail(`"version" must be semver, got ${JSON.stringify(m.version)}`)
   }
 
-  // v1 is declarative. Refuse rather than ignore — see the header.
+  // Refuse rather than ignore — see the header. Stored ajs is `procedures`.
   if ('functions' in m && m.functions !== undefined) {
     fail(
-      'this host installs DECLARATIVE manifests only; "functions" is not ' +
-        'supported and is refused rather than ignored (stored ajs is install v2)'
+      '"functions" is not supported and is refused rather than ignored; ' +
+        'stored ajs is declared as "procedures" (D30)'
     )
   }
 
@@ -786,6 +793,13 @@ export function validateManifest(
         }
 
         if (cap.kind === 'outbound') for (const p of outboundProblems(cap, where)) fail(p)
+        if (cap.kind === 'appstore') for (const p of appstoreProblems(cap, where)) fail(p)
+        if (cap.kind === 'entitlement') {
+          for (const p of entitlementProblems(cap, where, collections as Record<string, unknown>)) fail(p)
+          if (typeof cap.collection === 'string' && namespace && !cap.collection.startsWith(`${namespace}:`)) {
+            fail(`${where}.collection: must be one of this manifest's own collections`)
+          }
+        }
 
         if (cap.access === undefined) continue
         if (!Array.isArray(cap.access)) {
@@ -823,6 +837,13 @@ export function validateManifest(
       }
     }
   }
+
+  // --- procedures (D30) ------------------------------------------------------
+  const declared =
+    m.capabilities && typeof m.capabilities === 'object' && !Array.isArray(m.capabilities)
+      ? (m.capabilities as Record<string, { kind?: unknown }>)
+      : {}
+  for (const p of procedureProblems(m.procedures, { namespace, capabilities: declared, knownRoles })) fail(p)
 
   return problems
 }

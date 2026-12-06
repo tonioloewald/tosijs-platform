@@ -90,6 +90,7 @@ export const authorize = firebaseEndpoint(ENDPOINTS.authorize)
 export const blob = firebaseEndpoint(ENDPOINTS.blob)
 export const outbound = firebaseEndpoint(ENDPOINTS.outbound)
 export const signin = firebaseEndpoint(ENDPOINTS.signin)
+export const run = firebaseEndpoint(ENDPOINTS.run)
 
 export const prefetch = siteEndpoint(ENDPOINTS.prefetch)
 export const prefetchData = siteEndpoint(ENDPOINTS.prefetchData)

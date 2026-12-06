@@ -77,12 +77,13 @@ describe('format version is checked FIRST', () => {
   })
 })
 
-describe('declarative-only: `functions` is REFUSED, not ignored', () => {
-  test('presence is a hard failure', () => {
+describe('`functions` is REFUSED, not ignored (code is `procedures`, D30)', () => {
+  test('presence is a hard failure that names procedures', () => {
     // Silently dropping the executable half of a manifest and reporting success
     // is the worst available outcome.
     const errs = validateManifest({ ...ok(), functions: {} } as never, opts)
-    expect(messages(errs)).toContain('DECLARATIVE manifests only')
+    expect(messages(errs)).toContain('"functions" is not supported')
+    expect(messages(errs)).toContain('"procedures"')
   })
 })
 
@@ -474,10 +475,12 @@ describe('capabilities — the shape settled 2026-09-19 (#11)', () => {
 })
 
 describe('unenforcedCapabilities', () => {
-  test('only outbound in its read form is enforced; everything else says it is not', () => {
+  test('outbound in its read form, and the procedure kinds, are enforced; everything else says it is not', () => {
     // If this list grows, something began claiming to enforce a capability,
     // and the install response's `unenforced` list needs re-checking (#11).
-    expect(ENFORCED_CAPABILITY_KINDS).toEqual(['outbound'])
+    // appstore and entitlement (D30) are enforced by being the only things a
+    // procedure holding them can do (procedures/atoms.ts).
+    expect(ENFORCED_CAPABILITY_KINDS).toEqual(['outbound', 'appstore', 'entitlement'])
     expect(
       unenforcedCapabilities({
         manifest: 1,

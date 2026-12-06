@@ -698,6 +698,114 @@ roles resolve as for any signed-in person.
 
 ---
 
+## 5e. Stored procedures, and purchases from the App Store
+
+A manifest can carry code: **procedures**, stored ajs that runs on tjs-lang's VM
+with only the capabilities it declares (D30). The first use is recording what a
+purchase entitles an account to, from Apple's own signed notifications, with the
+app's rules written as a procedure instead of a deployed function.
+
+```json
+{
+  "collections": {
+    "shop:entitlement": {
+      "schema": { "type": "object" },
+      "access": [{ "role": "public",
+        "read": { "visible": { "field": "uid", "op": "eq", "principal": "uid" } },
+        "list": { "visible": { "field": "uid", "op": "eq", "principal": "uid" } } }]
+    }
+  },
+  "capabilities": {
+    "shop:appstore": { "kind": "appstore", "bundleId": "com.example.shop",
+      "appAppleId": 1234567890, "environments": ["Production", "Sandbox"] },
+    "shop:entitlements": { "kind": "entitlement", "collection": "shop:entitlement",
+      "names": ["unlimited", "cloud"] }
+  },
+  "procedures": {
+    "shop:appstore-notification": {
+      "source": "function notification({ input: { signedPayload: '' }, caller: null }) { … }",
+      "capabilities": ["shop:appstore", "shop:entitlements"],
+      "invoke": [{ "role": "public" }],
+      "tests": [{ "name": "a renewal grants cloud", "input": { "signedPayload": "x" },
+        "given": { "appstoreNotification": [{ "…": "the facts" }] },
+        "expect": { "calls": { "entitlementApply": [{ "entitlement": "cloud", "action": "grant" }] } } }]
+    }
+  }
+}
+```
+
+A whole working example, with its tests, is `functions/src/procedures/procedures.test.ts`.
+
+- **Calling one:** `POST <functions base>/run/<namespace:name>` with the input
+  as a JSON body. The answer is what the procedure returned: 404 if no such
+  procedure is installed, 403 if its `invoke` doesn't admit you, 400 if the body
+  isn't what it takes, 422 if it failed (a payload that didn't verify, fuel
+  exhausted), 503 if a capability couldn't finish (retry).
+- **The source:** at most 8 KB. The last function is the entry, called with
+  `{ input, caller }`: `input` is the body, `caller` is `{ uid, roles }` (uid
+  null when anonymous). The caller is for the procedure's own decisions; it
+  never adds to what the procedure can do.
+- **What it can do:** its capabilities' atoms, and nothing else: no clock, no
+  random source, no network, no model. Runs are fuel-metered (`fuel`, default
+  1000, at most 5000; a typical run costs about 20).
+- **Tests are the gate:** at least one, and the install is refused unless they
+  all pass. They run on the platform's mocks: `given` is what each atom answers,
+  call by call, and must have the real atom's shape; `expect` is the `result`,
+  an `error` it must contain, or the `calls` each atom received. Give
+  `{ "refused": "VERIFICATION_FAILURE" }` to make a verify atom fail as a bad
+  payload would.
+- **Approval:** installing approves its procedures. On an upgrade, a new or
+  changed procedure (source, capabilities, `invoke`, fuel) waits for approval of
+  exactly that content, like an added capability; until then the old one runs.
+  Changing only the tests needs no approval.
+
+**The App Store flow:**
+
+1. **The account's token.** `GET /user`, signed in, includes `accountToken`, a
+   UUID minted the first time it's asked for. The app sets it as StoreKit's
+   `appAccountToken` on every purchase.
+2. **Notifications.** Paste `<functions base>/run/<ns>:appstore-notification`
+   into App Store Connect as both the production and the sandbox URL. The
+   payload says which environment it came from.
+3. **At purchase,** the app can also post the signed transaction to a second
+   procedure that calls `appstoreTransaction({ signedTransaction })`, so the
+   account knows at once.
+4. **Reading.** The app reads `GET /docs?p=<ns>:entitlement`, which (with the
+   rule above) returns only the caller's rows.
+
+The atoms:
+
+- **`appstoreNotification({ signedPayload })`** and
+  **`appstoreTransaction({ signedTransaction })`** verify the JWS with Apple's
+  own library (`@apple/app-store-server-library`): the chain to Apple Root CA -
+  G3 (pinned), Apple's certificate OIDs, revocation, the bundle id, the
+  environment, and in Production the app's Apple ID. They return the facts in
+  Apple's names and values (dates in ms): `notificationType`, `subtype`,
+  `notificationUUID`, `signedDate`, `productId`, `type`,
+  `originalTransactionId`, `transactionId`, `purchaseDate`, `expiresDate`,
+  `revocationDate`, `revocationReason`, `inAppOwnershipType`,
+  `autoRenewStatus`, plus `environment`, `account` (whether the purchase's
+  token names an account here) and a `handle`.
+- **`entitlementApply({ handle, entitlement, action })`**, with `action`
+  `grant` or `revoke`, writes `<collection>/<uid>_<entitlement>`:
+  `{ uid, entitlement, source, environment, productId, originalTransactionId,
+  transactionId, expiresAt, revokedAt, asOf }`. Everything but the entitlement's
+  name comes from what Apple signed, through the handle. It answers
+  `{ applied: true }`, or `{ applied: false, reason }` with `no-account` or
+  `stale`.
+  - **Repeats and disorder:** a row changes only for something signed at or
+    after its `asOf`, so a repeated notification writes the same thing and an
+    older one is `stale`.
+  - **Active** means `revokedAt` is null and `expiresAt` is null or later than
+    now. The reader works that out.
+  - **Who writes:** only this capability. The manifest is refused if any role
+    may write its collection.
+- **Sandbox purchases** (TestFlight) arrive with `environment: "Sandbox"`. List
+  only `"Production"` to refuse them, or let the procedure decide from the
+  facts.
+
+---
+
 ## 6. Give an agent its own identity
 
 ```bash
@@ -742,11 +850,11 @@ Said plainly, because a release that oversells itself wastes your time:
 
 | | |
 |---|---|
-| **Capability enforcement** | The manifest *shape* for capabilities is settled and validated (`blob`, `email`, `sms`, `outbound`, `turn`). Only `outbound` in its read form is enforced ([Read public feeds](#5c-read-public-feeds-the-outbound-capability)); nothing consults the rest yet. The install response reports `unenforced: [...]` so you are never told you have a power you do not. See #11. A `blob` capability is **superseded**: file storage is a storage area (see [Store files](#5b-store-files)), and the install response lists any `blob` capability under `superseded` with that pointer. |
+| **Capability enforcement** | The manifest *shape* for capabilities is settled and validated (`blob`, `email`, `sms`, `outbound`, `turn`, `appstore`, `entitlement`). Enforced: `outbound` in its read form ([Read public feeds](#5c-read-public-feeds-the-outbound-capability)), and `appstore` and `entitlement`, which only a procedure holds ([Stored procedures](#5e-stored-procedures-and-purchases-from-the-app-store)); nothing consults the rest yet. The install response reports `unenforced: [...]` so you are never told you have a power you do not. See #11. A `blob` capability is **superseded**: file storage is a storage area (see [Store files](#5b-store-files)), and the install response lists any `blob` capability under `superseded` with that pointer. |
 | **Large files** | Uploads pass through a Cloud Function, so 25 MB is the ceiling. Signed direct uploads to Cloud Storage for larger files do not exist yet. |
 | **Sub-collections in manifests** | A manifest declares one segment. `virta:task/comment` works at runtime but cannot be declared. |
 | **Composite (tuple) uniqueness** | Not supported. `unique: ["a", "b"]` makes each field unique **on its own**; there is no "the pair is unique" constraint. That would need a composite index, which is a deployment. |
-| **Stored ajs** | Install v2. Grounded on tjs-lang, re-validated per ROADMAP before anything is built on it. |
+| **Stored ajs, beyond procedures** | Procedures run with their declared capabilities ([Stored procedures](#5e-stored-procedures-and-purchases-from-the-app-store)). Not yet: a document-store capability, `beforeWrite`/`isWriteAllowed` rules in ajs, procedures calling procedures, Google Play. |
 | **10 of the 12 universal-endpoint invariants** | Still `test.todo` (`isWriteAllowed`, procedures, capability VM enforcement, observability). They are acceptance criteria, not passing tests, so don't read a green suite as covering them. The no-op and server-written envelope invariants are real tests now. |
 | **The platform's own rules as data** | A host can serve `role`, `module`, `config` and the platform's other collections from stored configs (`PLATFORM_CONFIGS_FROM_REGISTRY=true`; loewald.com does). It is **off by default**. Before turning it on, run `scripts/seed-registry.js --alias <a> --apply` and then `--check`: with the switch on and the registry unseeded, those collections are inaccessible. |
 

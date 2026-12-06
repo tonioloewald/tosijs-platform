@@ -40,6 +40,8 @@ import {
   type ValidateManifestOptions,
 } from './manifest'
 import { canonical } from './manifest-identity'
+import { procedureApprovals } from '../procedures/install'
+import type { ProcedureApproval } from '../procedures/declaration'
 
 export interface Grant {
   /** Namespace this grant governs. */
@@ -47,6 +49,11 @@ export interface Grant {
   activeVersion: string | null
   status: 'active' | 'pending' | 'revoked'
   capabilities: Record<string, CapabilityDeclaration>
+  /**
+   * The stored procedures the run endpoint serves, as approved, keyed
+   * `procedure <name>` (D30). Absent on grants from before 0.7.
+   */
+  procedures?: Record<string, ProcedureApproval>
   approvedBy?: string
   approvedAt?: string
   revokedAt?: string
@@ -297,7 +304,17 @@ export function decideInstall(input: InstallInput): InstallDecision {
   }
 
   const requested = m.capabilities ?? {}
-  const added = addedCapabilities(existing?.capabilities ?? {}, requested)
+  // Procedures are approved exactly as capabilities are, by content: a new or
+  // changed one on an upgrade waits (D30). Their entries are named
+  // `procedure <name>`, which no capability name can be.
+  const requestedProcedures = procedureApprovals(m.procedures)
+  const added = [
+    ...addedCapabilities(existing?.capabilities ?? {}, requested),
+    ...addedCapabilities(
+      (existing?.procedures ?? {}) as unknown as Record<string, CapabilityDeclaration>,
+      requestedProcedures as unknown as Record<string, CapabilityDeclaration>
+    ),
+  ]
   // Whatever the human did not explicitly approve is still outstanding.
   // Matched by CONTENT, not by name: approving a name would approve whatever
   // that name means when the approval lands.
@@ -316,6 +333,7 @@ export function decideInstall(input: InstallInput): InstallDecision {
     activeVersion: needsApproval ? (existing?.activeVersion ?? null) : m.version,
     status: needsApproval ? 'pending' : 'active',
     capabilities: needsApproval ? (existing?.capabilities ?? {}) : requested,
+    procedures: needsApproval ? (existing?.procedures ?? {}) : requestedProcedures,
     approvedBy: needsApproval ? existing?.approvedBy : principal.uid,
     approvedAt: needsApproval ? existing?.approvedAt : nowIso,
   }
