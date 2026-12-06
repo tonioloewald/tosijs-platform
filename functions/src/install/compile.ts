@@ -76,6 +76,15 @@ function fieldOf(row: Record<string, unknown> | undefined, field: string): unkno
   return typeof path === 'string' && path.includes('/') ? path.split('/').pop() : undefined
 }
 
+/**
+ * A rule about `_id` on a row that reached it without its address: denied,
+ * whatever the op (0.7.0 review #4888). Without this, `neq` and `absent`
+ * passed for every such row, so a read path that forgot `_path` granted where
+ * the rule meant to hide.
+ */
+const idUnknown = (row: Record<string, unknown> | undefined, field: string): boolean =>
+  field === ID_FIELD && fieldOf(row, field) === undefined
+
 function compileNode(v: Visibility): (row: Record<string, unknown>, who?: UserRoles | null) => boolean {
   if ('all' in v) {
     const parts = v.all.map(compileNode)
@@ -94,6 +103,7 @@ function compileNode(v: Visibility): (row: Record<string, unknown>, who?: UserRo
     return (row, who) => {
       const uid = who?.principal?.uid
       if (typeof uid !== 'string' || uid === '') return false
+      if (idUnknown(row, field)) return false
       const held = fieldOf(row, field)
       switch (op) {
         case 'eq':
@@ -108,6 +118,7 @@ function compileNode(v: Visibility): (row: Record<string, unknown>, who?: UserRo
   }
   const { field, op, value } = v
   return (row) => {
+    if (idUnknown(row, field)) return false
     const held = fieldOf(row, field)
     switch (op) {
       case 'includes':

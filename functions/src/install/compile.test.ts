@@ -778,4 +778,18 @@ describe('an id rule reads the address, never a stored field (#4790)', () => {
     expect(settings({ _path: 'll:config/settings' })).toBe(true)
     expect(settings({ _path: 'll:config/other' })).toBe(false)
   })
+  test('without an address every _id leaf denies, neq and absent included (#4888)', () => {
+    for (const leaf of [
+      { field: '_id', op: 'neq', value: 'private' },
+      { field: '_id', op: 'absent' },
+      { field: '_id', op: 'nonEmpty' },
+      { field: '_id', op: 'eq', value: 'settings' },
+    ]) {
+      const rule = compileVisibility(leaf as never)
+      expect([leaf.op, rule({ _id: 'public', path: 'x' })]).toEqual([leaf.op, false])
+    }
+    // With the address, neq still means what it says.
+    expect(compileVisibility({ field: '_id', op: 'neq', value: 'private' } as never)({ _path: 'a:b/public' })).toBe(true)
+    expect(compileVisibility({ field: '_id', op: 'neq', value: 'private' } as never)({ _path: 'a:b/private' })).toBe(false)
+  })
 })

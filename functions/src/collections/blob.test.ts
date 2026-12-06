@@ -112,6 +112,28 @@ describe('decideRead — how (and whether) a file is delivered', () => {
     expect(await decideRead(areas, 'lib:tagged', tagged, anonymousUser)).toMatchObject({ status: 'signed' })
     expect(await decideRead(areas, 'lib:tagged', meta, anonymousUser)).toMatchObject({ status: 'refused' })
   })
+  test("a rule about _id reads the file's metadata address, as /docs does (#4888)", async () => {
+    const { compileVisibility } = await import('../install/compile')
+    const neqPrivate = compileVisibility({ field: '_id', op: 'neq', value: 'private' } as never)
+    const mine = compileVisibility({ field: '_id', op: 'eq', principal: 'uid' } as never)
+    const withRules = {
+      ...areas,
+      'lib:open': {
+        blob: { maxBytes: 1000 },
+        access: { [ROLES.public]: { read: async (row: Record<string, unknown>) => (neqPrivate(row) ? row : new Error('no')) } },
+      },
+      'lib:home': {
+        blob: { maxBytes: 1000 },
+        access: { [ROLES.public]: { read: async (row: Record<string, unknown>, u: UserRoles) => (mine(row, u) ? row : new Error('no')) } },
+      },
+    } as never
+    const file = (path: string) => ({ ...meta, path })
+    expect(await decideRead(withRules, 'lib:open', file('notes'), anonymousUser)).toMatchObject({ status: 'signed' })
+    expect(await decideRead(withRules, 'lib:open', file('private'), anonymousUser)).toMatchObject({ status: 'refused' })
+    const ada = { ...who([]), principal: { uid: 'ada' } } as UserRoles
+    expect(await decideRead(withRules, 'lib:home', file('ada'), ada)).toMatchObject({ status: 'signed' })
+    expect(await decideRead(withRules, 'lib:home', file('bob'), ada)).toMatchObject({ status: 'refused' })
+  })
   test('not a storage area → refused, opaquely', async () => {
     expect(await decideRead(areas, 'post', meta, anonymousUser)).toMatchObject({
       status: 'refused',

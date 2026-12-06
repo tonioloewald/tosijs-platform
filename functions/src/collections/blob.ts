@@ -207,7 +207,10 @@ export async function decideRead(
   const access = decision(collections, area, 'GET', userRoles)
   if (access === ALL) return { status: 'signed', ttlSeconds: SIGNED_TTL_SECONDS }
   if (typeof access === 'function') {
-    const row = await access(meta, userRoles)
+    // The metadata row at its address, as /docs lists it, so a rule about
+    // `_id` means the same for the file as for its listing (#4888).
+    const at = typeof meta.path === 'string' ? { _path: `${area}/${blobDocId(meta.path)}` } : {}
+    const row = await access({ ...meta, ...at }, userRoles)
     if (!(row instanceof Error)) {
       return { status: 'signed', ttlSeconds: SIGNED_TTL_SECONDS }
     }
