@@ -875,10 +875,11 @@ export async function listFunctions(
  * Functions this deploy would take over (0.6.0 review B1). The CLI files an
  * existing function into the deploying codebase by project, region and id
  * before it looks at the codebase label, so a same-named function of another
- * codebase is silently UPDATED to run our code and relabelled ours. Any id we
- * deploy that exists here under another codebase is refused, by name.
- * Upstream: drafted in UPSTREAM.md ("firebase-tools: a deploy silently takes
- * over …"), awaiting the owner's filing. Drop this guard when the CLI refuses.
+ * codebase is silently UPDATED to run our code and relabelled ours, with or
+ * without --force (reproduced on the sandbox at 15.38.1). Any id we deploy
+ * that exists here under another codebase is refused, by name.
+ * Upstream: https://github.com/firebase/firebase-tools/issues/11670 (UPSTREAM.md).
+ * Drop this guard only once a released CLI refuses it, checked by a live repro.
  */
 export function functionTakeovers(existing, ids, codebase) {
   const ours = new Set(ids.map((id) => id.toLowerCase()))
