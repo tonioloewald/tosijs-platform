@@ -36,6 +36,10 @@
 
 ### Changed
 
+- The App Store verifier's own dependencies (jsonwebtoken, jsrsasign,
+  node-fetch) are pinned inside its tree with `overrides`, as the library
+  itself is; with no lockfile they used to resolve afresh on every deploy (#4894).
+
 - The provisioner refuses `--shared` for a new host (D31, #4906). Existing
   shared hosts re-provision and deploy as before.
 - The provisioner refuses a flag it doesn't know, and `--help` prints its flags

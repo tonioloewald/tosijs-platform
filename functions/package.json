@@ -41,5 +41,12 @@
     "jsrsasign": "11.1.5",
     "typescript": "^5.9.3"
   },
-  "private": true
+  "private": true,
+  "overrides": {
+    "@apple/app-store-server-library": {
+      "jsonwebtoken": "9.0.3",
+      "jsrsasign": "11.1.5",
+      "node-fetch": "2.7.0"
+    }
+  }
 }
