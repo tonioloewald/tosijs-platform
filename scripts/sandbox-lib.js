@@ -698,6 +698,9 @@ export async function ensureSignedUrlCors(projectId, { dryRun = false, bucket: n
   if (!bucket) {
     const def = await api('GET', `https://firebasestorage.googleapis.com/v1beta/projects/${projectId}/defaultBucket`)
     bucket = def.ok ? def.json?.bucket?.name?.split('/').pop() : null
+    // A dry run whose step 3b has not made the default bucket yet: it would be
+    // made, then allowed, so say that rather than fail (#4905).
+    if (!bucket && dryRun && def.status === 404) return { bucket: 'the default bucket (made by step 3b)', changed: true }
     if (!bucket) throw new Error(`cannot find the default bucket of ${projectId}: ${def.status}`)
   }
   const meta = await api('GET', `https://storage.googleapis.com/storage/v1/b/${bucket}?fields=cors`)

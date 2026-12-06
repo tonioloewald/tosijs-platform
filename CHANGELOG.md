@@ -18,6 +18,12 @@
   shared hosts re-provision and deploy as before.
 - The provisioner refuses a flag it doesn't know, and `--help` prints its flags
   (it used to run a dry run for the default alias).
+- The provisioner turns on email/password sign-in only for the platform's own
+  test sandboxes (the full profile). A platform host's project, whose sign-in
+  settings are its owner's, gets it only with `--test-password-signin` (#4905).
+- The provisioner recognises a host converting from shared mode to owning its
+  project, and its dry run reports instead of failing where a real run would
+  first create the default bucket (#4905).
 
 ### Fixed
 

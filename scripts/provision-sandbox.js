@@ -135,12 +135,12 @@ const { has, val } = parseArgs(process.argv)
 // Every flag, so a mistyped one stops the run instead of being ignored (and
 // --help prints this list rather than running a dry run for the default alias).
 const VALUE_FLAGS = ['alias', 'project', 'billing', 'location', 'profile', 'functions-region', 'shared', 'site', 'bucket-location']
-const SWITCH_FLAGS = ['apply', 'help']
+const SWITCH_FLAGS = ['apply', 'help', 'test-password-signin']
 if (has('help')) {
   console.log(
     'usage: bun scripts/provision-sandbox.js --alias <alias> [--project <id>] [--billing <account>]\n' +
       '         [--location <firestore location>] [--bucket-location <storage location>] [--functions-region <region>]\n' +
-      '         [--profile full|platform] [--site none] [--shared <name>] [--apply]\n' +
+      '         [--profile full|platform] [--site none] [--shared <name>] [--test-password-signin] [--apply]\n' +
       'A dry run unless --apply. See the comment at the top of this file.'
   )
   process.exit(0)
@@ -755,12 +755,19 @@ async function main() {
   // Google sign-in still cannot be enabled from here — that needs an OAuth
   // client only the console flows create — so the manual step below stays.
   step('4b', 'Email/password sign-in (test affordance)')
+  // For loewald.com's own sandboxes (the full profile), so scripted tests can
+  // sign in. A platform host's project, a conversion included, is its owner's,
+  // and so are its sign-in settings: password sign-in there lets anyone make an
+  // account with the public API key (#4905, the owner's call). Only an explicit
+  // --test-password-signin turns it on for one.
+  const passwordSignIn = !SETTINGS.shared && (!PLATFORM_ONLY || has('test-password-signin'))
   if (SETTINGS.shared) console.log("   skipped: a shared project's sign-in settings are the app's")
+  else if (!passwordSignIn) console.log("   skipped: a platform host's project's sign-in settings are its owner's (--test-password-signin to enable)")
   else console.log(
     '   enabling password sign-in so scripted tests can authenticate' +
       (dry ? ' [dry-run]' : '')
   )
-  if (!dry && !SETTINGS.shared) {
+  if (!dry && passwordSignIn) {
     const signIn = await api(
       'PATCH',
       `https://identitytoolkit.googleapis.com/admin/v2/projects/${projectId}/config` +

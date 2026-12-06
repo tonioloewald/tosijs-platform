@@ -557,3 +557,14 @@ describe('a script refuses flags it does not know', () => {
     expect(bad.out).toContain('unknown flag: --bucket-locaton')
   })
 })
+
+describe("the provisioner never changes a platform host's sign-in settings unasked (#4905)", () => {
+  test('password sign-in only for the full profile, or with --test-password-signin; the PATCH sits behind that', () => {
+    const provision = readFileSync(resolve(import.meta.dir, 'provision-sandbox.js'), 'utf8')
+    expect(provision).toMatch(/const passwordSignIn = !SETTINGS\.shared && \(!PLATFORM_ONLY \|\| has\('test-password-signin'\)\)/)
+    const patch = provision.indexOf('?updateMask=signIn.email')
+    const gate = provision.lastIndexOf('if (!dry && passwordSignIn) {', patch)
+    expect(gate).toBeGreaterThan(0)
+    expect(provision.slice(gate, patch)).not.toContain('}\n  //')
+  })
+})

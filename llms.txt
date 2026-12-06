@@ -142,7 +142,8 @@ loewald.com. Verified against a real deployed host by seven acceptance scripts
   Each but `constant` fills only an empty field. `principal` with `required`
   refuses a write that would leave `to` empty (a byline must name someone).
 - **A role pre-assigned by contact email resolves only for a VERIFIED email.**
-  Password sign-up is enabled on provisioned hosts, so an unverified address is
+  Password sign-up is enabled on the platform's own test sandboxes (not on a platform host's
+  project, whose sign-in settings are its owner's), so there an unverified address is
   a claim anyone can make.
 - **The `system` namespace is the platform's.** A manifest named `system`, or
   declaring `system:*`, is refused.
