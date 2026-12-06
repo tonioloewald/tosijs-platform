@@ -34,11 +34,22 @@ Application logic lives in three places, all in ajs, all evaluated by the same V
 | beforeWrite | path     | caller's capabilities            | rewritten document body  |
 | isWriteAllowed | path     | privileged read, **no write**    | `true` / `false` only    |
 
+> **Procedures: amended by [D30](DECISIONS.md#d30) (2026-12-06).** A procedure runs with the
+> capabilities its manifest declares and a configurator approved, not the caller's; the caller is
+> an input to it. The diagram and table above, §2.1, §4.3 and §9.1 state the earlier rule and are
+> kept as written. Token pass-through still governs documents: see the note in §2.1.
+
 Firestore security rules are not used. Authorization is defined by path and the artifacts above, identically for every backend and every entry point (doc, docs, procedure) — because all three carry the **same caller token** into the **same RBAC check** (§2.1).
 
 ## 2. Trust model
 
 1. **No amplification in procedures — enforced by token pass-through.** A procedure runs with exactly the caller's capabilities because the store capability it is handed is bound to the **caller's request token**: every doc/docs read or write it performs re-enters the same RBAC check under the caller's identity, exactly as if the caller had made the request directly. The direct `/doc` path and the universal/procedure path are the same enforcement on the same token — there is no elevated credential to amplify with. A procedure is cached, pre-validated, nameable request-as-code and nothing more. *(Runnable reference over the real access engine, no VM: `functions/src/collections/store-capability.ts` — a capability bound to a principal; a procedure reads identically to a direct call.)*
+
+   *Amended by [D30](DECISIONS.md#d30) for procedures:* a procedure's power is the capabilities
+   its manifest declares, as its grant approved them, not the caller's (the first procedure is a
+   store's webhook, whose caller is anonymous). A document-store capability, when one exists,
+   stays bound to the caller's token as described here, so this rule still governs reading and
+   writing documents. Who may call a procedure is its own `invoke` list.
 2. **Amplification exists in one place: `isWriteAllowed`.** It holds privileged read so it can check invariants over documents the caller cannot read. It holds no write capability and can return only a boolean. This privileged read is the one credential that is **not** the caller's token — system-provided to system-owned rule code, which is exactly why it is boolean-only and write-less. Enforce this in the capability set handed to the evaluator, not by convention.
 3. **Split by what a stage may do:** anything that sees privileged data cannot write; anything that writes cannot see privileged data.
 4. **Fuel exhaustion in `isWriteAllowed` is a deny.** Any question the rule cannot finish answering is answered NO.
@@ -93,6 +104,9 @@ Ordering is a security property: `isWriteAllowed` sees what will actually land, 
 
 - ajs, stored as documents, versioned.
 - Executed with caller's capabilities. Every write they perform goes through §3.
+  *Amended by [D30](DECISIONS.md#d30): executed with the capabilities the manifest declares and a
+  configurator approved; the caller is an input. A changed procedure waits for approval, as a
+  changed capability does. The meta-authority exception below is unchanged.*
 - **Meta-authority operations are NOT reachable from a procedure.** Mutating `role`, or granting or
   revoking `super`/`owner`, requires a direct, attributed write by the principal themselves.
 
@@ -178,7 +192,10 @@ Idempotence is a **tested expectation, never a runtime guard.** We do not freeze
 
 ## 9. Invariants (for the implementer; each should be a test)
 
-1. A procedure cannot acquire any capability the caller does not hold.
+1. A procedure cannot acquire any capability the caller does not hold. *Amended by
+   [D30](DECISIONS.md#d30): a procedure holds exactly the capabilities its grant approved, and no
+   other, whoever calls it (tested in `functions/src/procedures/procedures.test.ts`, including
+   that tjs-lang's own stateful atoms refuse).*
 2. `isWriteAllowed` cannot write. Attempting to obtain a write capability inside a rule is a VM error, not a runtime check.
 3. `isWriteAllowed` returns a boolean; anything else is `false`.
 4. `isWriteAllowed` is invoked once per transaction with every touched document's before/after state.

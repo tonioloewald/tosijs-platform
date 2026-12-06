@@ -56,7 +56,18 @@ Moving a live host deletes its functions in the old region and creates them in
 the new one, so their URLs change under every client. That's a deliberate
 operation of its own.
 
-**Sharing a project with an app.** A host can go into a Firebase project an app
+**Sharing a project with an app: only for a low-risk or development host.** A
+production host has a Firebase project of its own, or is its project's only
+backend: an app whose clients use only Auth and the host needs no second
+host, just this one in its project. Sharing exists because Blaze billing limits
+the number of projects, not because it is a good design: a shared host's
+separation from the app is enforced only by code, and the project's user pool,
+runtime service account and logs are shared (see the end of this section).
+When sharing really is needed, the host runs as a service account of its own,
+limited to its own database and bucket. That isn't built yet, so the
+provisioner will refuse a new shared host until it is.
+
+For a low-risk or development host, it can go into a Firebase project an app
 already uses, so the app's own sign-ins are the host's. It must not deploy over
 the app. Our rules are deny-all and would cut off the app's clients. And a
 `--force` deploy deletes every function in its codebase, and every index in its
@@ -85,7 +96,8 @@ What the deploy and the provisioner check first, and refuse on:
   firebase CLI does not refuse a same-named function of another codebase: it
   silently takes it over. So both scripts list the region's functions first,
   and refuse if any of ours is already the app's (`doc`, `docs`, `user`,
-  `hello`, `claim`, `install`, `token`, `authorize`, `blob`).
+  `hello`, `claim`, `install`, `token`, `authorize`, `blob`, `outbound`,
+  `signin`, `run`).
 - **Whose database this is.** The database the deploy would write must carry
   this host's marker, naming its alias, even under `--i-own-this-host`. A host
   whose `.env` went missing would otherwise aim at the app's (default)
@@ -104,8 +116,16 @@ and the claim would reach the app and every other host there.
 project's default compute service account, which is normally the app's runtime
 identity too, with access to the whole project. Provisioning also grants that
 account Token Creator on itself, which `/blob`'s signed URLs need; the app's
-functions gain that ability as well. A host-only service account is not built
-yet.
+functions gain that ability as well. A host-only service account is required
+before any new shared host (D31); the one shared host today is moving to be its
+project's own host.
+- **Sign-in on a shared host** (`/signin`, once the host names an email
+  sender) creates accounts in the app's user pool, and can sign in as any
+  account in it, since custom tokens are valid project-wide.
+- **The outbound log exclusion** goes on the project's `_Default` sink. Its
+  filter names the `outbound` service, so it would also silence an app's own
+  Cloud Run service of that name.
+- **Provisioning enables** `compute.googleapis.com` in the project.
 
 **One step it cannot do:** enabling Google sign-in needs an OAuth client that
 Firebase only provisions through console flows. The script prints the exact URL
@@ -669,10 +689,13 @@ Your site then calls
     max-age=300, s-maxage=900`).
 - **No record:**
   - no copy is stored, and the code logs no address;
-  - Cloud Run would log each request's URL, so `bun run deploy` and the
-    provisioner add an exclusion for the `outbound` function's request log to
-    the project's `_Default` log sink. They refuse to deploy when they can't add
-    it, or can't confirm it's there.
+  - Cloud Run would log each request's URL, so every functions deploy adds an
+    exclusion for the `outbound` function's request log to the project's
+    `_Default` log sink, through a predeploy hook
+    (`scripts/ensure-log-exclusion.js`), and refuses to deploy when it can't.
+    That needs gcloud signed in as someone who may update the project's log
+    sinks (`logging.sinks.update`; owners may). Other sinks aren't checked yet
+    (#4882).
 - **Not enforced yet:** a `use` that narrows the arguments with `project`
   admits no one, and only `visible` conditions on `url` and `host` are
   evaluated.
@@ -707,10 +730,11 @@ roles resolve as for any signed-in person.
   has an account.
 - **New and unverified accounts:** a new address gets an account, created
   verified. An unverified account with the address is taken over by whoever
-  proves it, which stops account pre-hijacking. Nothing its maker set
-  survives: every other sign-in provider (a linked Google account, a phone) is
+  proves it, which stops account pre-hijacking. Its sign-in methods and profile
+  are reset: every other sign-in provider (a linked Google account, a phone) is
   unlinked, second factors and the profile's name and photo are cleared, any
-  password is replaced, and its sessions end.
+  password is replaced, and its sessions end. (Records the platform keeps under
+  the uid, such as its account token, stay with the account.)
 - **Turning it on:** it's off until the host has a sender. Set one in
   `functions/.env.<alias>`:
   - `EMAIL_SENDER=test` sends nothing. It keeps each message in `system:outbox`
@@ -822,8 +846,13 @@ The atoms:
   `{ uid, entitlement, source, environment, productId, originalTransactionId,
   transactionId, expiresAt, revokedAt, asOf }`. Everything but the entitlement's
   name comes from what Apple signed, through the handle. It answers
-  `{ applied: true }`, or `{ applied: false, reason }` with `no-account` or
-  `stale`.
+  `{ applied: true }`, or `{ applied: false, reason }` with `no-account`,
+  `stale` or `held`.
+  - **One purchase per row:** a row names the purchase that granted it. A
+    revocation of another purchase leaves it alone, and a grant from another
+    purchase doesn't replace it while it is active: both answer `held`. So a
+    family copy claimed on the purchaser's own account can't revoke the
+    purchaser's own purchase.
   - **Repeats and disorder:** a row changes only for something signed at or
     after its `asOf`, so a repeated notification writes the same thing and an
     older one is `stale`.
@@ -844,6 +873,12 @@ The atoms:
   - **Afterwards** the purchase resolves to the claimant everywhere: the same
     run's `entitlementApply`, and every later notification for it (renewals
     keep the `originalTransactionId`). Claims live in `system:purchase-claim`.
+  - **A refund before the claim is remembered.** A REFUND or REVOKE for an
+    unclaimed purchase has no account to land on, so it is kept on the claim
+    record. A later claim with a transaction signed before it records the
+    entitlement revoked (`applied: false, reason: "stale"`), never granted.
+  - **A claim is permanent** for now: deleting an account doesn't release it
+    (#4887).
   - **Family Sharing:** a family member's transaction
     (`inAppOwnershipType: "FAMILY_SHARED"`) is always its member's to claim,
     whatever token it carries. Apple gives each member's transaction its own

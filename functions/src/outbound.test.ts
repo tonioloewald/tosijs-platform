@@ -303,6 +303,8 @@ describe('GET /outbound', () => {
       'https://feeds.example/show.xml?access_TOKEN=abc',
       'https://feeds.example/Private/show.xml',
       'https://feeds.example/a/private',
+      'https://feeds.example/private;v=1/feed.xml',
+      'https://feeds.example/a%2Fprivate/feed.xml',
     ]) {
       const r = await call(handler, { capability: 'longtime:feeds', url })
       expect([url, r.status]).toEqual([url, 403])
@@ -342,6 +344,14 @@ describe('GET /outbound', () => {
     const flood = harness(routes, { capabilities: { 'longtime:feeds': { ...FEEDS, perHostPerMinute: 2 } } })
     for (let i = 0; i < 5; i++) await call(flood.handler, { capability: 'longtime:feeds', url: `https://r${i}.example/feed.xml` })
     expect(flood.fetched.filter((u) => u === VICTIM)).toHaveLength(2)
+  })
+
+  test('the first URL is judged as it will be fetched, not as typed (0.7.0 re-review m4)', async () => {
+    const MEMBERS = 'https://feeds.example/members.xml'
+    const rule = { 'longtime:feeds': { ...FEEDS, access: [{ role: 'public', use: { visible: { field: 'url', op: 'neq', value: MEMBERS } } }] } }
+    const { handler, fetched } = harness({ [MEMBERS]: { body: RSS } }, { capabilities: rule })
+    expect((await call(handler, { capability: 'longtime:feeds', url: 'https://FEEDS.example/./members.xml' })).status).toBe(404)
+    expect(fetched).toEqual([])
   })
 
   test('the size cap, the upstream status, and the capability host', async () => {

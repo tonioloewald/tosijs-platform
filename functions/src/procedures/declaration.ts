@@ -22,7 +22,14 @@
  *   and a procedure whose tests fail is not installed (D12).
  * - **fuel:** the VM budget per run (default 1000, at most 5000).
  */
+import { createHash } from 'crypto'
 import { refuseDeclaration } from '../collections/namespace'
+
+/**
+ * A procedure version's name: what /run logs, the approval page shows and GET
+ * /install lists. One function, so the three always agree (0.7.0 re-review m8).
+ */
+export const sourceHash = (source: string): string => createHash('sha256').update(source).digest('hex').slice(0, 32)
 
 export const PROCEDURE_MAX_SOURCE_BYTES = 8192
 export const PROCEDURE_DEFAULT_FUEL = 1000

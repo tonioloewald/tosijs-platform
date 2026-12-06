@@ -338,6 +338,15 @@ function f({ input, caller }) {
   })
 })
 
+describe('every platform atom has a per-run call quota (0.7.0 re-review m5)', () => {
+  test('derived from PROCEDURE_ATOMS, so a new atom without one fails here', async () => {
+    const { PROCEDURE_ATOMS } = await import('./declaration')
+    const { PROCEDURE_QUOTAS } = await import('./vm')
+    const missing = Object.values(PROCEDURE_ATOMS).flat().filter((atom) => !(atom in PROCEDURE_QUOTAS))
+    expect(missing).toEqual([])
+  })
+})
+
 describe('approval (D30): procedures are approved by content, as capabilities are', () => {
   const principal = { uid: 'conf', roles: [ROLES.configurator] }
   const decide = (m: Manifest, existing: Grant | null, previous: Manifest | null, approving?: Record<string, unknown>) =>
@@ -558,6 +567,15 @@ async function runHarness({ roles = [] as string[], uid = null as string | null,
     // A family member's copy of Ada's Unlimited: its own ids, and (to be safe) Ada's token on it.
     shared: verified({ notificationType: null }, { appAccountToken: token, inAppOwnershipType: 'FAMILY_SHARED', productId: 'unlimited_shows', type: 'Non-Consumable', originalTransactionId: '600', transactionId: '600', expiresDate: null }),
     sharedRevoke: verified({ signedDate: 1_830_000_000_000, notificationType: 'REVOKE' }, { appAccountToken: token, inAppOwnershipType: 'FAMILY_SHARED', productId: 'unlimited_shows', type: 'Non-Consumable', originalTransactionId: '600', transactionId: '600', expiresDate: null, revocationDate: 1_829_000_000_000 }),
+    // F1: Apple's refund lands while the purchase is unclaimed; the buyer later posts the pre-refund JWS.
+    refundFirst: verified({ signedDate: 1_810_000_000_000, notificationType: 'REFUND' }, { productId: 'unlimited_shows', type: 'Non-Consumable', originalTransactionId: '700', transactionId: '700', expiresDate: null, revocationDate: 1_805_000_000_000 }),
+    preRefund: verified({ notificationType: null, notificationUUID: null, signedDate: 1_800_000_000_000 }, { productId: 'unlimited_shows', type: 'Non-Consumable', originalTransactionId: '700', transactionId: '700', expiresDate: null }),
+    familyRevokeFirst: verified({ signedDate: 1_810_000_000_000, notificationType: 'REVOKE' }, { inAppOwnershipType: 'FAMILY_SHARED', productId: 'unlimited_shows', type: 'Non-Consumable', originalTransactionId: '800', transactionId: '800', expiresDate: null, revocationDate: 1_809_000_000_000 }),
+    familyPreRevoke: verified({ notificationType: null, notificationUUID: null, signedDate: 1_800_000_000_000 }, { inAppOwnershipType: 'FAMILY_SHARED', productId: 'unlimited_shows', type: 'Non-Consumable', originalTransactionId: '800', transactionId: '800', expiresDate: null }),
+    // m3: Ada's own Unlimited (her token), and a family copy she claims on the same account.
+    adaOwn: verified({ notificationType: null, notificationUUID: null, signedDate: 1_800_000_000_000 }, { appAccountToken: token, productId: 'unlimited_shows', type: 'Non-Consumable', originalTransactionId: '900', transactionId: '900', expiresDate: null }),
+    copyForAda: verified({ notificationType: null, notificationUUID: null, signedDate: 1_801_000_000_000 }, { inAppOwnershipType: 'FAMILY_SHARED', productId: 'unlimited_shows', type: 'Non-Consumable', originalTransactionId: '901', transactionId: '901', expiresDate: null }),
+    copyRevoke: verified({ signedDate: 1_820_000_000_000, notificationType: 'REVOKE' }, { inAppOwnershipType: 'FAMILY_SHARED', productId: 'unlimited_shows', type: 'Non-Consumable', originalTransactionId: '901', transactionId: '901', expiresDate: null, revocationDate: 1_819_000_000_000 }),
   }
   const handler = runHandler({
     store,
@@ -613,6 +631,34 @@ describe('a purchase made before sign-in is claimed by the first signed-in calle
     signIn(null)
     expect((await call(handler, { body: { signedPayload: 'sharedRevoke' } })).body).toEqual({ entitlement: 'unlimited', action: 'revoke', applied: true })
     expect((await row('uid-kid', 'unlimited')).revokedAt).not.toBeNull()
+  })
+
+  test('a refund that lands before the claim is remembered: claiming the pre-refund transaction grants nothing (0.7.0 re-review F1)', async () => {
+    const { handler, row, signIn } = await runHarness()
+    expect((await call(handler, { body: { signedPayload: 'refundFirst' } })).body).toEqual({ entitlement: 'unlimited', action: 'revoke', applied: false })
+    signIn('uid-bob')
+    const r = await call(handler, purchase('preRefund'))
+    expect(r.body).toEqual({ entitlement: 'unlimited', claimed: true, reason: '', applied: false })
+    expect(await row('uid-bob', 'unlimited')).toMatchObject({ originalTransactionId: '700', revokedAt: new Date(1_805_000_000_000).toISOString() })
+  })
+
+  test("a family REVOKE that lands before the member's claim is remembered too (F1)", async () => {
+    const { handler, row, signIn } = await runHarness()
+    await call(handler, { body: { signedPayload: 'familyRevokeFirst' } })
+    signIn('uid-kid')
+    const r = await call(handler, purchase('familyPreRevoke'))
+    expect(r.body).toMatchObject({ claimed: true, applied: false })
+    expect((await row('uid-kid', 'unlimited')).revokedAt).toBe(new Date(1_809_000_000_000).toISOString())
+  })
+
+  test("a family copy claimed on the purchaser's own account never revokes the purchaser's own purchase (0.7.0 re-review m3)", async () => {
+    const { handler, row, signIn } = await runHarness()
+    signIn('uid-ada')
+    expect((await call(handler, purchase('adaOwn'))).body).toMatchObject({ applied: true })
+    expect((await call(handler, purchase('copyForAda'))).body).toEqual({ entitlement: 'unlimited', claimed: true, reason: '', applied: false })
+    signIn(null)
+    expect((await call(handler, { body: { signedPayload: 'copyRevoke' } })).body).toEqual({ entitlement: 'unlimited', action: 'revoke', applied: false })
+    expect(await row('uid-ada', 'unlimited')).toMatchObject({ originalTransactionId: '900', revokedAt: null })
   })
 
   test("the first claim wins: someone else posting the same purchase records it for its owner, never for themselves", async () => {

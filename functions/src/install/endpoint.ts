@@ -30,7 +30,7 @@ rather than for a few seconds.
 import { PAGE_HEADERS } from '../page-csp'
 import type { Handler } from '../http'
 import { log } from '../log'
-import { createHash, randomBytes } from 'crypto'
+import { randomBytes } from 'crypto'
 import { unenforcedKeywords } from 'tosijs-schema'
 import { denied, proposalState, type Proposal } from './proposal'
 import { approveProposal, proposeManifest, type InstallResult, type ProposalStore } from './proposal-handler'
@@ -58,6 +58,7 @@ import {
   type Manifest,
   type CapabilityDeclaration,
 } from './manifest'
+import { sourceHash } from '../procedures/declaration'
 import { ManifestConflict } from './manifest-identity'
 import { commitInstall, updateProposalIf } from './install-store'
 import { createDocument, newDocId } from '../collections/store'
@@ -66,8 +67,6 @@ import { fail, noStore } from '../errors'
 
 const MANIFESTS = 'manifest'
 const GRANTS = 'grant'
-
-const sourceHashOf = (source: string): string => createHash('sha256').update(source).digest('hex').slice(0, 32)
 
 const validateOptions = {
   unenforced: (schema: unknown) =>
@@ -443,7 +442,7 @@ export const handleInstall: Handler = async (request, response: Response) => {
               procedures: Object.fromEntries(
                 Object.entries(g.procedures ?? {}).map(([key, p]) => [
                   key.replace(/^procedure /, ''),
-                  { capabilities: p.capabilities, invoke: p.invoke.map((r) => r.role), fuel: p.fuel, sourceHash: sourceHashOf(p.source) },
+                  { capabilities: p.capabilities, invoke: p.invoke.map((r) => r.role), fuel: p.fuel, sourceHash: sourceHash(p.source) },
                 ])
               ),
             }

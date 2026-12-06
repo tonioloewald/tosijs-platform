@@ -11,6 +11,8 @@
  *
  * firebase-tools sets GCLOUD_PROJECT to the resolved target. The account
  * deploying needs `logging.sinks.update` (owners have it) and gcloud signed in.
+ * firebase-tools runs predeploy hooks on `--dry-run` too, with no way to tell,
+ * so a dry run also makes the exclusion (it is idempotent).
  */
 import * as lib from './sandbox-lib.js'
 
@@ -27,10 +29,16 @@ export async function run({ env = process.env, ensure = lib.ensureRequestLogExcl
     for (const f of added) say(`   excluded ${f}'s request log at the _Default sink`)
     return 0
   } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    // gcloud missing or signed out reads differently from a refusal (0.7.0 re-review m2).
+    const noGcloud = /gcloud|ENOENT|not found|print-access-token/i.test(message)
     warn(
-      `\nRefusing to deploy functions to ${projectId}: ${e instanceof Error ? e.message : String(e)}\n` +
+      `\nRefusing to deploy functions to ${projectId}: ${message}\n` +
         `  The outbound function promises no record of what it fetched, so its request log must be excluded\n` +
-        `  at the project's _Default log sink first. Sign gcloud in as a project owner (gcloud auth login) and retry.\n`
+        `  at the project's _Default log sink first. ` +
+        (noGcloud
+          ? 'This needs the gcloud CLI, installed and signed in (gcloud auth login) as a project owner.\n'
+          : 'The signed-in account needs logging.sinks.update on the project (owners have it).\n')
     )
     return 1
   }

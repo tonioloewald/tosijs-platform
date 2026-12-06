@@ -20,10 +20,9 @@
  *   platform's mocks, and its own fuel. A procedure installs only when all
  *   pass.
  */
-import { createHash } from 'crypto'
 import { transpile } from 'tjs-lang/lang'
 import { AgentVM, defineAtom } from 'tjs-lang/vm-ast'
-import { PROCEDURE_DEFAULT_FUEL, PROCEDURE_MAX_SOURCE_BYTES, type ProcedureCaller, type ProcedureDeclaration, type ProcedureTest } from './declaration'
+import { PROCEDURE_DEFAULT_FUEL, PROCEDURE_MAX_SOURCE_BYTES, sourceHash, type ProcedureCaller, type ProcedureDeclaration, type ProcedureTest } from './declaration'
 import { atomSignatures, mockAtoms, MockMismatch, type Atoms, type Held } from './atoms'
 
 /** The run's deadline; atoms have their own, shorter ones. */
@@ -33,6 +32,7 @@ export const PROCEDURE_QUOTAS: Record<string, number> = {
   appstoreNotification: 2,
   appstoreTransaction: 2,
   entitlementApply: 8,
+  entitlementClaim: 2,
 }
 
 export type Ast = Record<string, unknown>
@@ -75,7 +75,7 @@ export function procedureVmAtoms(atoms: Atoms): Atoms {
   return { ...refused, ...atoms }
 }
 
-export const sourceHash = (source: string): string => createHash('sha256').update(source).digest('hex').slice(0, 32)
+export { sourceHash }
 
 /** The AST, or why the source does not compile. */
 export function compileProcedure(source: string, kinds: string[]): { ast: Ast } | { error: string } {

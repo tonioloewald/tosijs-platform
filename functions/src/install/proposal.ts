@@ -25,7 +25,7 @@
 import { createHash } from 'crypto'
 import type { CapabilityEntry } from './apply'
 import type { CapabilityDeclaration } from './manifest'
-import { PROCEDURE_DEFAULT_FUEL } from '../procedures/declaration'
+import { PROCEDURE_DEFAULT_FUEL, sourceHash } from '../procedures/declaration'
 
 /** How long a proposal can be approved. */
 export const PROPOSAL_TTL_MS = 10 * 60 * 1000
@@ -203,7 +203,7 @@ export function summarize(manifest: unknown): ManifestSummary {
       capabilities: Array.isArray(p?.capabilities) ? p.capabilities.map(String) : [],
       invoke: Array.isArray(p?.invoke) ? p.invoke.map((r: { role?: unknown }) => String(r?.role ?? '?')) : [],
       fuel: Number.isFinite(p?.fuel) ? Number(p.fuel) : PROCEDURE_DEFAULT_FUEL,
-      sourceHash: createHash('sha256').update(source).digest('hex').slice(0, 32),
+      sourceHash: sourceHash(source),
       source,
       tests: Array.isArray(p?.tests) ? p.tests.length : 0,
     }

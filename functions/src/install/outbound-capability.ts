@@ -117,13 +117,15 @@ export function refusedUrl(refuse: OutboundRefuse | undefined, url: URL): string
     }
   }
   if (refuse.pathSegments) {
-    const segments = url.pathname.split('/').map((s) => {
-      try {
-        return decodeURIComponent(s).toLowerCase()
-      } catch {
-        return s.toLowerCase()
-      }
-    })
+    // Decoded first and split again, so an encoded slash can't hide a segment,
+    // and each segment's ;parameters dropped (0.7.0 re-review n2).
+    let path: string
+    try {
+      path = decodeURIComponent(url.pathname)
+    } catch {
+      path = url.pathname
+    }
+    const segments = path.split('/').map((s) => s.split(';')[0].toLowerCase())
     if (segments.some((s) => refuse.pathSegments?.includes(s))) return 'this capability refuses that path (a private feed)'
   }
   return null

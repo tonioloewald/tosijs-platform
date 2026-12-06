@@ -241,7 +241,9 @@ export function outboundHandler(deps: OutboundDeps): Handler {
     const who = cap ? await getUserRoles(req) : null
     // Missing and not-for-you look the same, so the answer doesn't say which
     // capabilities a host has.
-    if (!cap || !admits(cap, who, { url, host })) {
+    // The parsed URL, as every later hop and the fetch itself see it (0.7.0 re-review m4).
+    const href = target.href
+    if (!cap || !admits(cap, who, { url: href, host })) {
       notFound(res)
       return
     }
@@ -307,7 +309,7 @@ export function outboundHandler(deps: OutboundDeps): Handler {
     res.set('Content-Disposition', 'attachment')
     // A CDN may keep it only when anyone at all could have had it; an answer
     // that took the caller's role stays in the caller's browser.
-    res.set('Cache-Control', admits(cap, null, { url, host }) ? 'public, max-age=300, s-maxage=900' : 'private, max-age=300')
+    res.set('Cache-Control', admits(cap, null, { url: href, host }) ? 'public, max-age=300, s-maxage=900' : 'private, max-age=300')
     res.status(200).send(body)
   }
 }

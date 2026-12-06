@@ -43,6 +43,7 @@ time, carry the entry with the code.
 | [D28](#d28) | The blog and asset manager are installable extensions of the core, built and published from this repo (amends D1) | this repo |
 | [D29](#d29) | Search for agents: `/.well-known/search` is a core feature, returning exactly what an anonymous listing returns | this repo (mechanism) + each extension (its searchable collections) |
 | [D30](#d30) | A stored procedure runs with the capabilities its manifest declares and a configurator approved; the caller is an input, not a source of authority (amends UNIVERSAL-ENDPOINT §2.1 for procedures) | this repo |
+| [D31](#d31) | Avoid shared hosts: a production host has a project of its own, or is its project's only backend; a shared host (low-risk or development only) runs as its own service account | this repo |
 
 ---
 
@@ -873,3 +874,29 @@ capabilities") for procedures. D13(c) stands unchanged.
   network unless a capability grants one.
 
 Board: #4842.
+
+---
+
+## D31
+**Avoid shared hosts. A production host has a Firebase project of its own, or is its project's
+only backend. A host shares an app's project only for low-risk or development use, and then runs
+as a service account of its own.** *(2026-12-06, owner)*
+
+- **Why:** sharing (#4845, 0.6.0) came from Blaze billing's limit on projects, not from a good
+  design (owner: "a dodgy practice"). A shared host's separation from the app is enforced only by
+  code. The project's user pool, runtime service account and logs are shared, so a code-execution
+  bug in the host (0.7.0's B1 was one) would hold credentials for the app's whole project, and
+  `/signin` there can sign in as any account in the app's pool.
+- **Its project's only backend is not sharing.** When an app's clients use only Auth and the host,
+  the host is simply that project's host, and nothing else runs there to share with.
+- **When sharing is really needed:** the host runs as its own service account, limited to its own
+  database and bucket (0.6.0 review M5b, made a requirement rather than declined). That isn't built,
+  so the provisioner refuses a new shared host until it is (#4906). Shared mode gets no other new
+  features.
+- **The one shared host, the podcast app's in `longtime-listener`, moves.** That project holds only
+  the podcast app, so the host becomes its project's own host (#4905): the data moves to the
+  default database and bucket, and the functions to the default codebase. The users stay in the
+  same pool. The platform first needs a platform-only deploy that leaves the app's Hosting alone.
+- **Lands in:** this repo (provisioner, deploy, BETA.md "Sharing a project with an app").
+
+Board: #4905, #4906.

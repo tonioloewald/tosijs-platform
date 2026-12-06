@@ -172,11 +172,13 @@ describe('the approval page shows stored code whole (0.7.0 review M3)', () => {
       name: 'shop',
       version: '1.0.0',
       collections: {},
-      capabilities: { 'shop:appstore': { kind: 'appstore' } },
-      procedures: { 'shop:appstore-notification': { source, capabilities: ['shop:appstore'], invoke: [{ role: 'public' }], fuel: 1500, tests: [{}, {}] } },
+      capabilities: { 'shop:verifier': { kind: 'appstore' } },
+      procedures: { 'shop:appstore-notification': { source, capabilities: ['shop:verifier'], invoke: [{ role: 'public' }], fuel: 1500, tests: [{}, {}] } },
     })
     const html = proposalPage(p, 'pending', 'req-1')
-    for (const expected of ['shop:appstore-notification', 'Code it installs', 'shop:appstore', 'may be called by: public', 'fuel per run: 1500', '2 test(s)', 'source sha256', 'appstoreNotification({ signedPayload: input.signedPayload })']) {
+    const { sourceHash } = await import('../procedures/declaration')
+    // `holds:` names the capability, which is not part of the procedure's name (0.7.0 re-review m6).
+    for (const expected of ['shop:appstore-notification', 'Code it installs', 'holds: <code>shop:verifier</code>', 'may be called by: public', 'fuel per run: 1500', '2 test(s)', `source sha256: <code>${sourceHash(source)}</code>`, 'appstoreNotification({ signedPayload: input.signedPayload })']) {
       expect([expected, html.includes(expected)]).toEqual([expected, true])
     }
     expect(summarize(p.manifest).procedures[0]).toMatchObject({ name: 'shop:appstore-notification', invoke: ['public'], fuel: 1500, tests: 2 })

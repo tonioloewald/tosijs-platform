@@ -19,8 +19,9 @@
  * `grant` or `revoke`.
  *
  * `applied: false` comes with a reason: `no-account` (the purchase belongs to
- * nobody here) or `stale` (the record already reflects something Apple signed
- * later). Anything else wrong is the procedure's mistake and ends the run.
+ * nobody here), `stale` (the record already reflects something Apple signed
+ * later), or `held` (the account holds the entitlement through another
+ * purchase). Anything else wrong is the procedure's mistake and ends the run.
  *
  * `entitlementClaim` gives a purchase made before sign-in to the CALLER (the
  * endpoint's verified caller; the procedure can't name anyone), first claim
@@ -188,6 +189,12 @@ export function recordFor(v: Verified, entitlement: string, action: 'grant' | 'r
   }
 }
 
+/** When a revocation took effect, and as of when Apple said so. */
+function revocationOf(v: Verified): { revokedAt: string; asOf: string } {
+  const f = v.facts
+  return { revokedAt: (iso(f.revocationDate) ?? iso(f.signedDate)) as string, asOf: iso(f.signedDate) as string }
+}
+
 /** The checks every entitlementApply makes, mocked or not. */
 function admit(held: Held, handles: Handles, input: { handle?: unknown; entitlement?: unknown; action?: unknown }): { v: Verified; entitlement: string; action: 'grant' | 'revoke' } {
   const cap = held.entitlement?.cap
@@ -271,9 +278,22 @@ export function procedureAtoms(held: Held, deps: AtomDeps, caller: ProcedureCall
     atoms.entitlementApply = defineAtom('entitlementApply', objectSchema(['handle', 'entitlement', 'action']), undefined,
       async (input: { handle: string; entitlement: string; action: string }) => {
         const { v, entitlement: name, action } = admit(held, handles, input)
-        if (!v.uid) return { applied: false, reason: 'no-account' }
+        // A purchase whose account comes from a claim remembers its revocations
+        // on the claim record, claimed yet or not (0.7.0 re-review F1).
+        const byClaim = v.claimAt !== null && !tokenDecides(v.facts.hasAccountToken, v.facts.inAppOwnershipType)
         try {
-          return await deps.entitlements(entitlement.cap.collection, recordFor(v, name, action), entitlement.name, now())
+          if (byClaim && action === 'revoke') await deps.claims.noteRevocation(v.claimAt as string, name, revocationOf(v))
+          if (!v.uid) return { applied: false, reason: 'no-account' }
+          const record = recordFor(v, name, action)
+          if (byClaim && action === 'grant') {
+            const known = await deps.claims.revocation(v.claimAt as string, name)
+            if (known && known.asOf > record.asOf) {
+              // Signed before a revocation already known: record that instead.
+              await deps.entitlements(entitlement.cap.collection, { ...record, ...known }, entitlement.name, now())
+              return { applied: false, reason: 'stale' }
+            }
+          }
+          return await deps.entitlements(entitlement.cap.collection, record, entitlement.name, now())
         } catch {
           throw new Error('entitlementApply: the record could not be written; try again')
         }
@@ -410,8 +430,8 @@ export function mockAtoms(
         if (answers && i < answers.length) {
           const a = answers[i] as { applied?: unknown; reason?: unknown } | null
           const ok = a !== null && typeof a === 'object' && Object.keys(a).every((k) => k === 'applied' || k === 'reason') &&
-            ((a.applied === true && a.reason === undefined) || (a.applied === false && (a.reason === 'stale' || a.reason === 'no-account')))
-          if (!ok) mismatch(`given.entitlementApply[${i}]: { applied: true } or { applied: false, reason: "stale" | "no-account" }`)
+            ((a.applied === true && a.reason === undefined) || (a.applied === false && ['stale', 'no-account', 'held'].includes(a.reason as string)))
+          if (!ok) mismatch(`given.entitlementApply[${i}]: { applied: true } or { applied: false, reason: "stale" | "no-account" | "held" }`)
           return a
         }
         return v.uid ? { applied: true } : { applied: false, reason: 'no-account' }
