@@ -1,0 +1,292 @@
+/**
+ * `/outbound`: fetch one public URL for a caller an installed `outbound`
+ * capability admits (#4841).
+ *
+ * `GET /outbound?capability=<ns:name>&url=<public URL>`. The capability is a
+ * library's manifest declaration, as its grant approved it
+ * (install/outbound-capability.ts). It says what may be answered (`accept`),
+ * how much (`maxBytes`), how often each target host may be asked
+ * (`perHostPerMinute`), and who may ask (`access`).
+ *
+ * What it guarantees:
+ * - **Only public addresses** (egress.ts): ports 80 and 443, at most 5
+ *   redirects, each checked again, and 10 s a hop.
+ * - **Only what the capability accepts**, sniffed from the body's first 4 KB
+ *   rather than taken from the Content-Type, since servers mislabel feeds.
+ * - **An inert answer:** `text/plain`, nosniff, a sandboxing CSP, an
+ *   attachment. A hostile body opened in a tab runs nothing. The charset is
+ *   passed on.
+ * - **Only the site reads it:** no CORS header, so another origin's page cannot
+ *   read the answer. A host's site reaches it same-origin, through a Hosting
+ *   rewrite.
+ * - **No record of what was read, or for whom:** no stored copy, and this code
+ *   logs no address. The platform's request log for this function is excluded
+ *   at the project's `_Default` sink, which the deploy makes and checks
+ *   (scripts/sandbox-lib.js `ensureRequestLogExclusion`).
+ *
+ * The per-host limit is counted in each instance's memory, not stored, so the
+ * host's address is never written anywhere. A cold instance starts a fresh
+ * count, so the limit holds per instance, not across them.
+ */
+import type { Handler, HttpResponse } from './http'
+import { dataStore, type DataStore } from './datastore'
+import { checkRateLimit, getUserRoles } from './utilities'
+import { fail, noStore, notFound } from './errors'
+import { EgressRefused, fetchPublic, readCappedBytes, type FetchPublicOptions } from './egress'
+import { isOutboundRead, outboundProblems, type OutboundFormat, type OutboundRead } from './install/outbound-capability'
+import { compileVisibility } from './install/compile'
+import { parseCollection } from './collections/namespace'
+import type { Grant } from './install/apply'
+import type { UserRoles } from './collections/roles'
+import { log } from './log'
+
+export const OUTBOUND_PORTS = [80, 443] as const
+export const OUTBOUND_MAX_REDIRECTS = 5
+export const OUTBOUND_HOP_TIMEOUT_MS = 10_000
+const SNIFF_BYTES = 4096
+
+/** How long an instance trusts a grant it read; an install takes effect within this. */
+const CAPABILITY_TTL_MS = 30_000
+
+/**
+ * Every response, refusals included: a body from somewhere else must never be
+ * rendered or run, and must not tell the next site where the reader came from.
+ */
+export const OUTBOUND_HEADERS: Record<string, string> = {
+  'X-Content-Type-Options': 'nosniff',
+  'Content-Security-Policy': "default-src 'none'; sandbox",
+  'Referrer-Policy': 'no-referrer',
+}
+
+// --- the capability --------------------------------------------------------
+
+type Cached = { at: number; cap: OutboundRead | null }
+const capabilities = new Map<string, Cached>()
+
+/** Forget every grant this instance read (tests; a new datastore). */
+export const forgetOutboundCapabilities = (): void => capabilities.clear()
+
+/**
+ * The installed `outbound` capability called `name`, as its grant approved it,
+ * or null. A grant that is revoked, or a declaration that would not pass the
+ * install check today (a record written some other way, say), grants nothing.
+ */
+export async function installedOutbound(
+  name: string,
+  store: Pick<DataStore, 'get'>,
+  now: number = Date.now()
+): Promise<OutboundRead | null> {
+  const parsed = parseCollection(name)
+  if (parsed instanceof Error || !parsed.namespace) return null
+  const cached = capabilities.get(name)
+  if (cached && now - cached.at < CAPABILITY_TTL_MS) return cached.cap
+  const doc = await store.get(`grant/${parsed.namespace}`)
+  const grant = doc.exists ? (doc.data as unknown as Grant) : null
+  const live = grant && (grant.status === 'active' || grant.status === 'pending')
+  const declared = live ? grant.capabilities?.[name] : undefined
+  const cap =
+    isOutboundRead(declared) && outboundProblems(declared as unknown as Record<string, unknown>, name).length === 0
+      ? declared
+      : null
+  capabilities.set(name, { at: now, cap })
+  return cap
+}
+
+/**
+ * Whether the capability's access rules admit this caller with these
+ * arguments. `public` is everyone's. A rule's `use` is "ALL" or a `visible`
+ * condition on the arguments; argument projection (`project`) is not enforced
+ * here, so a rule that relies on it admits no one.
+ */
+export function admits(cap: OutboundRead, who: UserRoles | null, args: { url: string; host: string }): boolean {
+  const held = new Set<string>(['public', ...(who?.roles ?? [])])
+  return (cap.access ?? []).some(({ role, use }) => {
+    if (!held.has(role)) return false
+    if (use === 'ALL') return true
+    if (!use || typeof use !== 'object' || use.project !== undefined || use.visible === undefined) return false
+    return compileVisibility(use.visible)(args, who)
+  })
+}
+
+// --- the per-host limit ----------------------------------------------------
+
+const hostWindows = new Map<string, { start: number; count: number }>()
+
+/** Counts one fetch of `host` for `capability`; true when that is over the minute's limit. */
+export function hostOverLimit(capability: string, host: string, perMinute: number, now: number = Date.now()): boolean {
+  if (hostWindows.size > 10_000) {
+    for (const [key, w] of hostWindows) if (now - w.start >= 60_000) hostWindows.delete(key)
+  }
+  const key = `${capability}\n${host}`
+  const window = hostWindows.get(key)
+  if (!window || now - window.start >= 60_000) {
+    hostWindows.set(key, { start: now, count: 1 })
+    return false
+  }
+  window.count++
+  return window.count > perMinute
+}
+
+export const forgetOutboundLimits = (): void => hostWindows.clear()
+
+// --- reading the body ------------------------------------------------------
+
+/** The body's first bytes as text, decoded as its byte-order mark says. */
+function headText(body: Buffer): string {
+  const head = body.subarray(0, SNIFF_BYTES)
+  if (head[0] === 0xff && head[1] === 0xfe) return head.subarray(2).toString('utf16le')
+  if (head[0] === 0xfe && head[1] === 0xff) return Buffer.from(head.subarray(2)).swap16().toString('utf16le')
+  const text = head.toString('latin1')
+  return text.startsWith('ï»¿') ? text.slice(3) : text
+}
+
+/**
+ * The feed format a body is, from its root element: `<rss>` or RSS 1.0's
+ * `<rdf:RDF>` is rss, `<feed>` is atom. Declarations, processing
+ * instructions, comments and a DOCTYPE may come first. Null for anything else,
+ * including a root element that is not within the first 4 KB.
+ */
+export function sniffFeed(body: Buffer): OutboundFormat | null {
+  let text = headText(body)
+  for (;;) {
+    text = text.replace(/^\s+/, '')
+    let end = -1
+    if (text.startsWith('<?')) end = text.indexOf('?>') + 2
+    else if (text.startsWith('<!--')) end = text.indexOf('-->') + 3
+    else if (/^<!DOCTYPE/i.test(text)) {
+      const subset = text.indexOf('[')
+      const close = text.indexOf('>')
+      end = subset !== -1 && subset < close ? text.indexOf(']>', subset) + 2 : close + 1
+    } else break
+    if (end <= 1) return null
+    text = text.slice(end)
+  }
+  const root = /^<(?:([A-Za-z_][\w.-]*):)?([A-Za-z_][\w.-]*)[\s/>]/.exec(text)
+  if (!root) return null
+  const [, prefix, local] = root
+  if (local === 'rss' && !prefix) return 'rss'
+  if (local === 'RDF' && prefix === 'rdf') return 'rss'
+  if (local === 'feed') return 'atom'
+  return null
+}
+
+const CHARSET = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,39}$/
+
+/**
+ * The body's charset, in the order RFC 7303 gives for XML: a byte-order mark,
+ * then the Content-Type's charset, then the XML declaration's encoding. Null
+ * when none says, or what one says is not a plain charset name.
+ */
+export function charsetOf(contentType: string | null, body: Buffer): string | null {
+  if (body[0] === 0xef && body[1] === 0xbb && body[2] === 0xbf) return 'utf-8'
+  if (body[0] === 0xff && body[1] === 0xfe) return 'utf-16le'
+  if (body[0] === 0xfe && body[1] === 0xff) return 'utf-16be'
+  const fromHeader = /;\s*charset\s*=\s*"?([^";\s]+)"?/i.exec(contentType ?? '')?.[1]
+  const fromDeclaration = /^\s*<\?xml[^>]*?\bencoding\s*=\s*["']([^"']+)["']/.exec(body.subarray(0, 200).toString('latin1'))?.[1]
+  const charset = fromHeader ?? fromDeclaration ?? null
+  return charset && CHARSET.test(charset) ? charset.toLowerCase() : null
+}
+
+// --- the endpoint ----------------------------------------------------------
+
+export interface OutboundDeps {
+  store: Pick<DataStore, 'get'>
+  /** Tests point these at stubs; deployed, the system resolver and `fetch`. */
+  fetchOptions?: Pick<FetchPublicOptions, 'lookup' | 'fetch'>
+  now?: () => number
+}
+
+const timedOut = (e: unknown) => e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError')
+
+export function outboundHandler(deps: OutboundDeps): Handler {
+  const now = deps.now ?? Date.now
+  return async (req, res: HttpResponse) => {
+    noStore(res)
+    res.set(OUTBOUND_HEADERS)
+    if (req.method !== 'GET') {
+      // The deploy check knows this function by this answer: it sends no CORS
+      // header, which is how it tells every other endpoint's code from Google's.
+      res.set('Allow', 'GET')
+      fail(res, 405, 'refused', 'GET only')
+      return
+    }
+    if (checkRateLimit(req, res)) return
+
+    const { capability, url } = req.query
+    if (typeof capability !== 'string' || typeof url !== 'string') {
+      fail(res, 400, 'bad-request', 'one capability and one url')
+      return
+    }
+    let target: URL
+    try {
+      target = new URL(url)
+    } catch {
+      fail(res, 400, 'bad-request', 'url is not a URL')
+      return
+    }
+    const host = target.hostname.toLowerCase()
+
+    const cap = await installedOutbound(capability, deps.store, now())
+    const who = cap ? await getUserRoles(req) : null
+    // Missing and not-for-you look the same, so the answer doesn't say which
+    // capabilities a host has.
+    if (!cap || !admits(cap, who, { url, host })) {
+      notFound(res)
+      return
+    }
+    if (cap.host && host !== cap.host) {
+      fail(res, 403, 'forbidden', `this capability reads only ${cap.host}`)
+      return
+    }
+    if (hostOverLimit(capability, host, cap.perHostPerMinute, now())) {
+      res.set('Retry-After', '60')
+      fail(res, 429, 'rate-limited', 'that host has been asked too often this minute; retry later')
+      return
+    }
+
+    let upstream: Response
+    let body: Buffer
+    try {
+      upstream = await fetchPublic(url, {
+        ...deps.fetchOptions,
+        ports: OUTBOUND_PORTS,
+        maxRedirects: OUTBOUND_MAX_REDIRECTS,
+        hopTimeoutMs: OUTBOUND_HOP_TIMEOUT_MS,
+        timeoutMs: (OUTBOUND_MAX_REDIRECTS + 1) * OUTBOUND_HOP_TIMEOUT_MS,
+      })
+      if (!upstream.ok) {
+        await upstream.body?.cancel().catch(() => undefined)
+        fail(res, 502, 'refused', `the server answered ${upstream.status}`)
+        return
+      }
+      body = await readCappedBytes(upstream, cap.maxBytes)
+    } catch (e) {
+      if (e instanceof EgressRefused) {
+        const tooLarge = e.message.startsWith('the response is larger')
+        fail(res, tooLarge ? 413 : 403, tooLarge ? 'too-large' : 'refused', e.message)
+      } else if (timedOut(e)) {
+        fail(res, 504, 'refused', 'the server did not answer in time')
+      } else {
+        // The error's message can carry the address, so only its kind is logged.
+        log.error(`outbound: fetch failed (${e instanceof Error ? e.name : typeof e})`)
+        fail(res, 502, 'refused', 'the server could not be reached')
+      }
+      return
+    }
+
+    const format = sniffFeed(body)
+    if (!format || !cap.accept.includes(format)) {
+      fail(res, 415, 'unsupported-type', `not ${cap.accept.join(' or ')}`)
+      return
+    }
+    const charset = charsetOf(upstream.headers.get('content-type'), body)
+    res.set('Content-Type', `text/plain${charset ? `; charset=${charset}` : ''}`)
+    res.set('Content-Disposition', 'attachment')
+    // A CDN may keep it only when anyone at all could have had it; an answer
+    // that took the caller's role stays in the caller's browser.
+    res.set('Cache-Control', admits(cap, null, { url, host }) ? 'public, max-age=300, s-maxage=900' : 'private, max-age=300')
+    res.status(200).send(body)
+  }
+}
+
+export const handleOutbound: Handler = outboundHandler({ store: dataStore })

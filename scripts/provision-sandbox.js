@@ -92,6 +92,8 @@ import {
   PLATFORM_FUNCTIONS,
   SITE_FUNCTIONS,
   PLACEHOLDER_SECRETS,
+  UNLOGGED_FUNCTIONS,
+  ensureRequestLogExclusion,
   HOST_IDENTITY,
 } from './sandbox-lib.js'
 
@@ -584,6 +586,10 @@ async function main() {
       region: FUNCTIONS_REGION,
     })
     if (refusals.length) throw new Error(refusals.join(' '))
+    // The request logs this host must not keep (#4841), before anything serves.
+    const { present, added } = await ensureRequestLogExclusion(projectId, UNLOGGED_FUNCTIONS, { dryRun: dry })
+    for (const f of present) console.log(`   ${f}: request log already excluded`)
+    for (const f of added) console.log(`   ${f}: request log ${dry ? 'would be ' : ''}excluded at the _Default sink`)
   }
   // Point the checkout at the sandbox BEFORE building. Without this the client
   // is built from whatever `src/firebase-config.ts` happens to hold — which is
@@ -767,6 +773,7 @@ const PUBLIC_FUNCTIONS = [
   'install',
   'token',
   'authorize',
+  'outbound',
 ]
 
 async function grantPublicInvokers(projectId, dry) {

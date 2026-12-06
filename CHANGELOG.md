@@ -4,6 +4,30 @@
 
 ## Unreleased
 
+### Upgrading a host
+
+- **Action:** deploy (`bun run deploy`, after `bun run backup`).
+- The deploy now also adds an exclusion for the `outbound` function's request
+  log to the project's `_Default` log sink. It refuses to deploy if it can't.
+  The account deploying needs `logging.sinks.update`, which owners have.
+
+### Added
+
+- **The `outbound` capability, enforced: public feeds for a host's site
+  (#4841).** A manifest declares what may be fetched (`accept: ["rss",
+  "atom"]`), how much and how often, and for whom.
+  `GET /outbound?capability=<name>&url=<url>` then fetches one public URL. The
+  answer is inert text with no CORS header, and only the site, same-origin,
+  can read it.
+  - Nothing is stored or logged.
+  - Both deployers exclude the function's request log, or refuse to deploy.
+  - It's the first capability the host enforces. An `outbound` declaration
+    without `accept` stays inert.
+  - BETA.md "Read public feeds".
+- The egress guard can be limited to some ports, with a timeout for each hop,
+  and refuses URLs that carry credentials. `/cachedQuery` gets the
+  credentials refusal too.
+
 ### Fixed
 
 - A shared host could not deploy into a fresh project (#4855). The firebase CLI

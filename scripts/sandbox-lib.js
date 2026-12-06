@@ -70,6 +70,8 @@ export const PLATFORM_FUNCTIONS = [
   'authorize',
   // Storage areas (#1136): files permissioned like collections.
   'blob',
+  // Public resources an installed `outbound` capability reads (#4841).
+  'outbound',
 ]
 
 /**
@@ -833,6 +835,59 @@ export async function ensureHostBucket(projectId, bucket, location, { dryRun = f
 
 /** deploy.js's refusal: the shared rule, for a deploy. */
 export const deployRefusal = (args) => hostRefusal({ ...args, need: 'host' })
+
+/**
+ * Functions whose platform request log must not be kept (#4841). Cloud Run logs
+ * every request with its full URL, and `outbound`'s URL names what was read: its
+ * promise is no record of what, or for whom. So the project's `_Default` sink
+ * drops their request logs, and both deployers make that exclusion and check it
+ * before deploying (`ensureRequestLogExclusion`).
+ */
+export const UNLOGGED_FUNCTIONS = ['outbound']
+
+/** Which functions answer without CORS, so the deploy check knows them by `Allow: GET` instead. */
+export const NO_CORS_FUNCTIONS = ['outbound']
+
+/** Did our code answer the deploy check's OPTIONS probe (not Google's front end)? */
+export const answeredByUs = (name, headers) =>
+  NO_CORS_FUNCTIONS.includes(name) ? headers.get('allow') === 'GET' : headers.get('access-control-allow-origin') !== null
+
+export const requestLogExclusionFilter = (service) =>
+  `resource.type="cloud_run_revision" AND resource.labels.service_name="${service}" AND log_id("run.googleapis.com/requests")`
+
+const sameFilter = (a, b) => String(a ?? '').replace(/\s+/g, ' ').trim() === b
+
+/**
+ * Make sure the project's `_Default` log sink drops these functions' request
+ * logs. Returns { present, added } (on a dry run, `added` is what would be).
+ * Throws when the sink cannot be read or written: the caller refuses to deploy.
+ */
+export async function ensureRequestLogExclusion(projectId, services = UNLOGGED_FUNCTIONS, { dryRun = false, apiFn = api } = {}) {
+  const url = `https://logging.googleapis.com/v2/projects/${projectId}/sinks/_Default`
+  const sink = await apiFn('GET', url)
+  if (!sink.ok) throw new Error(`cannot read the _Default log sink of ${projectId}: ${sink.status} ${JSON.stringify(sink.json).slice(0, 160)}`)
+  const exclusions = sink.json?.exclusions ?? []
+  const covers = (service) => exclusions.some((e) => !e.disabled && sameFilter(e.filter, requestLogExclusionFilter(service)))
+  const present = services.filter(covers)
+  const missing = services.filter((service) => !covers(service))
+  if (!missing.length || dryRun) return { present, added: missing }
+  const name = (service) => `no-request-log-${service}`
+  const next = [
+    ...exclusions.filter((e) => !missing.some((service) => e.name === name(service))),
+    ...missing.map((service) => ({
+      name: name(service),
+      description: `service-compris: ${service} keeps no record of what it was asked for (#4841)`,
+      filter: requestLogExclusionFilter(service),
+    })),
+  ]
+  const put = await apiFn('PUT', `${url}?updateMask=exclusions`, { ...sink.json, exclusions: next })
+  if (!put.ok) throw new Error(`cannot add the request-log exclusion to ${projectId}: ${put.status} ${JSON.stringify(put.json).slice(0, 160)}`)
+  const check = await apiFn('GET', url)
+  const after = check.json?.exclusions ?? []
+  const still = missing.filter((service) => !after.some((e) => !e.disabled && sameFilter(e.filter, requestLogExclusionFilter(service))))
+  if (!check.ok || still.length) throw new Error(`the request-log exclusion for ${still.join(', ') || missing.join(', ')} is not in ${projectId}'s _Default sink after writing it`)
+  return { present, added: missing }
+}
 
 /**
  * A Google API answers 403 "has not been used … or it is disabled" for a minute

@@ -595,6 +595,62 @@ cannot turn a collection into a storage area or back.
 
 ---
 
+## 5c. Read public feeds (the `outbound` capability)
+
+A web app that reads RSS or Atom feeds needs a server: most feed hosts send no
+CORS header. Declare what your site may have the host fetch:
+
+```json
+"capabilities": {
+  "longtime:feeds": {
+    "kind": "outbound",
+    "accept": ["rss", "atom"],
+    "maxBytes": 15000000,
+    "perHostPerMinute": 120,
+    "access": [{ "role": "public", "use": "ALL" }]
+  }
+}
+```
+
+Your site then calls
+`GET /outbound?capability=longtime:feeds&url=<the feed's URL>`.
+- **Who:** whoever `access` admits. `public` is everyone, signed in or not.
+  Without an `access` rule, nobody.
+- **What it fetches:**
+  - one public URL per call, on port 80 or 443;
+  - every address the name resolves to must be public, and each redirect is
+    checked again: at most 5, 10 s a hop;
+  - `host` (optional) pins it to one host.
+- **What it answers:** only a body that is one of `accept`. The body is sniffed
+  from its first 4 KB, not taken from the Content-Type, because servers
+  mislabel feeds. Anything else is `415`.
+  - The answer is inert: `text/plain` with the feed's charset, nosniff, a
+    sandboxing CSP, and served as an attachment.
+  - Up to `maxBytes` (20 MB at most); over it is `413`.
+  - Each target host is fetched at most `perHostPerMinute` times a minute,
+    counted in each instance's memory; over it is `429`.
+- **Only your site can read it:** there is no CORS header, so another
+  origin's page cannot read the answer.
+  - Reach it same-origin through a Hosting rewrite:
+    `{"source": "/feed", "function": {"functionId": "outbound", "region": "<the host's region>"}}`.
+    That works from the app's own site when the host shares its project.
+  - An answer anyone could have had is cacheable at the CDN (`public,
+    max-age=300, s-maxage=900`).
+- **No record:**
+  - no copy is stored, and the code logs no address;
+  - Cloud Run would log each request's URL, so `bun run deploy` and the
+    provisioner add an exclusion for the `outbound` function's request log to
+    the project's `_Default` log sink. They refuse to deploy when they can't add
+    it, or can't confirm it's there.
+- **Not enforced yet:** a `use` that narrows the arguments with `project`
+  admits no one, and only `visible` conditions on `url` and `host` are
+  evaluated.
+- **Older declarations:** an `outbound` declaration without `accept` (a
+  webhook's `host`, declared ahead of time) stays inert, and the install
+  response lists it under `unenforced`.
+
+---
+
 ## 6. Give an agent its own identity
 
 ```bash
@@ -639,7 +695,7 @@ Said plainly, because a release that oversells itself wastes your time:
 
 | | |
 |---|---|
-| **Capability enforcement** | The manifest *shape* for capabilities is settled and validated (`blob`, `email`, `sms`, `outbound`, `turn`), but **nothing consults them yet**. The install response reports `unenforced: [...]` so you are never told you have a power you do not. See #11. A `blob` capability is **superseded**: file storage is a storage area (see [Store files](#5b-store-files)), and the install response lists any `blob` capability under `superseded` with that pointer. |
+| **Capability enforcement** | The manifest *shape* for capabilities is settled and validated (`blob`, `email`, `sms`, `outbound`, `turn`). Only `outbound` in its read form is enforced ([Read public feeds](#5c-read-public-feeds-the-outbound-capability)); nothing consults the rest yet. The install response reports `unenforced: [...]` so you are never told you have a power you do not. See #11. A `blob` capability is **superseded**: file storage is a storage area (see [Store files](#5b-store-files)), and the install response lists any `blob` capability under `superseded` with that pointer. |
 | **Large files** | Uploads pass through a Cloud Function, so 25 MB is the ceiling. Signed direct uploads to Cloud Storage for larger files do not exist yet. |
 | **Sub-collections in manifests** | A manifest declares one segment. `virta:task/comment` works at runtime but cannot be declared. |
 | **Composite (tuple) uniqueness** | Not supported. `unique: ["a", "b"]` makes each field unique **on its own**; there is no "the pair is unique" constraint. That would need a composite index, which is a deployment. |

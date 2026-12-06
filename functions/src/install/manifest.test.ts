@@ -474,21 +474,48 @@ describe('capabilities — the shape settled 2026-09-19 (#11)', () => {
 })
 
 describe('unenforcedCapabilities', () => {
-  test('every recognised kind is currently unenforced, and says so', () => {
-    // ENFORCED_CAPABILITY_KINDS is deliberately empty: the shape is settled,
-    // enforcement is not built (#11). If this test starts failing, something
-    // began claiming to enforce a capability and the install response's
-    // `unenforced` list needs re-checking.
-    expect(ENFORCED_CAPABILITY_KINDS).toEqual([])
+  test('only outbound in its read form is enforced; everything else says it is not', () => {
+    // If this list grows, something began claiming to enforce a capability,
+    // and the install response's `unenforced` list needs re-checking (#11).
+    expect(ENFORCED_CAPABILITY_KINDS).toEqual(['outbound'])
     expect(
       unenforcedCapabilities({
         manifest: 1,
         name: 'virta',
         version: '1.0.0',
         collections: {},
-        capabilities: { 'virta:files': { kind: 'blob' } },
+        capabilities: {
+          'virta:files': { kind: 'blob' },
+          'virta:notify': { kind: 'outbound', host: 'api.github.com' },
+          'virta:feeds': { kind: 'outbound', accept: ['rss'], maxBytes: 1000, perHostPerMinute: 10 },
+        },
       })
-    ).toEqual(['virta:files'])
+    ).toEqual(['virta:files', 'virta:notify'])
+  })
+})
+
+describe('outbound in its read form (#4841)', () => {
+  const cap = (declaration: Record<string, unknown>) =>
+    validateManifest(ok({ capabilities: { 'virta:feeds': { kind: 'outbound', ...declaration } } } as never), opts).map((e) => e.message)
+  const READ = { accept: ['rss', 'atom'], maxBytes: 15_000_000, perHostPerMinute: 120 }
+
+  test('a complete declaration passes, and so does one without accept (inert, as before)', () => {
+    expect(cap(READ)).toEqual([])
+    expect(cap({ ...READ, host: 'feeds.example' })).toEqual([])
+    expect(cap({ host: 'api.github.com' })).toEqual([])
+  })
+
+  test('once it says what it reads, every limit must be stated and in range', () => {
+    expect(cap({ ...READ, accept: [] }).join()).toContain('.accept')
+    expect(cap({ ...READ, accept: ['html'] }).join()).toContain('.accept')
+    expect(cap({ ...READ, accept: ['rss', 'rss'] }).join()).toContain('.accept')
+    expect(cap({ ...READ, maxBytes: undefined }).join()).toContain('.maxBytes')
+    expect(cap({ ...READ, maxBytes: 50_000_000 }).join()).toContain('.maxBytes')
+    expect(cap({ ...READ, maxBytes: 1.5 }).join()).toContain('.maxBytes')
+    expect(cap({ ...READ, perHostPerMinute: 0 }).join()).toContain('.perHostPerMinute')
+    expect(cap({ ...READ, perHostPerMinute: 10_000 }).join()).toContain('.perHostPerMinute')
+    expect(cap({ ...READ, host: 'Feeds.Example' }).join()).toContain('.host')
+    expect(cap({ ...READ, host: 'http://feeds.example' }).join()).toContain('.host')
   })
 })
 

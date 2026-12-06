@@ -28,6 +28,7 @@
  */
 
 import { blobLimitsProblems } from '../collections/blob'
+import { isOutboundRead, outboundProblems } from './outbound-capability'
 import {
   refuseDeclaration,
   NAMESPACE_PATTERN,
@@ -265,16 +266,21 @@ export interface InstalledCollection {
 export const CAPABILITY_KINDS = ['blob', 'email', 'sms', 'outbound', 'turn']
 
 /**
- * Kinds this host can currently ENFORCE. Deliberately empty.
+ * Kinds this host can currently ENFORCE: `outbound`, in its read form (#4841).
  *
- * The shape is settled (#11); enforcement is not built. Recognising a kind and
- * enforcing it are different claims, and collapsing them would let a human
- * approve "this library may send email" for a power that no code grants and no
- * code limits. Declaring an unenforced capability is allowed — it is inert —
- * but the install response says so, because an approval prompt that overstates
- * what it is asking about is how people learn to stop reading them.
+ * Recognising a kind and enforcing it are different claims, and collapsing them
+ * would let a human approve "this library may send email" for a power that no
+ * code grants and no code limits. Declaring an unenforced capability is allowed
+ * (it is inert), but the install response says so, because an approval prompt
+ * that overstates what it is asking about is how people learn to stop reading
+ * them. An `outbound` declaration is enforced only when it says what it reads
+ * (`accept`, outbound-capability.ts); one without is inert like any other.
  */
-export const ENFORCED_CAPABILITY_KINDS: string[] = []
+export const ENFORCED_CAPABILITY_KINDS: string[] = ['outbound']
+
+/** Does the host enforce this declaration (and so grant what it says)? */
+export const isEnforcedCapability = (c: CapabilityDeclaration): boolean =>
+  ENFORCED_CAPABILITY_KINDS.includes(c.kind) && (c.kind !== 'outbound' || isOutboundRead(c))
 
 /**
  * A capability a manifest declares — and says who may exercise it.
@@ -779,6 +785,8 @@ export function validateManifest(
           )
         }
 
+        if (cap.kind === 'outbound') for (const p of outboundProblems(cap, where)) fail(p)
+
         if (cap.access === undefined) continue
         if (!Array.isArray(cap.access)) {
           fail(`${where}.access: must be an ARRAY of rules`)
@@ -851,6 +859,6 @@ export function supersededCapabilities(
 
 export function unenforcedCapabilities(manifest: Manifest): string[] {
   return Object.entries(manifest.capabilities ?? {})
-    .filter(([, c]) => !ENFORCED_CAPABILITY_KINDS.includes(c.kind))
+    .filter(([, c]) => !isEnforcedCapability(c))
     .map(([name]) => name)
 }

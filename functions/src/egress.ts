@@ -114,7 +114,11 @@ const systemLookup: Lookup = async (host) =>
  * Why `url` may not be fetched, or null if it may: it must be http(s), and
  * every address its host resolves to must be public.
  */
-export async function publicUrlProblem(url: string, lookup: Lookup = systemLookup): Promise<string | null> {
+export async function publicUrlProblem(
+  url: string,
+  lookup: Lookup = systemLookup,
+  { ports }: { ports?: readonly number[] } = {}
+): Promise<string | null> {
   let parsed: URL
   try {
     parsed = new URL(url)
@@ -122,6 +126,11 @@ export async function publicUrlProblem(url: string, lookup: Lookup = systemLooku
     return 'not a URL'
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return 'only http and https URLs'
+  if (parsed.username || parsed.password) return 'no credentials in the URL'
+  if (ports) {
+    const port = Number(parsed.port || (parsed.protocol === 'https:' ? 443 : 80))
+    if (!ports.includes(port)) return `only ports ${ports.join(' and ')}`
+  }
   // The URL parser has already normalised numeric hosts (2130706433, 0x7f.1).
   const host = parsed.hostname.replace(/^\[|\]$/g, '')
   let addresses: string[]
@@ -139,7 +148,12 @@ export interface FetchPublicOptions {
   lookup?: Lookup
   fetch?: (url: string, init: RequestInit) => Promise<Response>
   maxRedirects?: number
+  /** For the whole call, every hop included. */
   timeoutMs?: number
+  /** For each hop, its body included (a hop's body is read under its signal). */
+  hopTimeoutMs?: number
+  /** The only ports a URL or a redirect may name (default: any). */
+  ports?: readonly number[]
 }
 
 export class EgressRefused extends Error {}
@@ -149,12 +163,13 @@ export class EgressRefused extends Error {}
  * URL, and every redirect it leads to, is a public address.
  */
 export async function fetchPublic(url: string, options: FetchPublicOptions = {}): Promise<Response> {
-  const { lookup = systemLookup, fetch: fetchImpl = fetch, maxRedirects = 3, timeoutMs = 15_000 } = options
-  const signal = AbortSignal.timeout(timeoutMs)
+  const { lookup = systemLookup, fetch: fetchImpl = fetch, maxRedirects = 3, timeoutMs = 15_000, hopTimeoutMs, ports } = options
+  const total = AbortSignal.timeout(timeoutMs)
   let current = url
   for (let hop = 0; ; hop++) {
-    const problem = await publicUrlProblem(current, lookup)
+    const problem = await publicUrlProblem(current, lookup, { ports })
     if (problem) throw new EgressRefused(problem)
+    const signal = hopTimeoutMs ? AbortSignal.any([total, AbortSignal.timeout(hopTimeoutMs)]) : total
     const response = await fetchImpl(current, { redirect: 'manual', signal })
     const location = response.headers.get('location')
     if (response.status < 300 || response.status >= 400 || !location) return response
@@ -168,9 +183,14 @@ export async function fetchPublic(url: string, options: FetchPublicOptions = {})
  * rest into memory.
  */
 export async function readCapped(response: Response, maxBytes: number): Promise<string> {
+  return (await readCappedBytes(response, maxBytes)).toString('utf8')
+}
+
+/** `readCapped`, as bytes: for a body whose charset is not this module's to decide. */
+export async function readCappedBytes(response: Response, maxBytes: number): Promise<Buffer> {
   const declared = Number(response.headers.get('content-length') ?? 0)
   if (declared > maxBytes) throw new EgressRefused(`the response is larger than ${maxBytes} bytes`)
-  if (!response.body) return ''
+  if (!response.body) return Buffer.alloc(0)
   const reader = response.body.getReader()
   const chunks: Uint8Array[] = []
   let total = 0
@@ -184,5 +204,5 @@ export async function readCapped(response: Response, maxBytes: number): Promise<
     }
     chunks.push(value)
   }
-  return Buffer.concat(chunks).toString('utf8')
+  return Buffer.concat(chunks)
 }

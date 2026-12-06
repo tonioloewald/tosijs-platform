@@ -519,6 +519,7 @@ function sortRecords<T>(
 export {
   getOrigin,
   optionsResponse,
+  checkRateLimit,
   getUser,
   getUserRoles,
   timestamp,

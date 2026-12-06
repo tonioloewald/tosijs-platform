@@ -88,6 +88,21 @@ const platformOnly = has('platform') || settings.shared
   }
 }
 
+// ── the request logs this host must not keep (#4841) ────────────────────────
+// `outbound` promises no record of what it read or for whom, and Cloud Run logs
+// every request's URL. So the project's _Default sink drops its request log,
+// made and checked here, before the function can serve; no exclusion, no deploy.
+{
+  try {
+    const { present, added } = await lib.ensureRequestLogExclusion(projectId, lib.UNLOGGED_FUNCTIONS, { dryRun })
+    for (const f of present) console.log(`   ok  ${f}: request log excluded at the _Default sink`)
+    for (const f of added) console.log(`   ${dryRun ? 'would exclude' : 'excluded'} ${f}'s request log at the _Default sink`)
+  } catch (e) {
+    console.error(`\nRefusing to deploy to ${projectId}: ${e.message}\n`)
+    process.exit(1)
+  }
+}
+
 // ── are the blog's documents where this code reads them? ─────────────────────
 // Since D28 posts and pages are `blog:post` and `blog:page`. Code that reads
 // them, deployed to a host whose posts are still in the bare `post`, serves an
@@ -182,7 +197,7 @@ for (const name of names) {
     method: 'OPTIONS',
     headers: { Origin: 'https://deploy-check.test', 'Access-Control-Request-Method': 'GET' },
   }).catch((e) => ({ status: 0, headers: new Headers(), error: e }))
-  const ours = r.headers.get('access-control-allow-origin') !== null
+  const ours = lib.answeredByUs(name, r.headers)
   console.log(`   ${ours ? 'ok ' : 'BAD'} ${name.padEnd(13)} ${r.status}${ours ? '' : ' — not answered by our code (invoker? not deployed?)'}`)
   if (!ours) problems.push(`${name}: ${r.status}`)
 }

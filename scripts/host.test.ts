@@ -26,6 +26,11 @@ import {
   sharedHostEnv,
   withHostEnv,
   writeHostFirebaseConfig,
+  answeredByUs,
+  ensureRequestLogExclusion,
+  requestLogExclusionFilter,
+  PLATFORM_FUNCTIONS,
+  UNLOGGED_FUNCTIONS,
 } from './sandbox-lib.js'
 
 const ROOT = resolve(import.meta.dir, '..')
@@ -385,8 +390,8 @@ describe('the deploy checks, as both scripts call them (0.6.0 re-review MD)', ()
 
   test('deploy.js and the provisioner call them before any firebase deploy', () => {
     for (const [file, guards] of [
-      ['scripts/deploy.js', ['preDeployRefusals(']],
-      ['scripts/provision-sandbox.js', ['ownProjectRefusal(', 'preDeployRefusals(']],
+      ['scripts/deploy.js', ['preDeployRefusals(', 'ensureRequestLogExclusion(']],
+      ['scripts/provision-sandbox.js', ['ownProjectRefusal(', 'preDeployRefusals(', 'ensureRequestLogExclusion(']],
     ] as const) {
       const src = readFileSync(join(ROOT, file), 'utf8')
       const firstDeploy = src.indexOf('deploy -P')
@@ -397,10 +402,61 @@ describe('the deploy checks, as both scripts call them (0.6.0 re-review MD)', ()
     }
   })
 
+  test('the request-log exclusion: made when missing, kept when present, refused when it cannot be (#4841)', async () => {
+    const filter = requestLogExclusionFilter('outbound')
+    const sinkWith = (exclusions: unknown[]) => ({ name: 'projects/p/sinks/_Default', filter: 'NOT LOG_ID("x")', exclusions })
+    const stub = (initial: unknown[], { failPut = false, ignorePut = false } = {}) => {
+      let exclusions = initial
+      const calls: Array<{ method: string; url: string; body?: { exclusions?: unknown[] } }> = []
+      const apiFn = async (method: string, url: string, body?: { exclusions?: unknown[] }) => {
+        calls.push({ method, url, body })
+        if (method === 'PUT') {
+          if (failPut) return { ok: false, status: 403, json: { error: { message: 'denied' } } }
+          if (!ignorePut) exclusions = body?.exclusions ?? []
+          return { ok: true, status: 200, json: {} }
+        }
+        return { ok: true, status: 200, json: sinkWith(exclusions) }
+      }
+      return { apiFn, calls }
+    }
+    const theirs = { name: 'theirs', filter: 'severity<WARNING' }
+
+    const present = stub([theirs, { name: 'any-name', filter: `  ${filter.replace(/ AND /g, '\n AND ')} ` }])
+    expect(await ensureRequestLogExclusion('p', ['outbound'], { apiFn: present.apiFn })).toEqual({ present: ['outbound'], added: [] })
+    expect(present.calls.map((c) => c.method)).toEqual(['GET'])
+
+    const missing = stub([theirs, { name: 'old', filter, disabled: true }])
+    expect(await ensureRequestLogExclusion('p', ['outbound'], { apiFn: missing.apiFn })).toEqual({ present: [], added: ['outbound'] })
+    const put = missing.calls.find((c) => c.method === 'PUT')
+    expect(put?.url).toContain('/sinks/_Default?updateMask=exclusions')
+    // The project's own exclusions stay; ours is added.
+    expect(put?.body?.exclusions).toEqual([theirs, { name: 'old', filter, disabled: true }, expect.objectContaining({ name: 'no-request-log-outbound', filter })])
+
+    const dry = stub([])
+    expect(await ensureRequestLogExclusion('p', ['outbound'], { apiFn: dry.apiFn, dryRun: true })).toEqual({ present: [], added: ['outbound'] })
+    expect(dry.calls.map((c) => c.method)).toEqual(['GET'])
+
+    await expect(ensureRequestLogExclusion('p', ['outbound'], { apiFn: stub([], { failPut: true }).apiFn })).rejects.toThrow('cannot add')
+    await expect(ensureRequestLogExclusion('p', ['outbound'], { apiFn: stub([], { ignorePut: true }).apiFn })).rejects.toThrow('after writing it')
+    await expect(ensureRequestLogExclusion('p', ['outbound'], { apiFn: async () => ({ ok: false, status: 403, json: {} }) })).rejects.toThrow('cannot read')
+  })
+
+  test('the deploy check knows outbound by Allow: GET, every other function by its CORS header', () => {
+    const h = (o: Record<string, string>) => new Headers(o)
+    expect(answeredByUs('outbound', h({ allow: 'GET' }))).toBe(true)
+    expect(answeredByUs('outbound', h({ 'access-control-allow-origin': '*' }))).toBe(false)
+    expect(answeredByUs('doc', h({ 'access-control-allow-origin': '*' }))).toBe(true)
+    expect(answeredByUs('doc', h({ allow: 'GET' }))).toBe(false)
+    expect(UNLOGGED_FUNCTIONS.every((f) => PLATFORM_FUNCTIONS.includes(f))).toBe(true)
+  })
+
   test('and act on what they say: a refusal ends the run', () => {
     // Calling the check and ignoring its answer was a mutation no test saw.
     expect(readFileSync(join(ROOT, 'scripts/deploy.js'), 'utf8')).toMatch(
       /const refusals = lib\.preDeployRefusals\(\{[\s\S]*?\}\)\s*\n\s*if \(refusals\.length\) \{\s*\n[^\n]*\n\s*process\.exit\(1\)/
+    )
+    expect(readFileSync(join(ROOT, 'scripts/deploy.js'), 'utf8')).toMatch(
+      /try \{\s*\n\s*const \{ present, added \} = await lib\.ensureRequestLogExclusion\([\s\S]*?\} catch \(e\) \{\s*\n[^\n]*\n\s*process\.exit\(1\)/
     )
     const provision = readFileSync(join(ROOT, 'scripts/provision-sandbox.js'), 'utf8')
     expect(provision).toMatch(/const refusals = preDeployRefusals\(\{[\s\S]*?\}\)\s*\n\s*if \(refusals\.length\) throw new Error/)

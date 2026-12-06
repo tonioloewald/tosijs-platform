@@ -75,6 +75,10 @@ loewald.com. Verified against a real deployed host by seven acceptance scripts
 - `/room` and the `/rooms` WebSocket — game rooms (D26, D27), on Bun hosts only (Cloud
   Functions cannot hold a socket). The rooms host serves them alone, with guest tokens;
   the client is `tosijs-rooms`.
+- `/outbound?capability=<ns:name>&url=<url>`: one public URL, fetched for whoever an
+  installed `outbound` capability admits. Only the formats it `accept`s (RSS, Atom),
+  sniffed from the body, answered as inert text with no CORS header. Nothing is stored
+  or logged. See BETA.md "Read public feeds".
 - `/esm`, `/stored`, `/gen`, `/prefetch`, `/cachedQuery` (for a caller with a
   role; fetches public addresses only), `/user`, `/sitemap` — the older surface. See `reference/`, but trust the code over
   the file paths in it: they predate the `collections/` reorganisation.
@@ -132,8 +136,9 @@ loewald.com. Verified against a real deployed host by seven acceptance scripts
   a claim anyone can make.
 - **The `system` namespace is the platform's.** A manifest named `system`, or
   declaring `system:*`, is refused.
-- **Capabilities are shape-only so far.** The format is settled and validated, but
-  nothing consults `grant.capabilities` yet. The install response reports
+- **Only one capability is enforced: `outbound` in its read form** (with `accept`,
+  `maxBytes` and `perHostPerMinute`; `/outbound` consults it). Every other format is
+  settled and validated, but nothing consults it yet. The install response reports
   `unenforced: [...]` so you are never told you hold a power you do not.
 
 ## What a token is

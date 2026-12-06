@@ -37,6 +37,7 @@ import { handleAuthorize } from './auth/authorize-endpoint'
 import { handleBlobEndpoint } from './blob-endpoint'
 import { handleGen, GEN_SECRETS } from './gen'
 import { handleRoom } from './room-endpoint'
+import { handleOutbound } from './outbound'
 
 export interface Endpoint {
   handler: Handler
@@ -70,6 +71,9 @@ export const ENDPOINTS = {
   token: { handler: handleToken },
   authorize: { handler: handleAuthorize },
   blob: { handler: handleBlobEndpoint },
+  // Public resources an installed `outbound` capability reads (#4841): up to
+  // six hops of 10 s each, then the body.
+  outbound: { handler: handleOutbound, timeoutSeconds: 90 },
   // Game rooms (D26); their sockets are the host's (adapters/bun/rooms-socket.ts).
   room: { handler: handleRoom },
   // A proofread rewrites the whole post; a long one takes Gemini over a minute.

@@ -85,6 +85,7 @@ export const install = firebaseEndpoint(ENDPOINTS.install)
 export const token = firebaseEndpoint(ENDPOINTS.token)
 export const authorize = firebaseEndpoint(ENDPOINTS.authorize)
 export const blob = firebaseEndpoint(ENDPOINTS.blob)
+export const outbound = firebaseEndpoint(ENDPOINTS.outbound)
 
 export const prefetch = siteEndpoint(ENDPOINTS.prefetch)
 export const prefetchData = siteEndpoint(ENDPOINTS.prefetchData)
