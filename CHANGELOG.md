@@ -6,6 +6,13 @@
 
 ### Security
 
+- **A `/feed` rewrite to `outbound` stays same-origin (#4893).** Hosting
+  replaces a function's headers with its own, and the site-wide rule sends
+  `Access-Control-Allow-Origin: *`, so a `/feed` rewrite would have been
+  readable from any site. `firebase.json` now has a later `/feed` rule naming
+  an origin no page has. An app with its own Hosting config must not send a
+  wildcard CORS header for `/feed` either (BETA.md §5c).
+
 - **Email sign-in's takeover of an unverified account leaves no window to
   re-link a provider (#4910).** The account is disabled and its sessions
   revoked before it is stripped, the strip is checked once more, and it is

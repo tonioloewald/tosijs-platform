@@ -122,3 +122,22 @@ describe('firebase.json: the sign-in pages are served from the site domain', () 
   })
 })
 
+describe("a /feed rewrite to outbound stays same-origin (0.7.0 review #4893)", () => {
+  // outbound answers with no CORS header on purpose: only the host's own site
+  // may read a feed. Hosting REPLACES a function's headers with its own, and the
+  // site-wide rule grants Access-Control-Allow-Origin: *, so a /feed rewrite
+  // (BETA §5c) would be readable from any site. A later rule for /feed sets an
+  // origin no page has, which a browser refuses.
+  const hosting = JSON.parse(readFileSync(new URL('../firebase.json', import.meta.url), 'utf-8')).hosting
+  const rules: Array<{ source: string; headers: Array<{ key: string; value: string }> }> = hosting.headers
+  test('a /feed rule comes after the site-wide one and grants no other origin', () => {
+    const site = rules.findIndex((r) => r.source === '**')
+    const feed = rules.findIndex((r) => r.source === '/feed')
+    expect(site).toBeGreaterThanOrEqual(0)
+    expect(feed).toBeGreaterThan(site)
+    const acao = rules[feed].headers.find((h) => h.key === 'Access-Control-Allow-Origin')?.value
+    expect(acao).toBe('https://same-origin-only.invalid')
+    expect(acao).not.toBe('*')
+    expect(acao).not.toBe('null')
+  })
+})

@@ -122,6 +122,19 @@
             "value": "no-store"
           }
         ]
+      },
+      {
+        "source": "/feed",
+        "headers": [
+          {
+            "key": "Access-Control-Allow-Origin",
+            "value": "https://same-origin-only.invalid"
+          },
+          {
+            "key": "Timing-Allow-Origin",
+            "value": "https://same-origin-only.invalid"
+          }
+        ]
       }
     ],
     "predeploy": [

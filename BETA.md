@@ -713,6 +713,11 @@ Your site then calls
   - Reach it same-origin through a Hosting rewrite:
     `{"source": "/feed", "function": {"functionId": "outbound", "region": "<the host's region>"}}`.
     That works from the app's own site when the host shares its project.
+  - **Check your Hosting headers.** Hosting replaces a function's headers with
+    its own, so a site-wide `Access-Control-Allow-Origin: *` rule would make
+    `/feed` readable from any site. This repo's `firebase.json` has a later
+    `/feed` rule that overrides it with an origin no page has; an app with its
+    own Hosting config needs the same, or no CORS rule covering `/feed`.
   - An answer anyone could have had is cacheable at the CDN (`public,
     max-age=300, s-maxage=900`).
 - **No record:**
