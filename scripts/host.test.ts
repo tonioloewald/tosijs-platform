@@ -17,6 +17,7 @@ import {
   listFunctions,
   ownProjectEvidence,
   ownProjectRefusal,
+  conversionFrom,
   preDeployRefusals,
   resetCommand,
   HOST_STORAGE_TARGET,
@@ -326,6 +327,24 @@ describe('an own-project provisioning needs a project that is ours or empty (0.6
     expect(ownProjectRefusal(empty, 'fresh')).toBeNull()
   })
 
+  test("this host converting from shared mode: its marker in its old database, data there alone, (default) and the default bucket empty (#4905)", () => {
+    const converting = {
+      ...empty,
+      data: { found: true, where: 'cloud: grant, role', databases: ['cloud'] },
+      functions: { found: true, where: 'europe-west1/functions/doc' },
+      hosting: { found: true },
+      sharedMarkers: { markers: [{ database: 'cloud', alias: 'longtime' }] },
+    }
+    expect(ownProjectRefusal(converting, 'longtime')).toBeNull()
+    expect(conversionFrom(converting, 'longtime')).toBe('cloud')
+    // Another alias's marker is not ours to convert.
+    expect(ownProjectRefusal(converting, 'other')).toContain('not empty')
+    // Data anywhere else, (default) included, or objects already in the default bucket: refused.
+    expect(ownProjectRefusal({ ...converting, data: { found: true, where: '', databases: ['cloud', '(default)'] } }, 'longtime')).toContain('other databases hold data: (default)')
+    expect(ownProjectRefusal({ ...converting, bucket: { found: true, where: 'b' } }, 'longtime')).toContain('default bucket already holds')
+    expect(ownProjectRefusal({ ...converting, data: { unknown: '500' }, sharedMarkers: { markers: [{ database: 'cloud', alias: 'longtime' }] } }, 'longtime')).toContain('could not check')
+  })
+
   test("another host's marker, or anything already there, or anything unknown: refused", () => {
     expect(ownProjectRefusal({ ...empty, marker: { found: true, alias: 'sandbox' } }, 'other')).toContain('host "sandbox"')
     expect(ownProjectRefusal({ ...empty, functions: { found: true, where: 'europe-west1/functions/feed' } }, 'x')).toContain('feed')
@@ -460,7 +479,7 @@ describe('the deploy checks, as both scripts call them (0.6.0 re-review MD)', ()
     )
     const provision = readFileSync(join(ROOT, 'scripts/provision-sandbox.js'), 'utf8')
     expect(provision).toMatch(/const refusals = preDeployRefusals\(\{[\s\S]*?\}\)\s*\n\s*if \(refusals\.length\) throw new Error/)
-    expect(provision).toMatch(/const refusal = ownProjectRefusal\(await ownProjectEvidence\(projectId\), ALIAS\)\s*\n\s*if \(refusal\) throw new Error/)
+    expect(provision).toMatch(/const evidence = await ownProjectEvidence\(projectId\)\s*\n\s*const refusal = ownProjectRefusal\(evidence, ALIAS\)\s*\n\s*if \(refusal\) throw new Error/)
   })
 
   test('hostEnv reads export lines and inline comments as the CLI does', () => {

@@ -84,6 +84,7 @@ import {
   preDeployRefusals,
   ownProjectEvidence,
   ownProjectRefusal,
+  conversionFrom,
   productionProjectId as productionId,
   ensureSignedUrlCors,
   run,
@@ -207,6 +208,8 @@ if (SHARED === undefined && SITE !== undefined && (SITE !== 'none' || !PLATFORM_
 let SETTINGS
 /** The (default) database's location, set at step 3 (the default bucket goes beside it). */
 let DATABASE_LOCATION
+/** The named database a host converting from shared mode is leaving, if this run is that (#4905). */
+let CONVERTING_FROM = null
 
 const dry = !APPLY
 const step = (n, title) => console.log(`\n[${n}] ${title}`)
@@ -324,8 +327,14 @@ async function main() {
   // database, functions, a Hosting release or objects in the default bucket
   // mean it is somebody's, and a lookup that fails is "cannot tell", a refusal.
   if (!SETTINGS.shared) {
-    const refusal = ownProjectRefusal(await ownProjectEvidence(projectId), ALIAS)
+    const evidence = await ownProjectEvidence(projectId)
+    const refusal = ownProjectRefusal(evidence, ALIAS)
     if (refusal) throw new Error(`${projectId}: ${refusal}`)
+    const from = conversionFrom(evidence, ALIAS)
+    if (from) {
+      CONVERTING_FROM = from
+      console.log(`   converting host "${ALIAS}" from shared mode: its marker is in database ${from}; (default) is empty and receives its data (#4905)`)
+    }
   }
 
   // Whose functions would this host take over? (0.6.0 review B1) The CLI
@@ -343,6 +352,12 @@ async function main() {
       return
     }
     const takeovers = functionTakeovers(existing, takeoverIds, SETTINGS.codebase)
+    if (takeovers.length && dry && CONVERTING_FROM) {
+      // A conversion's dry run, before the cutover deletes the old codebase's
+      // functions: say what must go first. --apply still refuses until it has.
+      console.log(`   [dry-run] converting: delete ${takeovers.join(', ')} before --apply (#4905, cutover step 2)`)
+      return
+    }
     if (takeovers.length) {
       throw new Error(
         `in ${FUNCTIONS_REGION} this host would take over ${takeovers.join(', ')}. ` +
@@ -651,7 +666,9 @@ async function main() {
       // must still name this alias, so it cannot deploy over another host.
       iOwnThisHost: true,
       database: SETTINGS.database,
-      listing,
+      // A conversion's dry run reported the old codebase's functions above, as
+      // ones to delete first; a real run lists them here and refuses (#4905).
+      listing: dry && CONVERTING_FROM ? [] : listing,
       ids: takeoverIds,
       codebase: SETTINGS.codebase,
       region: FUNCTIONS_REGION,

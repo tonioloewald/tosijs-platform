@@ -1048,16 +1048,31 @@ export async function ownProjectEvidence(projectId, { apiFn = api } = {}) {
     const res = await read('GET', `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/${encodeURIComponent(HOST_IDENTITY.collection)}/${HOST_IDENTITY.doc}`)
     return { found: Boolean(res), purpose: res?.json?.fields?.purpose?.stringValue ?? null, alias: res?.json?.fields?.alias?.stringValue ?? null }
   })
+  // Every database holding data, and any marker of ours in a NAMED database:
+  // a host converting from shared mode to owning its project (#4905) has its
+  // marker in its old database, not yet in (default).
+  const sharedMarkers = []
   await look('data', async () => {
     const dbs = await read('GET', `https://firestore.googleapis.com/v1/projects/${projectId}/databases`)
+    const withData = []
+    let where = ''
     for (const db of dbs?.json?.databases ?? []) {
       const id = db.name.split('/').pop()
       const cols = await read('POST', `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${id}/documents:listCollectionIds`, { pageSize: 5 })
       const own = (cols?.json?.collectionIds ?? []).filter((c) => c !== HOST_IDENTITY.collection)
-      if (own.length) return { found: true, where: `${id}: ${own.join(', ')}` }
+      if (own.length) {
+        withData.push(id)
+        where ||= `${id}: ${own.join(', ')}`
+      }
+      if (id !== '(default)') {
+        const marker = await read('GET', `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${id}/documents/${encodeURIComponent(HOST_IDENTITY.collection)}/${HOST_IDENTITY.doc}`)
+        const alias = marker?.json?.fields?.alias?.stringValue
+        if (alias) sharedMarkers.push({ database: id, alias })
+      }
     }
-    return { found: false }
+    return withData.length ? { found: true, where, databases: withData } : { found: false, databases: [] }
   })
+  evidence.sharedMarkers = evidence.data?.unknown ? { unknown: evidence.data.unknown } : { markers: sharedMarkers }
   await look('functions', async () => {
     const res = await read('GET', `https://cloudfunctions.googleapis.com/v2/projects/${projectId}/locations/-/functions?pageSize=50`)
     const names = (res?.json?.functions ?? []).map((f) => f.name.split('/').slice(-3).join('/'))
@@ -1084,11 +1099,29 @@ export async function ownProjectEvidence(projectId, { apiFn = api } = {}) {
  * this alias) or provably empty. Anything else is somebody's, and "could not
  * tell" is a refusal, not a pass.
  */
+/** The named database this host is converting from (its marker there, with this alias), or null. */
+export function conversionFrom(evidence, alias) {
+  return (evidence.sharedMarkers?.markers ?? []).find((m) => m.alias === alias)?.database ?? null
+}
+
 export function ownProjectRefusal(evidence, alias) {
   const marker = evidence.marker
   if (marker?.unknown) return `cannot tell whose project this is (marker: ${marker.unknown})`
   if (marker?.found) {
     return marker.alias === alias ? null : `its (default) database is host "${marker.alias ?? 'unnamed'}"'s, not "${alias}"'s`
+  }
+  // This host, converting from shared mode to owning its project (#4905): its
+  // marker is in its old named database. Its functions are its own and the
+  // Hosting is the app's; the data must be in that database alone ((default),
+  // which will receive it, empty), and the default bucket empty.
+  const from = conversionFrom(evidence, alias)
+  if (from) {
+    if (evidence.data?.unknown) return `could not check data in its databases (${evidence.data.unknown})`
+    const elsewhere = (evidence.data?.databases ?? []).filter((id) => id !== from)
+    if (elsewhere.length) return `host "${alias}" is converting from its database ${from}, but other databases hold data: ${elsewhere.join(', ')}`
+    if (evidence.bucket?.unknown) return `could not check its default bucket (${evidence.bucket.unknown})`
+    if (evidence.bucket?.found) return `host "${alias}" is converting from its database ${from}, but the default bucket already holds objects (${evidence.bucket.where})`
+    return null
   }
   const problems = []
   for (const [name, label] of [['data', 'data in its databases'], ['functions', 'functions'], ['hosting', 'a Hosting release'], ['bucket', 'objects in its default bucket']]) {
