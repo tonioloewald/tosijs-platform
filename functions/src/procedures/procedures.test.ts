@@ -151,6 +151,13 @@ const PURCHASE_TESTS = [
     expect: { result: { entitlement: 'unlimited', claimed: false, reason: 'claimed', applied: false } },
   },
   {
+    name: "a family member's shared purchase is claimed by them",
+    input: { signedTransaction: 'x' },
+    caller: { uid: 'uid-kid' },
+    given: { appstoreTransaction: [{ ...TX, inAppOwnershipType: 'FAMILY_SHARED', hasAccountToken: true }] },
+    expect: { result: { entitlement: 'unlimited', claimed: true, reason: '', applied: true } },
+  },
+  {
     name: 'a purchase with its token needs no claim',
     input: { signedTransaction: 'x' },
     caller: { uid: 'uid-bob' },
@@ -517,6 +524,9 @@ async function runHarness({ roles = [] as string[], uid = null as string | null,
     // Unlimited, bought before sign-in (#4871): no token.
     bought: verified({ notificationType: null, notificationUUID: null }, { productId: 'unlimited_shows', type: 'Non-Consumable', originalTransactionId: '500', transactionId: '500', expiresDate: null }),
     boughtRefund: verified({ signedDate: 1_820_000_000_000, notificationType: 'REFUND' }, { productId: 'unlimited_shows', type: 'Non-Consumable', originalTransactionId: '500', transactionId: '500', expiresDate: null, revocationDate: 1_815_000_000_000 }),
+    // A family member's copy of Ada's Unlimited: its own ids, and (to be safe) Ada's token on it.
+    shared: verified({ notificationType: null }, { appAccountToken: token, inAppOwnershipType: 'FAMILY_SHARED', productId: 'unlimited_shows', type: 'Non-Consumable', originalTransactionId: '600', transactionId: '600', expiresDate: null }),
+    sharedRevoke: verified({ signedDate: 1_830_000_000_000, notificationType: 'REVOKE' }, { appAccountToken: token, inAppOwnershipType: 'FAMILY_SHARED', productId: 'unlimited_shows', type: 'Non-Consumable', originalTransactionId: '600', transactionId: '600', expiresDate: null, revocationDate: 1_829_000_000_000 }),
   }
   const handler = runHandler({
     store,
@@ -559,6 +569,19 @@ describe('a purchase made before sign-in is claimed by the first signed-in calle
     const refund = await call(handler, { body: { signedPayload: 'boughtRefund' } })
     expect(refund.body).toEqual({ entitlement: 'unlimited', action: 'revoke', applied: true })
     expect((await row('uid-bob', 'unlimited')).revokedAt).toBe(new Date(1_815_000_000_000).toISOString())
+  })
+
+  test("a family member's shared transaction is theirs to claim, whatever token it carries, and its notifications follow them", async () => {
+    const { handler, row, signIn } = await runHarness()
+    signIn('uid-kid')
+    const r = await call(handler, purchase('shared'))
+    expect(r.body).toEqual({ entitlement: 'unlimited', claimed: true, reason: '', applied: true })
+    expect(await row('uid-kid', 'unlimited')).toMatchObject({ uid: 'uid-kid', originalTransactionId: '600' })
+    expect((await row('uid-ada', 'unlimited'))).toEqual({})
+    // The purchaser stops sharing: Apple REVOKEs the member's transaction, under its own id.
+    signIn(null)
+    expect((await call(handler, { body: { signedPayload: 'sharedRevoke' } })).body).toEqual({ entitlement: 'unlimited', action: 'revoke', applied: true })
+    expect((await row('uid-kid', 'unlimited')).revokedAt).not.toBeNull()
   })
 
   test("the first claim wins: someone else posting the same purchase records it for its owner, never for themselves", async () => {

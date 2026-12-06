@@ -32,7 +32,8 @@
     UUID an app sets as StoreKit's `appAccountToken`.
   - **A purchase made before sign-in** (no token) is claimed by the first
     signed-in caller to post it: `entitlementClaim({ handle })` (#4871). Later
-    notifications for the purchase follow the claim.
+    notifications for the purchase follow the claim. A family member's shared
+    transaction is always theirs to claim, never resolved by a token.
   - BETA.md "Stored procedures, and purchases from the App Store".
 - **The `outbound` capability, enforced: public feeds for a host's site
   (#4841).** A manifest declares what may be fetched (`accept: ["rss",

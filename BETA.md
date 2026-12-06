@@ -832,6 +832,12 @@ The atoms:
   - **Afterwards** the purchase resolves to the claimant everywhere: the same
     run's `entitlementApply`, and every later notification for it (renewals
     keep the `originalTransactionId`). Claims live in `system:purchase-claim`.
+  - **Family Sharing:** a family member's transaction
+    (`inAppOwnershipType: "FAMILY_SHARED"`) is always its member's to claim,
+    whatever token it carries. Apple gives each member's transaction its own
+    `originalTransactionId`, so each member claims their own, and a `REVOKE`
+    for it (the purchaser stopped sharing, or was refunded) reaches that
+    member's account.
 - **Sandbox purchases** (TestFlight) arrive with `environment: "Sandbox"`. List
   only `"Production"` to refuse them, or let the procedure decide from the
   facts.

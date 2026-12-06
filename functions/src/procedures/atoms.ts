@@ -25,7 +25,9 @@
  * `entitlementClaim` gives a purchase made before sign-in to the CALLER (the
  * endpoint's verified caller; the procedure can't name anyone), first claim
  * winning (purchase-claim.ts, #4871). Only for a handle from
- * `appstoreTransaction` whose purchase carries no token. `claimed: false`
+ * `appstoreTransaction` whose purchase carries no token, or that a family
+ * member holds through Family Sharing (`inAppOwnershipType: FAMILY_SHARED`):
+ * that one is always its member's to claim, never the purchaser's token's. `claimed: false`
  * comes with `not-a-transaction`, `not-signed-in`, `has-token` or `claimed`
  * (someone else's).
  *
@@ -201,11 +203,19 @@ function admit(held: Held, handles: Handles, input: { handle?: unknown; entitlem
   return { v, entitlement, action }
 }
 
+/**
+ * Does the purchase's token decide its account? Not for a family member's
+ * transaction (FAMILY_SHARED): whatever token it carries, the purchase is the
+ * family member's, and they claim it. Apple gives each member's transaction
+ * its own originalTransactionId, so each claim is its own.
+ */
+const tokenDecides = (hasToken: boolean, ownership: string | null): boolean => hasToken && ownership !== 'FAMILY_SHARED'
+
 /** Why a handle can't be claimed for the caller, or null when it can. */
 function unclaimable(v: Verified, caller: ProcedureCaller): 'not-a-transaction' | 'not-signed-in' | 'has-token' | null {
   if (v.kind !== 'transaction' || !v.hasTransaction || !v.claimAt) return 'not-a-transaction'
   if (!caller.uid) return 'not-signed-in'
-  if (v.facts.hasAccountToken) return 'has-token'
+  if (tokenDecides(v.facts.hasAccountToken, v.facts.inAppOwnershipType)) return 'has-token'
   return null
 }
 
@@ -238,10 +248,12 @@ export function procedureAtoms(held: Held, deps: AtomDeps, caller: ProcedureCall
       const t = verified.transaction
       const token = t?.appAccountToken ?? null
       const claimAt = t ? claimPath('appstore', verified.environment, t.originalTransactionId) : null
-      // The account: the token's when the purchase has one, else whoever claimed it.
+      // The account: the token's when the token decides, else whoever claimed it.
       let uid: string | null
       try {
-        uid = token ? await deps.uidForAccountToken(token) : claimAt ? await deps.claims.owner(claimAt) : null
+        uid = token && tokenDecides(true, t?.inAppOwnershipType ?? null)
+          ? await deps.uidForAccountToken(token)
+          : claimAt ? await deps.claims.owner(claimAt) : null
       } catch {
         throw new Error('appstore: the purchase\'s account could not be looked up; try again')
       }
@@ -374,7 +386,8 @@ export function mockAtoms(
         }
         const { hasTransaction, ...facts } = checked
         // A tokenless purchase that already has an account was claimed: by this caller, as the test tells it.
-        const uid = !facts.account ? null : facts.hasAccountToken ? 'test-account' : (caller.uid ?? 'test-account')
+        const byToken = tokenDecides(facts.hasAccountToken, facts.inAppOwnershipType)
+        const uid = !facts.account ? null : byToken ? 'test-account' : (caller.uid ?? 'test-account')
         return handles.add({
           facts,
           kind: atom === 'appstoreTransaction' ? 'transaction' : 'notification',
