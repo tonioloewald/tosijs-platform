@@ -154,6 +154,8 @@ export interface FetchPublicOptions {
   hopTimeoutMs?: number
   /** The only ports a URL or a redirect may name (default: any). */
   ports?: readonly number[]
+  /** The caller's own refusal, checked on the URL and every redirect: why, or null. */
+  refuse?: (url: URL) => string | null
 }
 
 export class EgressRefused extends Error {}
@@ -163,12 +165,14 @@ export class EgressRefused extends Error {}
  * URL, and every redirect it leads to, is a public address.
  */
 export async function fetchPublic(url: string, options: FetchPublicOptions = {}): Promise<Response> {
-  const { lookup = systemLookup, fetch: fetchImpl = fetch, maxRedirects = 3, timeoutMs = 15_000, hopTimeoutMs, ports } = options
+  const { lookup = systemLookup, fetch: fetchImpl = fetch, maxRedirects = 3, timeoutMs = 15_000, hopTimeoutMs, ports, refuse } = options
   const total = AbortSignal.timeout(timeoutMs)
   let current = url
   for (let hop = 0; ; hop++) {
     const problem = await publicUrlProblem(current, lookup, { ports })
     if (problem) throw new EgressRefused(problem)
+    const refused = refuse?.(new URL(current))
+    if (refused) throw new EgressRefused(refused)
     const signal = hopTimeoutMs ? AbortSignal.any([total, AbortSignal.timeout(hopTimeoutMs)]) : total
     const response = await fetchImpl(current, { redirect: 'manual', signal })
     const location = response.headers.get('location')

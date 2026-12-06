@@ -291,6 +291,35 @@ describe('GET /outbound', () => {
     expect(toPrivate.fetched).toEqual([FEED_URL])
   })
 
+  test("what the declaration refuses is never fetched, directly or by a redirect (#4872)", async () => {
+    const refuse = { hosts: ['patreon.com'], queryNames: ['auth', 'key', 'token'], pathSegments: ['private'] }
+    const caps = { capabilities: { 'longtime:feeds': { ...FEEDS, refuse } } }
+    const { handler, fetched } = harness({ 'https://feeds.example/ok.xml': { body: RSS } }, caps)
+    for (const url of [
+      'https://www.patreon.com/rss/x',
+      'https://patreon.com/rss/x',
+      'https://feeds.example/show.xml?auth=abc',
+      'https://feeds.example/show.xml?ApiKey=abc',
+      'https://feeds.example/show.xml?access_TOKEN=abc',
+      'https://feeds.example/Private/show.xml',
+      'https://feeds.example/a/private',
+    ]) {
+      const r = await call(handler, { capability: 'longtime:feeds', url })
+      expect([url, r.status]).toEqual([url, 403])
+    }
+    expect(fetched).toEqual([])
+    // Near misses are fetched: another host ending in the name, a word in a value, a segment containing it.
+    for (const url of ['https://notpatreon.com/ok.xml', 'https://feeds.example/ok.xml?q=token', 'https://feeds.example/privateer/ok.xml']) {
+      await call(handler, { capability: 'longtime:feeds', url })
+    }
+    expect(fetched).toEqual(['https://notpatreon.com/ok.xml', 'https://feeds.example/ok.xml?q=token', 'https://feeds.example/privateer/ok.xml'])
+
+    const redirected = harness({ [FEED_URL]: { status: 302, headers: { location: 'https://feeds.example/x.xml?token=abc' } } }, caps)
+    const r = await call(redirected.handler, { capability: 'longtime:feeds', url: FEED_URL })
+    expect(r.status).toBe(403)
+    expect(redirected.fetched).toEqual([FEED_URL])
+  })
+
   test('the size cap, the upstream status, and the capability host', async () => {
     const small = harness({ [FEED_URL]: { body: RSS + ' '.repeat(100) } }, { capabilities: { 'longtime:feeds': { ...FEEDS, maxBytes: 50 } } })
     expect((await call(small.handler, { capability: 'longtime:feeds', url: FEED_URL })).status).toBe(413)

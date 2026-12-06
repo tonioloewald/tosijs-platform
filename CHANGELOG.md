@@ -44,6 +44,9 @@
   - Both deployers exclude the function's request log, or refuse to deploy.
   - It's the first capability the host enforces. An `outbound` declaration
     without `accept` stays inert.
+  - `refuse` (optional) names what is never fetched: hosts (and their
+    subdomains), query parameter names containing a word, and path segments.
+    A match is refused before fetching and on every redirect (#4872).
   - BETA.md "Read public feeds".
 - **Sign-in with an emailed code, for apps in a native shell (#4840).**
   `POST /signin` with `{action: "send", email}`, then

@@ -629,6 +629,22 @@ Your site then calls
   - every address the name resolves to must be public, and each redirect is
     checked again: at most 5, 10 s a hop;
   - `host` (optional) pins it to one host.
+  - never a URL carrying a user name or password.
+- **What it never fetches (`refuse`, optional):** private feeds, as your app
+  defines them. A match answers `403` before anything is fetched, and every
+  redirect is checked again:
+  ```json
+  "refuse": {
+    "hosts": ["patreon.com", "supercast.com"],
+    "queryNames": ["auth", "key", "token", "secret"],
+    "pathSegments": ["private"]
+  }
+  ```
+  - `hosts`: the host or any subdomain of it.
+  - `queryNames`: a query parameter whose name contains the word, ignoring
+    case, so `key` also refuses `apiKey`.
+  - `pathSegments`: a whole path segment, ignoring case.
+  - Plain lowercase strings only, at most 100 of each.
 - **What it answers:** only a body that is one of `accept`. The body is sniffed
   from its first 4 KB, not taken from the Content-Type, because servers
   mislabel feeds. Anything else is `415`.
