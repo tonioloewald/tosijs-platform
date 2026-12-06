@@ -18,7 +18,7 @@
  */
 // embedJson, not JSON.stringify: a value inside a <script> must not be able to end it.
 import { embedJson } from '../render/document'
-import { summarize, type Proposal, type ProposalState } from './proposal'
+import { REASON_MAX_CHARS, summarize, type Proposal, type ProposalState } from './proposal'
 
 const escape = (value: unknown): string =>
   String(value ?? '').replace(
@@ -134,6 +134,8 @@ export function proposalPage(proposal: Proposal | null, state: ProposalState | '
      LLM or send to a reviewer. It holds nothing of this host's but the manifest.</p>
   <div class="row"><button id="copy-review">Copy review pack</button>
   <a id="review-link" href="/install?action=review&amp;request=${escape(encodeURIComponent(requestId))}">Open it as text</a></div></section>
+  <label for="reason"><strong>Why</strong> <span class="muted">(optional): your notes, or a second reviewer's verdict. Kept in this host's install log with your decision.</span></label>
+  <textarea id="reason" rows="4" maxlength="${REASON_MAX_CHARS}" style="width:100%;font:inherit;margin:.5rem 0 1rem;padding:.5rem;border-radius:.5rem;border:1px solid var(--line);background:transparent;color:var(--fg)"></textarea>
   <div class="row">
     <button class="primary" id="review" disabled>Sign in to review</button>
     <button class="primary" id="install" hidden>Install</button>
@@ -175,6 +177,7 @@ review.disabled = false
 say('')
 
 let idToken = null
+const reasonText = () => document.getElementById('reason').value.trim() || undefined
 const call = (action, data, authed) => fetch('/install?action=' + action, {
   method: 'POST',
   headers: { 'Content-Type': 'application/json', ...(authed ? { Authorization: 'Bearer ' + idToken } : {}) },
@@ -217,14 +220,15 @@ review.onclick = async () => {
 install.onclick = async () => {
   install.disabled = deny.disabled = true
   say('Installing…')
-  const r = await call('approve', { requestId: REQUEST, approve: true }, true)
+  const r = await call('approve', { requestId: REQUEST, approve: true, reason: reasonText() }, true)
   if (r.ok) say('Installed: ' + r.body.name + ' ' + r.body.version + ' (' + r.body.status + '). You can close this tab and return to your terminal.')
   else say('Not installed: ' + (r.body.message || r.status), ...((r.body.problems || []).map((p) => '• ' + p)))
 }
 
 deny.onclick = async () => {
   review.disabled = install.disabled = deny.disabled = true
-  await call('approve', { requestId: REQUEST, approve: false }, false)
+  // Signed in, the ledger says who denied; denying needs no sign-in.
+  await call('approve', { requestId: REQUEST, approve: false, reason: reasonText() }, Boolean(idToken))
   say('Denied. Nothing was installed.')
 }
 </script>`

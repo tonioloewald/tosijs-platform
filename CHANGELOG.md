@@ -79,6 +79,12 @@
   (nam5 → US, eur3 → EU, a region → that region); `--bucket-location` must
   agree. A default bucket's location is permanent, so check an existing one.
 
+- **A decision's reason.** The approval page has an optional "Why" box (your
+  notes, or a second reviewer's verdict, up to 20,000 characters), sent with
+  Install or Deny and kept in the host's install log with the decision. A
+  signed-in configurator's denial is logged now too; an anonymous one still
+  stops the install and logs nothing, since proposing and denying need no
+  credentials. The direct `POST /install` takes `reason` as well.
 - **Install approval: the proposer explains, and a review pack goes to a second
   reviewer (#4921).** A procedure or capability may carry a `description`, shown
   on the approval page as the proposer's words, beside the platform's own

@@ -459,6 +459,13 @@ describe('revoking never drops rows', () => {
     expect((sameAgain as { records: { grant: { data: Grant } } }).records.grant.data.status).toBe('active')
   })
 
+  test("the configurator's reason is kept in the ledger entry (#4921)", () => {
+    const d = decideInstall({ ...base, manifest: manifest(), reason: 'Reviewed with Gemini: approve.' })
+    expect((d as { records: InstallRecords }).records.log.data.reason).toBe('Reviewed with Gemini: approve.')
+    const none = decideInstall({ ...base, manifest: manifest() })
+    expect('reason' in (none as { records: InstallRecords }).records.log.data).toBe(false)
+  })
+
   test('a non-configurator cannot revoke', () => {
     expect(
       decideRevoke(granted, { uid: 'u', roles: [ROLES.owner] }, NOW, 'log-2')

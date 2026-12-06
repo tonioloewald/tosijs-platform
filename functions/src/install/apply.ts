@@ -116,6 +116,11 @@ export interface InstallInput {
    * `maxBytes: 1000` does not approve `maxBytes: 999999`.
    */
   approving?: Record<string, CapabilityDeclaration>
+  /**
+   * Why the configurator decided as they did, in their words or a second
+   * reviewer's (a review pack's verdict, #4921). Kept in the ledger entry.
+   */
+  reason?: string
 }
 
 /**
@@ -277,6 +282,7 @@ export function decideInstall(input: InstallInput): InstallDecision {
     nowIso,
     logId,
     validate,
+    reason,
   } = input
 
   // Authority first. `configurator` is the install role; nothing else will do,
@@ -381,6 +387,7 @@ export function decideInstall(input: InstallInput): InstallDecision {
         ...(Object.keys(approving).length
           ? { approvedCapabilities: approving }
           : {}),
+        ...(reason ? { reason } : {}),
       },
     },
   }

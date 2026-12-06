@@ -32,7 +32,7 @@ import type { Handler } from '../http'
 import { log } from '../log'
 import { randomBytes } from 'crypto'
 import { unenforcedKeywords } from 'tosijs-schema'
-import { denied, proposalState, type Proposal } from './proposal'
+import { denialLogEntry, denied, proposalState, reasonOf, type Proposal } from './proposal'
 import { approveProposal, proposeManifest, type InstallResult, type ProposalStore } from './proposal-handler'
 import { storeSweepable } from '../sweep'
 import { proposalPage } from './proposal-page'
@@ -139,8 +139,10 @@ export async function runInstall(input: {
   approving?: Record<string, CapabilityDeclaration>
   principal: { uid: string; roles: readonly string[] }
   dryRun?: boolean
+  /** Why, kept in the ledger entry (#4921). */
+  reason?: string
 }): Promise<InstallResult> {
-  const { manifest, approving, principal, dryRun } = input
+  const { manifest, approving, principal, dryRun, reason } = input
   // Read the grant BEFORE trusting the manifest's own name for anything
   // else — `decideInstall` refuses a grant/manifest namespace mismatch.
   const name = (manifest as Manifest | null)?.name
@@ -182,6 +184,7 @@ export async function runInstall(input: {
     logId: newDocId(),
     validate: validateOptions,
     approving,
+    reason,
   })
 
   if (decision.status === 'refused') {
@@ -341,17 +344,37 @@ async function handleProposal(
 
   const proposal = await readProposal(requestId)
   const state = proposalState(proposal, Date.now())
+  // Why the decision was made, in the decider's words (#4921).
+  const reason = reasonOf(req.body?.reason)
+  if (reason instanceof Error) {
+    fail(response, 400, 'bad-request', reason.message)
+    return true
+  }
 
   // Denying needs no sign-in: it can only ever stop an install.
   if (action === 'approve' && req.body?.approve === false) {
     if (proposal && state === 'pending') {
       // Conditional on it STILL being pending: an approval that took it in the
       // meantime must not be overwritten as denied while its install runs.
-      await proposalStore().updateIf(
+      const nowIso = new Date().toJSON()
+      const took = await proposalStore().updateIf(
         requestId,
         (current) => proposalState(current, Date.now()) === 'pending',
-        denied(new Date().toJSON())
+        denied(nowIso)
       )
+      // The ledger keeps a CONFIGURATOR's denial too, with the reason: why a
+      // version was refused matters as much as what was installed. Anyone may
+      // deny, and anyone may propose, so an anonymous denial stops the install
+      // but writes nothing: otherwise propose-then-deny would let a stranger
+      // fill a permanent ledger with text of their choosing.
+      if (took && userRoles.roles.includes(ROLES.configurator)) {
+        const who = await getUser(req).catch(() => null)
+        if (who) {
+          await createDocument(dataStore, `install-log/${newDocId()}`, denialLogEntry(proposal.manifest, who.uid, reason, nowIso)).catch(
+            (e) => logFailure('recording a denial', e)
+          )
+        }
+      }
     }
     response.json({ status: 'denied' })
     return true
@@ -391,7 +414,7 @@ async function handleProposal(
         conflictMessage: (e) => (e instanceof ManifestConflict ? e.message : null),
         onError: logFailure,
       },
-      { id: requestId, principal, nowMs: Date.now() }
+      { id: requestId, principal, nowMs: Date.now(), reason }
     )
   )
   return true
@@ -484,7 +507,12 @@ export const handleInstall: Handler = async (request, response: Response) => {
           fail(response, 400, 'bad-request', 'expected { manifest } in the body')
           return
         }
-        const result = await runInstall({ manifest, approving, principal })
+        const reason = reasonOf(req.body?.reason)
+        if (reason instanceof Error) {
+          fail(response, 400, 'bad-request', reason.message)
+          return
+        }
+        const result = await runInstall({ manifest, approving, principal, reason })
         if (result.error) {
           fail(response, result.httpStatus, result.error as never, result.message ?? '', result.extra ?? {})
           return

@@ -143,6 +143,19 @@ describe('approving a proposal', () => {
     expect(real).toEqual({ dryRun: false, approving: { 'demo:notify': OUTBOUND } })
   })
 
+  test("the approver's reason reaches the install, which keeps it in the ledger (#4921)", async () => {
+    const t = setup()
+    const id = await t.proposeIt(manifest('1.0.0'))
+    const seen: Array<string | undefined> = []
+    const recording: Install = (input) => {
+      if (!input.dryRun) seen.push(input.reason)
+      return t.host.install(input)
+    }
+    const r = await approveProposal({ ...t.deps, install: recording }, { id, principal: configurator, nowMs: NOW, reason: 'Gemini found nothing; approved.' })
+    expect(r.error).toBeUndefined()
+    expect(seen).toEqual(['Gemini found nothing; approved.'])
+  })
+
   test('still needing approval is a conflict, never "installed"', async () => {
     const t = setup()
     await t.approve(await t.proposeIt(manifest('1.0.0', { 'demo:files': BLOB })))

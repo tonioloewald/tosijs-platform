@@ -282,3 +282,36 @@ describe('stored code comes first on the approval page', () => {
     expect(code).toBeLessThan(capabilities)
   })
 })
+
+describe("a decision's reason (#4921)", () => {
+  test('trimmed text up to the cap; empty is none; anything else is refused', async () => {
+    const { reasonOf, REASON_MAX_CHARS } = await import('./proposal')
+    expect(reasonOf('  looks right  ')).toBe('looks right')
+    expect(reasonOf('   ')).toBeUndefined()
+    expect(reasonOf(undefined)).toBeUndefined()
+    expect(reasonOf(42)).toBeInstanceOf(Error)
+    expect(reasonOf('x'.repeat(REASON_MAX_CHARS + 1))).toBeInstanceOf(Error)
+    expect(reasonOf('x'.repeat(REASON_MAX_CHARS))).toHaveLength(REASON_MAX_CHARS)
+  })
+
+  test("a configurator's denial writes a ledger entry: what, by whom, and why", async () => {
+    const { denialLogEntry } = await import('./proposal')
+    expect(denialLogEntry({ name: 'shop', version: '1.2.1' }, 'u-owner', 'the claim lets a stranger take a refund', '2026-12-06T20:00:00Z')).toEqual({
+      at: '2026-12-06T20:00:00Z',
+      by: 'u-owner',
+      namespace: 'shop',
+      version: '1.2.1',
+      action: 'deny',
+      reason: 'the claim lets a stranger take a refund',
+    })
+    expect(denialLogEntry({ name: 'shop', version: '1.2.1' }, 'u-owner', undefined, 'now')).toEqual({ at: 'now', by: 'u-owner', namespace: 'shop', version: '1.2.1', action: 'deny' })
+  })
+
+  test('the page asks why, and sends it with either decision', async () => {
+    const { proposalPage } = await import('./proposal-page')
+    const html = proposalPage(ok({ manifest: 1, name: 'shop', version: '1.0.0', collections: {} }), 'pending', 'req-1')
+    expect(html).toContain('<textarea id="reason"')
+    expect(html).toContain("approve: true, reason: reasonText()")
+    expect(html).toContain("approve: false, reason: reasonText()")
+  })
+})

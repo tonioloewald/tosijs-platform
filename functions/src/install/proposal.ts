@@ -26,6 +26,34 @@ import { createHash } from 'crypto'
 import type { CapabilityEntry } from './apply'
 import type { CapabilityDeclaration } from './manifest'
 import { PROCEDURE_DEFAULT_FUEL, sourceHash } from '../procedures/declaration'
+
+/** A reason may hold a pasted review, so it is generous, and still capped. */
+export const REASON_MAX_CHARS = 20_000
+
+/** The reason a decision carries: trimmed text, or undefined; an Error when it is not text or too long. */
+export function reasonOf(raw: unknown): string | undefined | Error {
+  if (raw === undefined || raw === null) return undefined
+  if (typeof raw !== 'string') return new Error('reason: plain text')
+  const text = raw.trim()
+  if (text.length > REASON_MAX_CHARS) return new Error(`reason: at most ${REASON_MAX_CHARS} characters`)
+  return text || undefined
+}
+
+/**
+ * The ledger entry a configurator's denial writes (#4921): what was denied, by
+ * whom, and why, if they said. An anonymous denial writes none (endpoint.ts).
+ */
+export function denialLogEntry(manifest: unknown, by: string, reason: string | undefined, nowIso: string): Record<string, unknown> {
+  const m = (manifest && typeof manifest === 'object' ? manifest : {}) as { name?: unknown; version?: unknown }
+  return {
+    at: nowIso,
+    by,
+    namespace: String(m.name ?? ''),
+    version: String(m.version ?? ''),
+    action: 'deny',
+    ...(reason ? { reason } : {}),
+  }
+}
 import { platformStatement } from './capability-statements'
 
 /** How long a proposal can be approved. */

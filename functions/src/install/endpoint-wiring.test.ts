@@ -246,6 +246,15 @@ describe('the proposal flow and the cleanup are the tested ones (0.4.0 re-review
     expect(deny.slice(0, 600)).toMatch(/updateIf\(\s*requestId,\s*\(current\) => proposalState\(current, Date\.now\(\)\) === 'pending'/)
   })
 
+  test("only a configurator's denial is logged (#4921): propose and deny are both anonymous", () => {
+    // Logged for anyone, propose-then-deny would let a stranger fill the
+    // permanent install log with text of their choosing.
+    const deny = endpointTs.slice(endpointTs.indexOf('req.body?.approve === false'))
+    const write = deny.indexOf('denialLogEntry(')
+    expect(write).toBeGreaterThan(0)
+    expect(deny.slice(0, write)).toMatch(/if \(took && userRoles\.roles\.includes\(ROLES\.configurator\)\)/)
+  })
+
   test('both anonymous request collections are swept by the shared rule', () => {
     expect(endpointTs).toMatch(/storeSweepable\(dataStore, PROPOSALS\)/)
     expect(authorizeTs).toMatch(/sweepExpired\(storeSweepable\(dataStore, AUTHORIZE_COLLECTION\)/)

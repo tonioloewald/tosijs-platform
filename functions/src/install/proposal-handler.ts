@@ -32,6 +32,7 @@ export type Install = (input: {
   principal: Principal
   approving?: Record<string, unknown>
   dryRun?: boolean
+  reason?: string
 }) => Promise<InstallResult>
 
 export interface ProposalStore extends Sweepable {
@@ -82,10 +83,10 @@ const NOT_PENDING: InstallResult = {
  */
 export async function approveProposal(
   deps: ProposalDeps,
-  input: { id: string; principal: Principal; nowMs: number }
+  input: { id: string; principal: Principal; nowMs: number; reason?: string }
 ): Promise<InstallResult> {
   const { store, install } = deps
-  const { id, principal, nowMs } = input
+  const { id, principal, nowMs, reason } = input
 
   // Single use: take it first, atomically, so two clicks cannot both install.
   const took = await store.updateIf(
@@ -106,7 +107,7 @@ export async function approveProposal(
     const asked = await install({ manifest: proposal.manifest, principal, dryRun: true })
     const approving =
       !asked.error && asked.body?.status === 'needs-approval' ? approvingFrom(asked.body.added) : undefined
-    result = await install({ manifest: proposal.manifest, principal, approving })
+    result = await install({ manifest: proposal.manifest, principal, approving, reason })
     // Still outstanding (what is granted changed between the two): that is NOT
     // an install, and must never be recorded or reported as one. The installer
     // has parked the upgrade, as it does for any unapproved one.

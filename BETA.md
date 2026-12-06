@@ -359,8 +359,13 @@ and you approve it in the browser:
 3. **Sign in to review.** The host answers with a dry run: new install or
    upgrade, from which version, or exactly why it would be refused. Nothing has
    changed yet.
-4. **Install.** The host installs the manifest *it stored when you proposed
-   it*, as you. The command line prints the outcome.
+4. **Install** or **Deny**, with an optional **Why**: your notes, or the
+   second reviewer's verdict pasted in. The host keeps it in its install log
+   with the decision, so the record says why a version was refused, not only
+   that it was (`GET /docs?p=install-log`, as a configurator or owner). A
+   denial is logged when you deny signed in as a configurator; anyone holding
+   the link may deny, which stops the install but logs nothing. On install, the host installs the manifest *it stored when you
+   proposed it*, as you, and the command line prints the outcome.
 
 A proposal lasts ten minutes and is single-use. Anyone can propose; only a
 configurator can approve, and denying needs no sign-in.
