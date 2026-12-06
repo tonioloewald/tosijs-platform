@@ -16,6 +16,15 @@
 
 - The provisioner refuses `--shared` for a new host (D31, #4906). Existing
   shared hosts re-provision and deploy as before.
+- The provisioner refuses a flag it doesn't know, and `--help` prints its flags
+  (it used to run a dry run for the default alias).
+
+### Fixed
+
+- The provisioner created a project's default Storage bucket in `US` whatever
+  the database's location (#4905). It now goes beside the `(default)` database
+  (nam5 → US, eur3 → EU, a region → that region); `--bucket-location` must
+  agree. A default bucket's location is permanent, so check an existing one.
 
 - **Install approval: the proposer explains, and a review pack goes to a second
   reviewer (#4921).** A procedure or capability may carry a `description`, shown

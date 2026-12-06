@@ -499,3 +499,42 @@ describe('every functions deploy makes the outbound log exclusion, or refuses (0
     expect(asked).toEqual([['p', ['outbound']]])
   })
 })
+
+describe('the default bucket sits with its database (#4905: it was hard-coded to US)', () => {
+  test('Storage locations for Firestore locations', async () => {
+    const { storageLocationFor } = await import('./sandbox-lib.js')
+    expect(storageLocationFor('nam5')).toBe('US')
+    expect(storageLocationFor('nam7')).toBe('US')
+    expect(storageLocationFor('eur3')).toBe('EU')
+    expect(storageLocationFor('europe-west1')).toBe('EUROPE-WEST1')
+    expect(storageLocationFor('us-central1')).toBe('US-CENTRAL1')
+    expect(storageLocationFor('mars1')).toBeNull()
+    expect(storageLocationFor(undefined)).toBeNull()
+  })
+})
+
+describe('a script refuses flags it does not know', () => {
+  test('values are skipped, switches known, anything else reported', async () => {
+    const { unknownFlags } = await import('./sandbox-lib.js')
+    const spec = { values: ['alias', 'site'], switches: ['apply', 'help'] }
+    expect(unknownFlags(['bun', 's.js', '--alias', 'x', '--site', 'none', '--apply'], spec)).toEqual([])
+    expect(unknownFlags(['bun', 's.js', '--alias', 'x', '--aply'], spec)).toEqual(['--aply'])
+    expect(unknownFlags(['bun', 's.js', '--alias', '--apply'], spec)).toEqual([])
+  })
+
+  test('the provisioner: --help prints usage, an unknown flag exits 2 before anything runs', () => {
+    const run = (...args: string[]) => {
+      try {
+        return { code: 0, out: execFileSync(process.execPath, [resolve(import.meta.dir, 'provision-sandbox.js'), ...args], { encoding: 'utf8', stdio: 'pipe' }) }
+      } catch (e) {
+        const err = e as { status: number; stderr: string }
+        return { code: err.status, out: err.stderr }
+      }
+    }
+    expect(run('--help')).toMatchObject({ code: 0 })
+    expect(run('--help').out).toContain('usage: bun scripts/provision-sandbox.js')
+    const bad = run('--alias', 'sandbox', '--bucket-locaton', 'EU')
+    expect(bad.code).toBe(2)
+    expect(bad.out).toContain('unknown flag: --bucket-locaton')
+  })
+})

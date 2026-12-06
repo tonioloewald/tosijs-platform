@@ -89,6 +89,8 @@ import {
   run,
   capture,
   parseArgs,
+  storageLocationFor,
+  unknownFlags,
   PLATFORM_FUNCTIONS,
   SITE_FUNCTIONS,
   PLACEHOLDER_SECRETS,
@@ -128,6 +130,27 @@ const requireGcloud = () => {
 }
 
 const { has, val } = parseArgs(process.argv)
+
+// Every flag, so a mistyped one stops the run instead of being ignored (and
+// --help prints this list rather than running a dry run for the default alias).
+const VALUE_FLAGS = ['alias', 'project', 'billing', 'location', 'profile', 'functions-region', 'shared', 'site', 'bucket-location']
+const SWITCH_FLAGS = ['apply', 'help']
+if (has('help')) {
+  console.log(
+    'usage: bun scripts/provision-sandbox.js --alias <alias> [--project <id>] [--billing <account>]\n' +
+      '         [--location <firestore location>] [--bucket-location <storage location>] [--functions-region <region>]\n' +
+      '         [--profile full|platform] [--site none] [--shared <name>] [--apply]\n' +
+      'A dry run unless --apply. See the comment at the top of this file.'
+  )
+  process.exit(0)
+}
+{
+  const unknown = unknownFlags(process.argv, { values: VALUE_FLAGS, switches: SWITCH_FLAGS })
+  if (unknown.length) {
+    console.error(`unknown flag${unknown.length > 1 ? 's' : ''}: ${unknown.join(', ')} (bun scripts/provision-sandbox.js --help)`)
+    process.exit(2)
+  }
+}
 const APPLY = has('apply')
 const ALIAS = val('alias') ?? 'sandbox'
 const NEW_PROJECT = val('project')
@@ -182,6 +205,8 @@ if (SHARED === undefined && SITE !== undefined && (SITE !== 'none' || !PLATFORM_
 }
 /** What the host owns, set once the project is known. */
 let SETTINGS
+/** The (default) database's location, set at step 3 (the default bucket goes beside it). */
+let DATABASE_LOCATION
 
 const dry = !APPLY
 const step = (n, title) => console.log(`\n[${n}] ${title}`)
@@ -431,6 +456,9 @@ async function main() {
     'GET',
     `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)`
   )
+  // Where the host's data lives: the existing (default) database's location,
+  // else the one this run creates it in. The default bucket goes beside it.
+  DATABASE_LOCATION = existing.ok && !existing.skip ? (existing.json?.locationId ?? LOCATION) : LOCATION
   if (existing.skip) {
     // done above
   } else if (existing.ok) {
@@ -461,20 +489,31 @@ async function main() {
     const marked = (await readHostMarker(projectId, SETTINGS.database))?.alias === ALIAS
     const state = await ensureHostBucket(projectId, SETTINGS.bucket, FUNCTIONS_REGION, { dryRun: dry, alias: ALIAS, markedHost: marked })
     console.log(`   ${SETTINGS.bucket}: ${state}${state === 'exists' ? '' : ` in ${FUNCTIONS_REGION}`}, linked to Firebase`)
-  } else if (dry) {
-    console.log('   [dry-run] create default bucket (location US)')
   } else {
-    const res = await api(
-      'POST',
-      `https://firebasestorage.googleapis.com/v1beta/projects/${projectId}/defaultBucket`,
-      { location: 'US' }
-    )
-    if (res.ok) {
-      console.log(`   created ${res.json?.bucket?.name?.split('/').pop() ?? ''}`)
-    } else if (res.status === 409) {
-      console.log('   already exists')
+    // Its location is permanent, so it sits with the data (#4905: it was
+    // hard-coded to US, which would have put a europe-west1 host's files there).
+    const derived = storageLocationFor(DATABASE_LOCATION)
+    const asked = val('bucket-location')
+    if (!derived && !asked) throw new Error(`cannot tell which Storage location goes with Firestore's ${DATABASE_LOCATION}: pass --bucket-location`)
+    if (asked && derived && asked.toUpperCase() !== derived) {
+      throw new Error(`--bucket-location ${asked} is not where the database is (${DATABASE_LOCATION}, so ${derived}); a default bucket's location is permanent`)
+    }
+    const bucketLocation = (asked ?? derived).toUpperCase()
+    if (dry) {
+      console.log(`   [dry-run] create default bucket (location ${bucketLocation}, beside the database in ${DATABASE_LOCATION}) unless it exists`)
     } else {
-      throw new Error(`Storage init failed: ${JSON.stringify(res.json)}`)
+      const res = await api(
+        'POST',
+        `https://firebasestorage.googleapis.com/v1beta/projects/${projectId}/defaultBucket`,
+        { location: bucketLocation }
+      )
+      if (res.ok) {
+        console.log(`   created ${res.json?.bucket?.name?.split('/').pop() ?? ''} in ${bucketLocation}`)
+      } else if (res.status === 409) {
+        console.log('   already exists')
+      } else {
+        throw new Error(`Storage init failed: ${JSON.stringify(res.json)}`)
+      }
     }
   }
 

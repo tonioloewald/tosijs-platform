@@ -473,6 +473,38 @@ export const parseArgs = (argv) => {
   return { args, has, val }
 }
 
+/**
+ * The Cloud Storage location that sits with a Firestore location: a bucket
+ * belongs where its data is, and a default bucket's location is permanent.
+ * Firestore's multi-regions name their own sets (nam5, nam7, eur3); a regional
+ * id (europe-west1) is the same in both.
+ */
+export function storageLocationFor(firestoreLocation) {
+  const loc = String(firestoreLocation ?? '').toLowerCase()
+  if (loc === 'nam5' || loc === 'nam7') return 'US'
+  if (loc === 'eur3') return 'EU'
+  if (/^[a-z]+-[a-z]+\d+$/.test(loc)) return loc.toUpperCase()
+  return null
+}
+
+/**
+ * Refuse a flag a script does not know, before it acts on the ones it does:
+ * a mistyped flag beside --apply should stop the run, not be ignored. Returns
+ * the unknown flags.
+ */
+export function unknownFlags(argv, { values = [], switches = [] }) {
+  const args = argv.slice(2)
+  const unknown = []
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]
+    if (!a.startsWith('--')) continue
+    const name = a.slice(2)
+    if (values.includes(name)) i++
+    else if (!switches.includes(name)) unknown.push(a)
+  }
+  return unknown
+}
+
 export const homeBackupRoot = (projectId) =>
   path.join(os.homedir(), 'Backups', 'tosijs-platform', projectId)
 
