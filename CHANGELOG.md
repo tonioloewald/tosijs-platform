@@ -2,7 +2,14 @@
 
 # Changelog
 
-## Unreleased
+## 0.7.0 — 2026-12-06
+
+A manifest can carry code: **stored procedures**, ajs run on tjs-lang's VM with
+only the capabilities they declare, installed only when their own tests pass
+(D30). The first use records App Store purchases as entitlements from Apple's
+signed notifications, with purchases made before sign-in claimed by their buyer.
+Hosts also gain public feed fetching (`outbound`) and email-code sign-in for
+apps in a native shell. D31: avoid shared hosts.
 
 ### Upgrading a host
 
@@ -18,6 +25,13 @@
   `scripts/ensure-log-exclusion.js` as a predeploy hook. It makes the
   `outbound` log exclusion or refuses the deploy, so gcloud must be signed in
   as a project owner.
+
+### The npm package
+
+- `WritePipelineInput` gains an optional `path`, the document's address. An
+  `_id` visibility rule reads the row's id from it, so a caller passing
+  `guards` that compare `_id` must pass `path` too, or the write is refused as
+  `forbidden`. Nothing else in the package's surface changed.
 
 ### Added
 

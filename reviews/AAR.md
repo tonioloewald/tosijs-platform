@@ -2,6 +2,29 @@
 
 Newest first. Facts, not analysis (tosijs-coding-practices releasing.md step 10).
 
+## 0.7.0 — 2026-12-06
+
+- Went well: the owner's design question (a bespoke App Store endpoint, or stored ajs) was
+  settled before code, as D30, and the first universal-endpoint piece shipped with its own
+  install gate (D12). Live checks went through the real deploy each time: the lazy `/run` and
+  the B1 refusal were both confirmed in Cloud Functions, and the new predeploy hook ran inside a
+  real deploy. The two gates the reviews had skipped (emulator conformance, the token-gated
+  live-site checks) were run before the tag instead of carried.
+- Didn't: B1. tjs-lang's VM merges its stateful core atoms into every VM, and `capabilities: {}`
+  gates only some of them. The design said "exactly its capabilities" and no test pinned the
+  atom table the VM actually exposed. F1 came from new feature code (#4871), merged after the
+  first review and caught by the re-review: a revocation that lands before a claim had nowhere
+  to go.
+- Surprised: Apple staff's forum answer that each family member's transaction has its own
+  originalTransactionId, contradicting what the consumer believed (and what the design would
+  otherwise have keyed on). The owner reframed shared hosts mid-release (D31): sharing came from
+  Blaze's project limit, not from design.
+- Friction: four consumer requests arrived during the release (claims, family sharing, feed
+  refusals, a derive-order bug). Building them on a separate worktree kept the running review's
+  basis stable, at the cost of a second review pass.
+- Cycle: B1 blocked; its remediation held, and the re-review found one major in code it had not
+  seen before (F1), not in the remediation.
+
 ## 0.6.0 — 2026-12-06
 
 - Went well: the feature was proved on the sandbox before review. A second, shared host stood
