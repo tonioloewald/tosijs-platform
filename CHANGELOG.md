@@ -36,6 +36,11 @@
 
 ### Fixed
 
+- A parked upgrade of a revoked library no longer serves the revoked version
+  again (#4898). Re-posting a manifest that needs approval to a revoked grant
+  set it to `pending`, which is served, with nothing approved. It now stays
+  revoked until the upgrade is approved; a plain re-install still restores it.
+
 - The provisioner created a project's default Storage bucket in `US` whatever
   the database's location (#4905). It now goes beside the `(default)` database
   (nam5 → US, eur3 → EU, a region → that region); `--bucket-location` must

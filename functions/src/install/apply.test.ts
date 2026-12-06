@@ -445,6 +445,20 @@ describe('revoking never drops rows', () => {
     expect(grant.activeVersion).toBe('1.0.0')
   })
 
+  test('a parked upgrade of a revoked grant stays revoked until approved; a plain re-install restores it (#4898)', () => {
+    const revoked: Grant = { name: 'virta', activeVersion: '1.0.0', status: 'revoked', capabilities: {}, revokedAt: NOW }
+    const asksMore = manifest({ version: '1.1.0', capabilities: { 'virta:feeds': { kind: 'outbound', host: 'api.github.com' } } as never })
+    const parked = decideInstall({ ...base, manifest: asksMore, existing: revoked, previousManifest: manifest() })
+    expect(parked.status).toBe('needs-approval')
+    expect((parked as { records: { grant: { data: Grant } } }).records.grant.data.status).toBe('revoked')
+
+    const approved = decideInstall({ ...base, manifest: asksMore, existing: revoked, previousManifest: manifest(), approving: asksMore.capabilities as never })
+    expect((approved as { records: { grant: { data: Grant } } }).records.grant.data.status).toBe('active')
+
+    const sameAgain = decideInstall({ ...base, manifest: manifest(), existing: revoked, previousManifest: manifest() })
+    expect((sameAgain as { records: { grant: { data: Grant } } }).records.grant.data.status).toBe('active')
+  })
+
   test('a non-configurator cannot revoke', () => {
     expect(
       decideRevoke(granted, { uid: 'u', roles: [ROLES.owner] }, NOW, 'log-2')

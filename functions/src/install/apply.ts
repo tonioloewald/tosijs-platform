@@ -343,7 +343,10 @@ export function decideInstall(input: InstallInput): InstallDecision {
   const grant: Grant = {
     name: m.name,
     activeVersion: needsApproval ? (existing?.activeVersion ?? null) : m.version,
-    status: needsApproval ? 'pending' : 'active',
+    // A parked upgrade keeps the old version serving ('pending'), unless the
+    // grant was revoked: then it stays revoked, serving nothing, until the
+    // upgrade is approved (#4898; it used to resurrect the revoked version).
+    status: needsApproval ? (existing?.status === 'revoked' ? 'revoked' : 'pending') : 'active',
     capabilities: needsApproval ? (existing?.capabilities ?? {}) : requested,
     procedures: needsApproval ? (existing?.procedures ?? {}) : requestedProcedures,
     approvedBy: needsApproval ? existing?.approvedBy : principal.uid,
