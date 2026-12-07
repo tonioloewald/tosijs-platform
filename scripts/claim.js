@@ -69,10 +69,12 @@ if (!armed.ok) {
   process.exit(1)
 }
 
-// The site's own address: sign-in does not work on the function's (lib.siteBase).
-const page = `${lib.siteBase(projectId)}/claim?page`
+// The site's own address, or the functions' on a host whose Hosting is an app's (lib.personBaseOf, #4848).
+const personBase = lib.personBaseOf(projectId, { alias })
+const page = `${personBase}/claim?page`
 console.log(`${projectId}: claim armed for ${forEmail} (until ${published.expiresAt}).`)
 console.log(`Sign in as that account and click Claim:\n  ${page}`)
+if (lib.signInDomainNote(personBase)) console.log(lib.signInDomainNote(personBase))
 if (!has('no-open')) {
   try {
     execSync(`open "${page}"`)

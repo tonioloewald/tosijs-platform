@@ -59,8 +59,11 @@ if (has('production')) {
 // No token: propose it and let a configurator approve in the browser.
 if (!token) {
   // Through the site's own address, so the approval link the host answers with
-  // is one Google sign-in works on (lib.siteBase).
-  const base = `${lib.siteBase(projectId)}/install`
+  // is one Google sign-in works on; on a host whose Hosting is an app's, the
+  // functions' address (lib.personBaseOf, #4848).
+  const personBase = lib.personBaseOf(projectId, { alias: ALIAS })
+  if (lib.signInDomainNote(personBase)) console.log(lib.signInDomainNote(personBase))
+  const base = `${personBase}/install`
   const res = await fetch(`${base}?action=propose`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

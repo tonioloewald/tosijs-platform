@@ -342,6 +342,23 @@ export function writeHostFirebaseConfig(alias, projectId, { settings = hostSetti
 export const functionsBaseOf = (projectId, options) => functionsBase(projectId, hostRegion(projectId, options))
 
 /**
+ * Where a PERSON is sent for /claim, an install approval or /authorize: the
+ * host's own site (siteBase), or, on a host whose Hosting is an app's
+ * (HOST_SITE=none, #4905), its functions' address. That site has no /claim or
+ * /install (#4848: install-manifest's proposal answered 404 there), and the
+ * functions' address then has to be in Auth's authorized domains for Google
+ * sign-in to work on it (`signInDomainNote`).
+ */
+export const personBaseOf = (projectId, options) =>
+  hostSettingsOf(projectId, options).site === 'none' ? functionsBaseOf(projectId, options) : siteBase(projectId)
+
+/** What to tell a person sent to a functions' address, or '' for a host's own site. */
+export const signInDomainNote = (base) =>
+  base.endsWith('.cloudfunctions.net')
+    ? `  (Google sign-in there needs ${new URL(base).host} in the project's Authentication > Settings > Authorized domains.)`
+    : ''
+
+/**
  * The `functions/.env` file a host's settings go in. `.env.<alias>` when it
  * exists; else `.env.<projectId>` if that is this host's (no other alias names
  * the project); else a new `.env.<alias>`. Never a projectId file beside an

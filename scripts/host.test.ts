@@ -137,6 +137,26 @@ describe('what --shared records', () => {
   })
 })
 
+test('a person is sent to the site, or to the functions on a host whose Hosting is an app\'s (#4848)', async () => {
+  const { personBaseOf, signInDomainNote } = await import('./sandbox-lib.js')
+  const dir = mkdtempSync(join(scratch, 'env-person-'))
+  writeFileSync(join(dir, '.env.appsite'), 'HOST_REGION=europe-west1\nHOST_SITE=none\n')
+  writeFileSync(join(dir, '.env.own'), 'HOST_REGION=europe-west1\n')
+  const functions = personBaseOf('app-proj', { alias: 'appsite', dir })
+  expect(functions).toBe('https://europe-west1-app-proj.cloudfunctions.net')
+  expect(signInDomainNote(functions)).toContain('europe-west1-app-proj.cloudfunctions.net in the project')
+  expect(personBaseOf('own-proj', { alias: 'own', dir })).toBe('https://own-proj.web.app')
+  expect(signInDomainNote('https://own-proj.web.app')).toBe('')
+})
+
+test('claim.js and install-manifest.js send people through personBaseOf, never siteBase directly', () => {
+  for (const f of ['claim.js', 'install-manifest.js']) {
+    const src = readFileSync(join(ROOT, 'scripts', f), 'utf8')
+    expect(src).toContain('lib.personBaseOf(')
+    expect(src).not.toContain('lib.siteBase(')
+  }
+})
+
 test('no script reaches the (default) database by name, except the two that must', () => {
   // The provisioner creates the default database for a host that owns its
   // project; the emulator seeder only ever runs against demo projects.
