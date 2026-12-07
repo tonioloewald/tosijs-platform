@@ -8,8 +8,10 @@
 
 - **Link previews (D32, #4937).** A manifest's `previews` names a page route
   and a stored procedure that describes it; a host's Hosting rewrites the route
-  to the new `preview` function, which answers the site's own index.html with
-  Open Graph tags (escaped, https images only, og:url from `SITE_HOST`).
+  to the new `preview` function, which answers the site's own page (its `/`,
+  since `cleanUrls` redirects `/index.html`) with Open Graph tags (escaped,
+  https images only, og:url from `SITE_HOST`). The page read carries a marker
+  the function refuses, so a site that sends `/` to it can't make it loop.
   Anything short of a preview is the plain page. A preview's procedure must
   admit `public` and hold only `outbound` capabilities. Its request log is
   excluded at the sink, as `/outbound`'s is.

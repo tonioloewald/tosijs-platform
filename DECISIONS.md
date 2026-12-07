@@ -921,10 +921,12 @@ platform writes the tags.** *(2026-12-07, owner)*
   the host pin, the per-host limit, the size cap) and parses with a host scanner, as markdown is a
   host capability in D23. So a feed `/outbound` won't read, a preview won't either: an app's
   private-feed rule is its refuse list.
-- **The platform writes the page:** the site's `index.html` from `https://<SITE_HOST>/index.html`
-  (configured, never taken from the request), every value escaped, the image https only, og:url
-  from SITE_HOST plus the request's path and query. Anything short of a preview is the plain page:
-  never an error page, never a redirect.
+- **The platform writes the page:** the site's own `/` from `https://<SITE_HOST>/` (configured,
+  never taken from the request; `/` because Hosting's `cleanUrls` redirects `/index.html`), every
+  value escaped, the image https only, og:url from SITE_HOST plus the request's path and query.
+  Anything short of a preview is the plain page: never an error page, never a redirect. The page
+  read carries a marker the function refuses, so a site that sends `/` to it cannot make it call
+  itself.
 - **No record of what was previewed:** the request log is excluded at the project's sink, as
   `/outbound`'s is, and the code logs the route and procedure, never the query.
 - **A route is not approved on its own.** It names a procedure that is approved by content and

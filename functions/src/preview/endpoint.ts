@@ -8,12 +8,16 @@
  *
  *   GET /play?show=…&episode=…  → index.html, its head carrying the preview
  *
- * - **The page is the site's own,** read from `https://<SITE_HOST>/index.html`
- *   (the host's configured address, never one from the request) and cached for
- *   five minutes. Without SITE_HOST the function answers 503: it has no page.
- *   It must be a STATIC file (an app's build): Hosting serves a static file
- *   before any rewrite, so this read can never reach this function again. A
- *   site whose pages `prefetch` renders has no index.html, and no previews yet.
+ * - **The page is the site's own,** read from `https://<SITE_HOST>/` (the
+ *   host's configured address, never one from the request), no redirects
+ *   followed, and cached for five minutes. Without SITE_HOST the function
+ *   answers 503: it has no page. `/`, not `/index.html`: with Hosting's
+ *   common `cleanUrls`, /index.html answers 301 to / (found on the first app
+ *   to use this). Hosting serves a static index.html for / before any rewrite.
+ * - **It can't call itself.** The read carries `PAGE_MARKER` in its query; if
+ *   a site sends / to this function (no static index.html, and a rewrite of /
+ *   or `**` here), the request with the marker is refused at once, without a
+ *   read of its own, so a misconfigured site gets a 502, not an endless chain.
  * - **Anything short of a preview is the plain page,** unchanged: no route, two
  *   manifests claiming one, a procedure that fails or returns no title, a feed
  *   that won't read, a client over the rate limit, or no answer within
@@ -44,6 +48,8 @@ import { feedReader } from './feed-reader'
 /** The whole run, feed read included; past it, the plain page. */
 export const PREVIEW_TIMEOUT_MS = 6_000
 const PAGE_TTL_MS = 5 * 60_000
+/** The query the page read carries, so this function knows its own read. */
+export const PAGE_MARKER = '__preview'
 const PAGE_MAX_BYTES = 1_000_000
 const ROUTES_TTL_MS = 30_000
 const PREVIEW_CACHE = 'public, max-age=300, s-maxage=3600'
@@ -81,7 +87,8 @@ export function previewHandler(deps: PreviewDeps): Handler {
     const at = now()
     if (page && page.origin === origin && at - page.at < PAGE_TTL_MS) return page.html
     const html = (async () => {
-      const res = await fetchPublic(`${origin}/index.html`, { ...deps.fetchOptions, ports: [443], maxRedirects: 0, timeoutMs: 5_000 })
+      // No redirects: one could drop the marker on its way to a rewrite here.
+      const res = await fetchPublic(`${origin}/?${PAGE_MARKER}=page`, { ...deps.fetchOptions, ports: [443], maxRedirects: 0, timeoutMs: 5_000 })
       if (!res.ok) throw new Error(`the site's page answered ${res.status}`)
       return readCapped(res, PAGE_MAX_BYTES)
     })()
@@ -160,6 +167,13 @@ export function previewHandler(deps: PreviewDeps): Handler {
       noStore(res)
       res.set('Allow', 'GET, HEAD')
       fail(res, 405, 'refused', 'GET only')
+      return
+    }
+    // Our own page read, sent here by the site's rewrites: answering it with a
+    // read would read again, forever.
+    if ((req.query as Record<string, unknown> | undefined)?.[PAGE_MARKER] !== undefined) {
+      noStore(res)
+      fail(res, 508, 'refused', "the site sends / to the preview function, so it has no page to read: / must serve the site's static index.html")
       return
     }
     const origin = siteOriginFrom(deps.siteHost())

@@ -315,7 +315,7 @@ function call(handler: ReturnType<typeof previewHandler>, { method = 'GET', path
 function site({ grants = [grant()], siteHost = 'site.example' as string | undefined } = {}) {
   forgetOutboundLimits()
   const n = net({
-    'https://site.example/index.html': { body: INDEX, headers: { 'content-type': 'text/html' } },
+    'https://site.example/?__preview=page': { body: INDEX, headers: { 'content-type': 'text/html' } },
     [FEED_URL]: { body: RSS, headers: { 'content-type': 'application/rss+xml' } },
   })
   const handler = previewHandler({
@@ -374,6 +374,38 @@ describe('GET /play: the site page with its preview', () => {
     const r = await call(site().handler, { method: 'OPTIONS' })
     expect(r.status).toBe(405)
     expect(r.headers.allow).toBe('GET, HEAD')
+  })
+
+  test("the page is the site's / read with the marker, no redirect followed (cleanUrls answers /index.html with a 301)", async () => {
+    const { handler, fetched } = site()
+    await call(handler, { query: episode })
+    expect(fetched[0]).toBe('https://site.example/?__preview=page')
+  })
+
+  test('its own page read, sent back here by a rewrite, is refused at once and reads nothing', async () => {
+    const { handler, fetched } = site()
+    const r = await call(handler, { path: '/', query: { __preview: 'page' } })
+    expect(r.status).toBe(508)
+    expect(fetched).toEqual([])
+  })
+
+  test('a site whose page redirects has no page: 502, not a followed redirect', async () => {
+    forgetOutboundLimits()
+    const fetched: string[] = []
+    const handler = previewHandler({
+      store: { query: async () => [] } as never,
+      siteHost: () => 'site.example',
+      feeds: feedReader(),
+      fetchOptions: {
+        lookup: async () => ['93.184.216.34'],
+        fetch: async (url: string) => {
+          fetched.push(url)
+          return new Response('', { status: 301, headers: { location: 'https://site.example/home' } })
+        },
+      } as never,
+    })
+    expect((await call(handler, { query: episode })).status).toBe(502)
+    expect(fetched).toEqual(['https://site.example/?__preview=page'])
   })
 
   test('without SITE_HOST there is no page to write into', async () => {
