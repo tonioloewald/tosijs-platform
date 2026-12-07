@@ -25,7 +25,10 @@
  * - **The procedure** runs as the public caller with `{ path, query }`, its
  *   capabilities as approved (outbound only, preview/declaration.ts).
  * - **Cached by the CDN** per URL, a preview for an hour and the plain page for
- *   five minutes.
+ *   five minutes, or for thirty seconds when the reason may pass (a feed that
+ *   didn't answer or was asked too often, a run that failed or timed out, a
+ *   client over the rate limit): an unfurler keeps the card it got when the
+ *   link was shared, so the next one should get the real card (#4960).
  * - **No record of what was previewed:** this code logs the route and the
  *   procedure, never the query, and the request log is excluded at the
  *   project's sink like /outbound's (`UNLOGGED_FUNCTIONS`).
@@ -54,6 +57,8 @@ const PAGE_MAX_BYTES = 1_000_000
 const ROUTES_TTL_MS = 30_000
 const PREVIEW_CACHE = 'public, max-age=300, s-maxage=3600'
 const PLAIN_CACHE = 'public, max-age=60, s-maxage=300'
+/** The plain page when the reason may pass, so the next unfurl gets the card (#4960). */
+const BRIEF_CACHE = 'public, max-age=30, s-maxage=30'
 const HOSTNAME = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/
 
 export interface PreviewDeps {
@@ -125,29 +130,39 @@ export function previewHandler(deps: PreviewDeps): Handler {
     return matches[0] ?? null
   }
 
-  /** The preview's tags for this request, or null for the plain page. */
-  const describe = async (route: Route, path: string, query: unknown): Promise<ReturnType<typeof previewOf>> => {
+  type Described = { preview: ReturnType<typeof previewOf>; passing: boolean }
+  const none: Described = { preview: null, passing: false }
+
+  /** The preview's tags for this request (null for the plain page), and whether a plain page's reason may pass. */
+  const describe = async (route: Route, path: string, query: unknown): Promise<Described> => {
     const { grant, declaration } = route
     const approved: ProcedureApproval | undefined = grant.procedures?.[approvalName(declaration.procedure)]
-    if (!approved || approved.kind !== 'procedure' || !approved.invoke.some((r) => r.role === 'public')) return null
+    if (!approved || approved.kind !== 'procedure' || !approved.invoke.some((r) => r.role === 'public')) return none
     const held = heldFor(approved.capabilities, grant.capabilities ?? {})
     const kinds = Object.keys(held)
     // As approved, and reads only: a preview's procedure holds outbound and nothing else.
-    if (kinds.length !== approved.capabilities.length || kinds.some((k) => k !== 'outbound')) return null
+    if (kinds.length !== approved.capabilities.length || kinds.some((k) => k !== 'outbound')) return none
     const version = sourceHash(approved.source)
     let ast
     try {
       ast = compiledProcedure(approved.source, kinds)
     } catch (e) {
       log.error(`preview: ${declaration.procedure} (${version}) does not compile`, e)
-      return null
+      return none
+    }
+    // What the feeds answered this run: one that didn't answer may next time.
+    const reasons: string[] = []
+    const feeds: FeedSource = async (input) => {
+      const answer = await deps.feeds(input)
+      if ('reason' in answer) reasons.push(answer.reason)
+      return answer
     }
     const writes = () => {
       throw new Error('a preview reads and never writes')
     }
     const atoms = procedureAtoms(
       held,
-      { appstore: writes, uidForAccountToken: writes, entitlements: writes, claims: writes as never, feeds: deps.feeds },
+      { appstore: writes, uidForAccountToken: writes, entitlements: writes, claims: writes as never, feeds },
       PREVIEW_CALLER
     )
     const out = await runProcedure(ast, { input: previewInput(path, query), caller: PREVIEW_CALLER }, atoms, {
@@ -156,9 +171,9 @@ export function previewHandler(deps: PreviewDeps): Handler {
     })
     if (out.error !== undefined) {
       log.info(`preview: ${path} ${declaration.procedure} (${version}) failed, fuel ${Math.round(out.fuelUsed)}`)
-      return null
+      return { preview: null, passing: true }
     }
-    return previewOf(out.result)
+    return { preview: previewOf(out.result), passing: reasons.some((r) => r === 'unreachable' || r === 'limited') }
   }
 
   return async (req, res) => {
@@ -199,16 +214,21 @@ export function previewHandler(deps: PreviewDeps): Handler {
     }
 
     const path = (req.path || '/').replace(/\/+$/, '') || '/'
-    let preview: ReturnType<typeof previewOf> = null
+    let described = none
     try {
-      const route = overRateLimit(req) ? null : await routeFor(path)
-      if (route) preview = await describe(route, path, req.query)
+      if (overRateLimit(req)) described = { preview: null, passing: true }
+      else {
+        const route = await routeFor(path)
+        if (route) described = await describe(route, path, req.query)
+      }
     } catch (e) {
       log.error(`preview: ${path} could not be described (${e instanceof Error ? e.name : typeof e})`)
+      described = { preview: null, passing: true }
     }
+    const { preview, passing } = described
     const written = preview ? withPreview(html, preview, `${origin}${req.originalUrl || req.url || path}`) : null
     if (written) send(written, PREVIEW_CACHE)
-    else send(html, PLAIN_CACHE)
+    else send(html, passing ? BRIEF_CACHE : PLAIN_CACHE)
   }
 }
 

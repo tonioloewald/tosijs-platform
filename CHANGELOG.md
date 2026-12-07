@@ -14,7 +14,10 @@
   the function refuses, so a site that sends `/` to it can't make it loop.
   Anything short of a preview is the plain page. A preview's procedure must
   admit `public` and hold only `outbound` capabilities. Its request log is
-  excluded at the sink, as `/outbound`'s is.
+  excluded at the sink, as `/outbound`'s is. A plain page whose reason may pass
+  (a feed that didn't answer, a failed run) is cached for 30 seconds, not five
+  minutes, and preview's own instances load the procedure engine as they start
+  (#4960: the first preview of a cold instance took 4.3 s of its 6).
 - **Pairing: sign in another device by QR code (D33).** `POST /signin`
   gains `pair`, `inspect`, `approve` and `redeem` (three minutes, single use,
   a `redeem` secret only the requesting page holds, wrong codes limited per

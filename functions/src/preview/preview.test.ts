@@ -359,6 +359,13 @@ describe('GET /play: the site page with its preview', () => {
     expect((await call(handler, { path: '/elsewhere', query: episode })).body).toBe(INDEX)
   })
 
+  test('a plain page whose reason may pass is cached for thirty seconds: a feed that did not answer (#4960)', async () => {
+    const { handler } = site()
+    const r = await call(handler, { query: { show: 'https://feeds.example/down.xml', episode: 'g-1' } })
+    expect(r.body).toBe(INDEX)
+    expect(r.headers['cache-control']).toBe('public, max-age=30, s-maxage=30')
+  })
+
   test('two manifests claiming one route serve neither; a procedure that could write serves nothing', async () => {
     expect((await call(site({ grants: [grant(), grant({ name: 'y' })] }).handler, { query: episode })).body).toBe(INDEX)
     const writer = grant({

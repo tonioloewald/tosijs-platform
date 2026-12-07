@@ -67,6 +67,10 @@ export const HOST_ONLY_ENDPOINTS = ['room']
 const lazyRun: Handler = async (req, res) => (await import('./procedures/run-endpoint')).handleRun(req, res)
 /** `preview`, loaded on its first request for the same reason: it runs procedures. */
 const lazyPreview: Handler = async (req, res) => (await import('./preview/endpoint')).handlePreview(req, res)
+// ...but on preview's own instances, loaded as the instance starts: an unfurler
+// keeps the card it got when a link was shared, and the first request of a cold
+// instance was near its 6 s limit (#4960). K_SERVICE is Cloud Run's service name.
+if (process.env.K_SERVICE === 'preview') void import('./preview/endpoint').catch(() => undefined)
 
 export const ENDPOINTS = {
   doc: { handler: handleDoc },
