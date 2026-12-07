@@ -15,6 +15,10 @@
   Anything short of a preview is the plain page. A preview's procedure must
   admit `public` and hold only `outbound` capabilities. Its request log is
   excluded at the sink, as `/outbound`'s is.
+- **A sign-in link (#4840, the owner's decision for an app's first sign-in).**
+  With `SIGNIN_LINK_PAGE` set, the sign-in email also carries
+  `<page>#email=…&code=…`: the same code, in the fragment, which the app's page
+  sends to `verify`. Codes now last five minutes, not ten.
 - **`feedItem` (D32):** a procedure holding an `outbound` capability can read a
   feed through it, with every check `/outbound` makes, and gets the show's and
   one item's title and image. `/run` and `preview` get outbound's memory (1 GiB,

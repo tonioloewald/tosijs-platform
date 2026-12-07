@@ -4,17 +4,24 @@
  * For an app inside a native shell (a WKWebView or an Android WebView), where
  * Google's popup or redirect cannot happen but `signInWithCustomToken` can:
  *
- *   POST /signin { action: "send", email }          → { sent: true, expiresInSeconds: 600 }
+ *   POST /signin { action: "send", email }          → { sent: true, expiresInSeconds: 300 }
  *   POST /signin { action: "verify", email, code }  → { customToken }
  *
  * The client signs in with `signInWithCustomToken(auth, customToken)`. The
  * session that gives it is an ordinary one: its ID token carries the email,
  * verified, so role resolution treats it like any other signed-in principal.
  *
- * - **The code:** six digits, good once, for ten minutes, with five tries. At
+ * - **The code:** six digits, good once, for five minutes, with five tries. At
  *   most five codes an hour go to one address. Only a salted hash is stored,
  *   at `system:signin/<hash of the address>`, so the address itself isn't kept
  *   for someone who never signed in.
+ * - **The link** (when the host sets SIGNIN_LINK_PAGE, the app's page that
+ *   completes a sign-in): the email also carries
+ *   `<SIGNIN_LINK_PAGE>#email=<address>&code=<code>`, which that page sends to
+ *   `verify` like a typed code, under the same five tries. The same code, so a
+ *   link and a typed code use each other up. In the FRAGMENT, which browsers
+ *   send to no server and in no Referer: the code stays out of request logs,
+ *   CDN caches and third-party scripts' referrers.
  * - **No oracle:** `send` answers the same whether or not the address has an
  *   account.
  * - **The account:** created verified when there is none. An unverified one
@@ -33,11 +40,32 @@ import { fail, noStore } from './errors'
 import { log } from './log'
 
 export const SIGNIN_COLLECTION = 'system:signin'
-export const CODE_TTL_MS = 10 * 60_000
+export const CODE_TTL_MS = 5 * 60_000
 export const MAX_ATTEMPTS = 5
 export const MAX_SENDS_PER_HOUR = 5
 
 const hash = (value: string) => createHash('sha256').update(value).digest('base64url')
+
+/**
+ * The page a sign-in link opens (SIGNIN_LINK_PAGE): an https URL with no query
+ * or fragment of its own, or null when it isn't one (then the email carries
+ * the code alone).
+ */
+export function signinLinkPage(raw: string | undefined): string | null {
+  const s = (raw ?? '').trim()
+  if (!s) return null
+  try {
+    const u = new URL(s)
+    if (u.protocol !== 'https:' || u.search || u.hash || u.username || u.password || !u.hostname.includes('.')) return null
+    return u.href
+  } catch {
+    return null
+  }
+}
+
+/** The link the email carries for `code`, on `page`. */
+export const signinLink = (page: string, email: string, code: string): string =>
+  `${page}#email=${encodeURIComponent(email)}&code=${code}`
 
 /** The address as it is compared: trimmed and lower-cased; null if it isn't one. */
 export function normaliseEmail(raw: unknown): string | null {
@@ -117,6 +145,8 @@ export interface SigninDeps extends CodeDeps {
   identity: () => IdentityProvider
   /** What the email calls the app (SIGNIN_APP_NAME), if anything. */
   appName?: string
+  /** The app's page that completes a sign-in from a link (SIGNIN_LINK_PAGE), if any. */
+  linkPage?: string | null
 }
 
 export function signinHandler(deps: SigninDeps): Handler {
@@ -144,15 +174,17 @@ export function signinHandler(deps: SigninDeps): Handler {
         return
       }
       const app = deps.appName ? `${deps.appName}: ` : ''
+      const minutes = CODE_TTL_MS / 60_000
+      const text = deps.linkPage
+        ? `Your sign-in code is ${issued}.\n\n` +
+          `Or open this link on the device you're signing in on:\n${signinLink(deps.linkPage, email, issued)}\n\n` +
+          `The code and the link work once, for ${minutes} minutes. If you didn't ask for them, ignore this email: ` +
+          'nobody can sign in without them.'
+        : `Your sign-in code is ${issued}.\n\n` +
+          `It works once, for ${minutes} minutes. If you didn't ask for it, ignore this email: ` +
+          'nobody can sign in without the code.'
       try {
-        await sender.send({
-          to: email,
-          subject: `${app}your sign-in code`,
-          text:
-            `Your sign-in code is ${issued}.\n\n` +
-            `It works once, for ${CODE_TTL_MS / 60_000} minutes. If you didn't ask for it, ignore this email: ` +
-            'nobody can sign in without the code.',
-        })
+        await sender.send({ to: email, subject: `${app}your sign-in code`, text })
       } catch (e) {
         log.error(`signin: the ${sender.name} sender failed (${e instanceof Error ? e.name : typeof e})`)
         fail(res, 502, 'internal', 'the code could not be sent; try again later')
@@ -204,4 +236,5 @@ export const handleSignin: Handler = signinHandler({
   sender: emailSender,
   identity,
   appName: process.env.SIGNIN_APP_NAME?.trim() || undefined,
+  linkPage: signinLinkPage(process.env.SIGNIN_LINK_PAGE),
 })

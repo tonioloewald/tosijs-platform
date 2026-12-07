@@ -754,7 +754,7 @@ people in with a code sent to their email:
 
 ```js
 await fetch(`${functionsBase}/signin`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ action: 'send', email }) })                 // → { sent: true, expiresInSeconds: 600 }
+  body: JSON.stringify({ action: 'send', email }) })                 // → { sent: true, expiresInSeconds: 300 }
 const { customToken } = await (await fetch(`${functionsBase}/signin`, { method: 'POST',
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({ action: 'verify', email, code }) })).json()
@@ -763,8 +763,16 @@ await signInWithCustomToken(auth, customToken)
 
 The session is an ordinary one: its ID token carries the address, verified, so
 roles resolve as for any signed-in person.
-- **The code:** six digits, good once, for 10 minutes, with 5 tries. At most 5
+- **The code:** six digits, good once, for 5 minutes, with 5 tries. At most 5
   codes an hour go to one address.
+- **A link, too** (when the host sets `SIGNIN_LINK_PAGE`): the email also
+  carries `<page>#email=<address>&code=<code>`, for signing in on the device
+  that opens it. Your page reads the fragment and calls `verify` with them, as
+  if they were typed: the same code, the same five tries, used up either way.
+  The fragment is never sent to a server or in a Referer, so the code stays out
+  of request logs, CDN caches and scripts' referrers. Have the page ask for a
+  tap ("Sign in as …") before it calls `verify`: mail scanners open links, and
+  some run the page.
 - **What's stored:** only a salted hash of the code, under a hash of the
   address.
 - **No account oracle:** `send` answers the same whether or not the address
@@ -783,6 +791,9 @@ roles resolve as for any signed-in person.
     <email>` prints the latest. **Not for real users:** anyone with the
     datastore can read their codes. A real provider comes before sign-in ships.
   - `SIGNIN_APP_NAME=<name>` (optional) names the app in the email's subject.
+  - `SIGNIN_LINK_PAGE=https://<your site>/code` (optional) is the page that
+    completes a sign-in from the link: an https URL with no query or fragment.
+    Without it, the email carries the code alone.
 - **The functions' identity:** it mints tokens with the functions' service
   account, which the provisioner already lets sign (step 5c).
 

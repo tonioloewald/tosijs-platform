@@ -81,7 +81,9 @@ loewald.com. Verified against a real deployed host by seven acceptance scripts
   or logged. See BETA.md "Read public feeds".
 - `/signin` — sign-in with an emailed code, for apps in a native shell: `POST {action:"send",
   email}`, then `{action:"verify", email, code}` → `{customToken}` for
-  `signInWithCustomToken`. Off unless the host sets `EMAIL_SENDER` (only `test` so far).
+  `signInWithCustomToken`. Codes last five minutes. With `SIGNIN_LINK_PAGE`, the email
+  also links `<page>#email=…&code=…` for the app's page to verify. Off unless the host
+  sets `EMAIL_SENDER` (only `test` so far).
 - `/run/<ns:name>` — call an installed stored procedure (D30): `POST` its input as JSON, get
   what it returned. A procedure is ajs in a manifest's `procedures`, run with only the
   capabilities it declares (`appstore`, `entitlement`), installed only when its own tests

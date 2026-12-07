@@ -27,7 +27,7 @@ describe('normaliseEmail', () => {
   })
 })
 
-describe('codes: once, for ten minutes, five tries, five an hour', () => {
+describe('codes: once, for five minutes, five tries, five an hour', () => {
   const at = (ms: number) => ({ now: () => ms })
 
   test('the right code works once', async () => {
@@ -48,7 +48,7 @@ describe('codes: once, for ten minutes, five tries, five an hour', () => {
     expect(text).not.toContain('ada@example.test')
   })
 
-  test('it expires after ten minutes', async () => {
+  test('it expires after five minutes', async () => {
     const store = new MemoryStore()
     await issueCode('ada@example.test', { store, ...at(0), newCode: () => '123456' })
     expect(await checkCode('ada@example.test', '123456', { store, ...at(CODE_TTL_MS) })).toBe('expired')
@@ -123,7 +123,7 @@ function call(handler: ReturnType<typeof signinHandler>, body: unknown, method =
   })
 }
 
-function harness({ sender = true, mints = true, disabled = false } = {}) {
+function harness({ sender = true, mints = true, disabled = false, linkPage = null as string | null } = {}) {
   const store = new MemoryStore()
   const outbox: EmailMessage[] = []
   const signedIn: string[] = []
@@ -143,7 +143,7 @@ function harness({ sender = true, mints = true, disabled = false } = {}) {
         }
       : {}),
   } as IdentityProvider
-  const handler = signinHandler({ store, sender: () => (sender ? testSender : null), identity: () => provider, appName: 'Longtime' })
+  const handler = signinHandler({ store, sender: () => (sender ? testSender : null), identity: () => provider, appName: 'Longtime', linkPage })
   const lastCode = () => /code is (\d{6})/.exec(outbox.at(-1)?.text ?? '')?.[1] ?? ''
   return { handler, outbox, signedIn, lastCode }
 }
@@ -152,7 +152,7 @@ describe('POST /signin', () => {
   test('send, then verify: a custom token for the address, as typed or not', async () => {
     const { handler, outbox, signedIn, lastCode } = harness()
     const sent = await call(handler, { action: 'send', email: 'Ada@Example.test' })
-    expect([sent.status, sent.body]).toEqual([200, { sent: true, expiresInSeconds: 600 }])
+    expect([sent.status, sent.body]).toEqual([200, { sent: true, expiresInSeconds: 300 }])
     expect(outbox[0]).toMatchObject({ to: 'ada@example.test', subject: 'Longtime: your sign-in code' })
     expect(outbox[0].subject).not.toMatch(/\d{6}/)
     const verified = await call(handler, { action: 'verify', email: 'ada@example.test', code: lastCode() })
@@ -209,5 +209,35 @@ describe('POST /signin', () => {
     expect(preflight.status).toBe(204)
     expect(preflight.headers['access-control-allow-origin']).toBe('*')
     expect(preflight.headers['access-control-allow-methods']).toContain('POST')
+  })
+})
+
+describe('the sign-in link (SIGNIN_LINK_PAGE)', () => {
+  test('the email carries the code and, when the host names its page, a link with both in the fragment', async () => {
+    const { handler, outbox, lastCode, signedIn } = harness({ linkPage: 'https://app.example/code' })
+    await call(handler, { action: 'send', email: 'Ada+pods@Example.test' })
+    const code = lastCode()
+    expect(outbox[0].text).toContain(`https://app.example/code#email=ada%2Bpods%40example.test&code=${code}`)
+    expect(outbox[0].text).toContain('for 5 minutes')
+    // The page sends what the fragment holds to verify, like a typed code, and it is used up.
+    const fragment = new URLSearchParams(/#(.*)$/m.exec(outbox[0].text.split('\n').find((l) => l.includes('#email=')) ?? '')?.[1] ?? '')
+    const verified = await call(handler, { action: 'verify', email: fragment.get('email'), code: fragment.get('code') })
+    expect(verified.status).toBe(200)
+    expect(signedIn).toEqual(['ada+pods@example.test'])
+    expect((await call(handler, { action: 'verify', email: 'ada+pods@example.test', code })).status).toBe(400)
+  })
+
+  test('without a page, the code alone, as before', async () => {
+    const { handler, outbox } = harness()
+    await call(handler, { action: 'send', email: 'ada@example.test' })
+    expect(outbox[0].text).not.toContain('http')
+  })
+
+  test('the page is an https URL of its own: no query, no fragment, no credentials', async () => {
+    const { signinLinkPage } = await import('./signin')
+    expect(signinLinkPage('https://app.example/code')).toBe('https://app.example/code')
+    for (const bad of [undefined, '', 'http://app.example/code', 'https://app.example/code?x=1', 'https://app.example/code#x', 'https://u:p@app.example/code', 'https://localhost/code', 'not a url']) {
+      expect(signinLinkPage(bad)).toBeNull()
+    }
   })
 })
