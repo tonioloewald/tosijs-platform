@@ -42,6 +42,7 @@ import {
 import { canonical } from './manifest-identity'
 import { procedureApprovals } from '../procedures/approvals'
 import type { ProcedureApproval } from '../procedures/declaration'
+import type { PreviewDeclaration } from '../preview/declaration'
 
 export interface Grant {
   /** Namespace this grant governs. */
@@ -54,6 +55,13 @@ export interface Grant {
    * `procedure <name>` (D30). Absent on grants from before 0.7.
    */
   procedures?: Record<string, ProcedureApproval>
+  /**
+   * Link previews the `preview` function serves, by route (D32). Not approved
+   * on their own: each names a procedure approved above, which must admit
+   * `public` and hold only outbound capabilities, so a route adds nothing that
+   * procedure could not already do. Absent on grants from before 0.7.1.
+   */
+  previews?: Record<string, PreviewDeclaration>
   approvedBy?: string
   approvedAt?: string
   revokedAt?: string
@@ -355,6 +363,8 @@ export function decideInstall(input: InstallInput): InstallDecision {
     status: needsApproval ? (existing?.status === 'revoked' ? 'revoked' : 'pending') : 'active',
     capabilities: needsApproval ? (existing?.capabilities ?? {}) : requested,
     procedures: needsApproval ? (existing?.procedures ?? {}) : requestedProcedures,
+    // A parked upgrade keeps serving the previews of the version that serves.
+    previews: needsApproval ? (existing?.previews ?? {}) : (m.previews ?? {}),
     approvedBy: needsApproval ? existing?.approvedBy : principal.uid,
     approvedAt: needsApproval ? existing?.approvedAt : nowIso,
   }

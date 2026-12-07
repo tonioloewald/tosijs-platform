@@ -186,6 +186,8 @@ export interface ManifestSummary {
    * approving a manifest never approves code nobody saw (0.7.0 review M3).
    */
   procedures: Array<{ name: string; capabilities: string[]; invoke: string[]; fuel: number; sourceHash: string; source: string; tests: number; description?: string }>
+  /** Link previews (D32): a page route, the procedure that describes it, and what the platform does with its answer. */
+  previews: Array<{ route: string; procedure: string; description?: string }>
 }
 
 const rights = (grant: Record<string, unknown>): string => {
@@ -241,6 +243,11 @@ export function summarize(manifest: unknown): ManifestSummary {
       ...(typeof p?.description === 'string' ? { description: p.description } : {}),
     }
   })
+  const previews = Object.entries((m.previews ?? {}) as Record<string, any>).map(([route, p]) => ({
+    route,
+    procedure: String(p?.procedure ?? '?'),
+    ...(typeof p?.description === 'string' ? { description: p.description } : {}),
+  }))
   return {
     name: String(m.name ?? ''),
     version: String(m.version ?? ''),
@@ -248,5 +255,6 @@ export function summarize(manifest: unknown): ManifestSummary {
     collections,
     capabilities,
     procedures,
+    previews,
   }
 }

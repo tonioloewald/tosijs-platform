@@ -87,6 +87,12 @@ loewald.com. Verified against a real deployed host by seven acceptance scripts
   capabilities it declares (`appstore`, `entitlement`), installed only when its own tests
   pass. The first use: App Store notifications recorded as entitlements. `GET /user`
   includes `accountToken` (StoreKit's `appAccountToken`). See BETA.md "Stored procedures".
+- `preview` — link previews (D32): a manifest's `previews` names a page route and a
+  procedure (public, outbound capabilities only) that returns `{ title, description?,
+  image? }`; the host's Hosting rewrites the route to this function, which answers the
+  site's own index.html with escaped Open Graph tags, or the plain page. A procedure
+  reads a feed with `feedItem({ url, id })` through its outbound capability. Needs
+  `SITE_HOST`. See BETA.md "Link previews".
 - `/esm`, `/stored`, `/gen`, `/prefetch`, `/cachedQuery` (for a caller with a
   role; fetches public addresses only), `/user`, `/sitemap` — the older surface. See `reference/`, but trust the code over
   the file paths in it: they predate the `collections/` reorganisation.

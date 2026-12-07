@@ -4,6 +4,20 @@
 
 ## Unreleased
 
+### Added
+
+- **Link previews (D32, #4937).** A manifest's `previews` names a page route
+  and a stored procedure that describes it; a host's Hosting rewrites the route
+  to the new `preview` function, which answers the site's own index.html with
+  Open Graph tags (escaped, https images only, og:url from `SITE_HOST`).
+  Anything short of a preview is the plain page. A preview's procedure must
+  admit `public` and hold only `outbound` capabilities. Its request log is
+  excluded at the sink, as `/outbound`'s is.
+- **`feedItem` (D32):** a procedure holding an `outbound` capability can read a
+  feed through it, with every check `/outbound` makes, and gets the show's and
+  one item's title and image. `/run` and `preview` get outbound's memory (1 GiB,
+  16 at once) for the worst-case feed.
+
 ### Security
 
 - **A `/feed` rewrite to `outbound` stays same-origin (#4893).** Hosting

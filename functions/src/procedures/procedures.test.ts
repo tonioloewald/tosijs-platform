@@ -224,13 +224,21 @@ describe('declaring procedures and their capabilities', () => {
 
   test('only procedure kinds, one of each; source capped at 8 KB; fuel capped', () => {
     const m = manifest(
-      { capabilities: { ...manifest().capabilities, 'shop:feeds': { kind: 'outbound', accept: ['rss'], maxBytes: 1000, perHostPerMinute: 10, access: [] } } },
-      { capabilities: ['shop:feeds'], source: 'x'.repeat(8193), fuel: 9999 }
+      { capabilities: { ...manifest().capabilities, 'shop:mail': { kind: 'email' } } },
+      { capabilities: ['shop:mail'], source: 'x'.repeat(8193), fuel: 9999 }
     )
     const p = problemsOf(m)
     expect(p).toContain('which a procedure cannot hold')
     expect(p).toContain('over the 8192-byte limit')
     expect(p).toContain('.fuel:')
+  })
+
+  test('outbound (D32): held only in the form that says what it reads', () => {
+    const reads = { kind: 'outbound', accept: ['rss'], maxBytes: 1000, perHostPerMinute: 10, access: [{ role: 'public', use: 'ALL' }] }
+    const held = problemsOf(manifest({ capabilities: { ...manifest().capabilities, 'shop:feeds': reads } }, { capabilities: ['shop:feeds'], tests: [{ name: 't', input: {}, given: { feedItem: [] }, expect: { result: {} } }] }))
+    expect(held).not.toContain('shop:feeds')
+    const ahead = problemsOf(manifest({ capabilities: { ...manifest().capabilities, 'shop:feeds': { kind: 'outbound' } } }, { capabilities: ['shop:feeds'] }))
+    expect(ahead).toContain('declared ahead of time and grants nothing')
   })
 
   test("a test's given and calls name only atoms the procedure holds, and expect something", () => {

@@ -235,88 +235,125 @@ export function outboundHandler(deps: OutboundDeps): Handler {
       fail(res, 400, 'bad-request', 'url is not a URL')
       return
     }
-    const host = target.hostname.toLowerCase()
-
     const cap = await installedOutbound(capability, deps.store, now())
     const who = cap ? await getUserRoles(req) : null
     // Missing and not-for-you look the same, so the answer doesn't say which
     // capabilities a host has.
-    // The parsed URL, as every later hop and the fetch itself see it (0.7.0 re-review m4).
-    const href = target.href
-    if (!cap || !admits(cap, who, { url: href, host })) {
+    if (!cap) {
       notFound(res)
       return
     }
-    if (cap.host && host !== cap.host) {
-      fail(res, 403, 'forbidden', `this capability reads only ${cap.host}`)
-      return
-    }
-    // What the declaration says is never fetched (#4872), before the host is
-    // asked anything; fetchPublic checks every redirect against it again.
-    const refused = refusedUrl(cap.refuse, target)
-    if (refused) {
-      fail(res, 403, 'refused', refused)
-      return
-    }
-    if (hostOverLimit(capability, host, cap.perHostPerMinute, now())) {
-      res.set('Retry-After', '60')
-      fail(res, 429, 'rate-limited', 'that host has been asked too often this minute; retry later')
-      return
-    }
-
-    let upstream: Response
-    let body: Buffer
-    try {
-      upstream = await fetchPublic(url, {
-        ...deps.fetchOptions,
-        ports: OUTBOUND_PORTS,
-        // Every redirect answers to the same rules as the URL asked for: the
-        // host pin, the access rules (with the hop's own url and host), what
-        // the declaration refuses, and the per-host limit (0.7.0 review M2).
-        // Hop 0 was checked above, with answers of its own.
-        hopPolicy: (next, hop) => (hop === 0 ? null : hopRefusal(capability, cap, who, next, now())),
-        maxRedirects: OUTBOUND_MAX_REDIRECTS,
-        hopTimeoutMs: OUTBOUND_HOP_TIMEOUT_MS,
-        timeoutMs: (OUTBOUND_MAX_REDIRECTS + 1) * OUTBOUND_HOP_TIMEOUT_MS,
-      })
-      if (!upstream.ok) {
-        await upstream.body?.cancel().catch(() => undefined)
-        fail(res, 502, 'refused', `the server answered ${upstream.status}`)
+    const read = await readThroughCapability({ capability, cap, who, target, now, fetchOptions: deps.fetchOptions })
+    if (!read.ok) {
+      if (read.status === 404) {
+        notFound(res)
         return
       }
-      // Judged on its first 4 KB, before the rest is read (#4880).
-      body = await readCappedBytes(upstream, cap.maxBytes, {
-        head: { bytes: SNIFF_BYTES, accept: (head) => cap.accept.includes(sniffFeed(head) as OutboundFormat) },
-      })
-    } catch (e) {
-      if (e instanceof HeadRefused) {
-        fail(res, 415, 'unsupported-type', `not ${cap.accept.join(' or ')}`)
-      } else if (e instanceof EgressRefused) {
-        const tooLarge = e.message.startsWith('the response is larger')
-        fail(res, tooLarge ? 413 : 403, tooLarge ? 'too-large' : 'refused', e.message)
-      } else if (timedOut(e)) {
-        fail(res, 504, 'refused', 'the server did not answer in time')
-      } else {
-        // The error's message can carry the address, so only its kind is logged.
-        log.error(`outbound: fetch failed (${e instanceof Error ? e.name : typeof e})`)
-        fail(res, 502, 'refused', 'the server could not be reached')
-      }
+      if (read.status === 429) res.set('Retry-After', '60')
+      fail(res, read.status, read.error as never, read.message)
       return
     }
-
-    const format = sniffFeed(body)
-    if (!format || !cap.accept.includes(format)) {
-      fail(res, 415, 'unsupported-type', `not ${cap.accept.join(' or ')}`)
-      return
-    }
-    const charset = charsetOf(upstream.headers.get('content-type'), body)
+    const charset = charsetOf(read.contentType, read.body)
     res.set('Content-Type', `text/plain${charset ? `; charset=${charset}` : ''}`)
     res.set('Content-Disposition', 'attachment')
     // A CDN may keep it only when anyone at all could have had it; an answer
     // that took the caller's role stays in the caller's browser.
-    res.set('Cache-Control', admits(cap, null, { url: href, host }) ? 'public, max-age=300, s-maxage=900' : 'private, max-age=300')
-    res.status(200).send(body)
+    res.set('Cache-Control', read.anyoneCould ? 'public, max-age=300, s-maxage=900' : 'private, max-age=300')
+    res.status(200).send(read.body)
   }
+}
+
+// --- reading through a capability ------------------------------------------
+
+/** What reading a URL through a capability came to: the body, or the refusal /outbound answers. */
+export type CapabilityRead =
+  | {
+      ok: true
+      body: Buffer
+      format: OutboundFormat
+      contentType: string | null
+      /** Would the capability have admitted anyone at all? (Only then may a CDN keep it.) */
+      anyoneCould: boolean
+    }
+  | { ok: false; status: 403 | 404 | 413 | 415 | 429 | 502 | 504; error: string; message: string }
+
+/**
+ * Read `target` through the capability `cap` (called `capability`) for `who`:
+ * every check /outbound makes, in its order, and the body. /outbound answers
+ * with it, and so does a procedure's `feedItem` (D32), so the two cannot
+ * differ in what they will read.
+ *
+ * `maxBytes` lowers the capability's own limit, and the timeouts shorten its
+ * hops, for a caller that must answer sooner; neither can raise them.
+ */
+export async function readThroughCapability(input: {
+  capability: string
+  cap: OutboundRead
+  who: UserRoles | null
+  target: URL
+  now?: () => number
+  fetchOptions?: Pick<FetchPublicOptions, 'lookup' | 'fetch'>
+  maxBytes?: number
+  hopTimeoutMs?: number
+  timeoutMs?: number
+}): Promise<CapabilityRead> {
+  const { capability, cap, who, target } = input
+  const now = input.now ?? Date.now
+  const host = target.hostname.toLowerCase()
+  // The parsed URL, as every later hop and the fetch itself see it (0.7.0 re-review m4).
+  const href = target.href
+  const refusal = (status: 403 | 404 | 413 | 415 | 429 | 502 | 504, error: string, message: string): CapabilityRead => ({ ok: false, status, error, message })
+  if (!admits(cap, who, { url: href, host })) return refusal(404, 'not-found', 'not found')
+  if (cap.host && host !== cap.host) return refusal(403, 'forbidden', `this capability reads only ${cap.host}`)
+  // What the declaration says is never fetched (#4872), before the host is
+  // asked anything; fetchPublic checks every redirect against it again.
+  const refused = refusedUrl(cap.refuse, target)
+  if (refused) return refusal(403, 'refused', refused)
+  if (hostOverLimit(capability, host, cap.perHostPerMinute, now())) {
+    return refusal(429, 'rate-limited', 'that host has been asked too often this minute; retry later')
+  }
+
+  const maxBytes = Math.min(cap.maxBytes, input.maxBytes ?? cap.maxBytes)
+  const hopTimeoutMs = Math.min(OUTBOUND_HOP_TIMEOUT_MS, input.hopTimeoutMs ?? OUTBOUND_HOP_TIMEOUT_MS)
+  const timeoutMs = Math.min((OUTBOUND_MAX_REDIRECTS + 1) * OUTBOUND_HOP_TIMEOUT_MS, input.timeoutMs ?? Infinity)
+  let upstream: Response
+  let body: Buffer
+  try {
+    upstream = await fetchPublic(href, {
+      ...input.fetchOptions,
+      ports: OUTBOUND_PORTS,
+      // Every redirect answers to the same rules as the URL asked for: the
+      // host pin, the access rules (with the hop's own url and host), what
+      // the declaration refuses, and the per-host limit (0.7.0 review M2).
+      // Hop 0 was checked above, with answers of its own.
+      hopPolicy: (next, hop) => (hop === 0 ? null : hopRefusal(capability, cap, who, next, now())),
+      maxRedirects: OUTBOUND_MAX_REDIRECTS,
+      hopTimeoutMs,
+      timeoutMs,
+    })
+    if (!upstream.ok) {
+      await upstream.body?.cancel().catch(() => undefined)
+      return refusal(502, 'refused', `the server answered ${upstream.status}`)
+    }
+    // Judged on its first 4 KB, before the rest is read (#4880).
+    body = await readCappedBytes(upstream, maxBytes, {
+      head: { bytes: SNIFF_BYTES, accept: (head) => cap.accept.includes(sniffFeed(head) as OutboundFormat) },
+    })
+  } catch (e) {
+    if (e instanceof HeadRefused) return refusal(415, 'unsupported-type', `not ${cap.accept.join(' or ')}`)
+    if (e instanceof EgressRefused) {
+      const tooLarge = e.message.startsWith('the response is larger')
+      return tooLarge ? refusal(413, 'too-large', e.message) : refusal(403, 'refused', e.message)
+    }
+    if (timedOut(e)) return refusal(504, 'refused', 'the server did not answer in time')
+    // The error's message can carry the address, so only its kind is logged.
+    log.error(`outbound: fetch failed (${e instanceof Error ? e.name : typeof e})`)
+    return refusal(502, 'refused', 'the server could not be reached')
+  }
+
+  const format = sniffFeed(body)
+  if (!format || !cap.accept.includes(format)) return refusal(415, 'unsupported-type', `not ${cap.accept.join(' or ')}`)
+  return { ok: true, body, format, contentType: upstream.headers.get('content-type'), anyoneCould: admits(cap, null, { url: href, host }) }
 }
 
 export const handleOutbound: Handler = outboundHandler({ store: dataStore })

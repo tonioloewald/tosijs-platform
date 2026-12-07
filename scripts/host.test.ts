@@ -515,7 +515,7 @@ describe('every functions deploy makes the outbound log exclusion, or refuses (0
     expect(await run({ env: { GCLOUD_PROJECT: 'p' }, ensure: async () => { throw new Error('cannot read _Default: 403') }, ...quiet })).toBe(1)
     const asked = []
     expect(await run({ env: { GCLOUD_PROJECT: 'p' }, ensure: async (id, fns) => { asked.push([id, fns]); return { present: [], added: fns } }, ...quiet })).toBe(0)
-    expect(asked).toEqual([['p', ['outbound']]])
+    expect(asked).toEqual([['p', ['outbound', 'preview']]])
   })
 })
 

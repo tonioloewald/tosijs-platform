@@ -19,6 +19,7 @@
 // embedJson, not JSON.stringify: a value inside a <script> must not be able to end it.
 import { embedJson } from '../render/document'
 import { REASON_MAX_CHARS, summarize, type Proposal, type ProposalState } from './proposal'
+import { PREVIEW_STATEMENT } from './capability-statements'
 
 const escape = (value: unknown): string =>
   String(value ?? '').replace(
@@ -114,6 +115,15 @@ export function proposalPage(proposal: Proposal | null, state: ProposalState | '
         )
         .join('')}</section>`
     : ''
+  // Link previews (D32): which page routes a procedure describes, and the platform's part.
+  const previews = s.previews.length
+    ? `<section><h2>Link previews</h2><ul>${s.previews
+        .map(
+          (p) => `<li><code>${escape(p.route)}</code> — described by <code>${escape(p.procedure)}</code>
+<p class="platform">What this host does: ${escape(PREVIEW_STATEMENT)}</p>${said(p.description, 'What it is for')}</li>`
+        )
+        .join('')}</ul></section>`
+    : ''
 
   return `${head(`Install ${s.name}`)}
 <main>
@@ -125,6 +135,7 @@ export function proposalPage(proposal: Proposal | null, state: ProposalState | '
   ${s.description ? `<p>${escape(s.description)}</p>` : ''}
   ${s.procedures.length ? `<p><strong>It installs code:</strong> ${s.procedures.map((p) => `<code>${escape(p.name)}</code>`).join(', ')}. <a href="#code">Read it first</a>: stored code is the part to check most carefully.</p>` : ''}
   ${procedures}
+  ${previews}
   ${collections}
   ${capabilities}
   <p class="muted">Request expires ${escape(proposal.expiresAt)}. Installing makes these collections reachable under

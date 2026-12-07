@@ -27,6 +27,7 @@
  */
 import { createHash } from 'crypto'
 import { refuseDeclaration } from '../collections/namespace'
+import { isOutboundRead } from '../install/outbound-capability'
 
 /**
  * A procedure version's name: what /run logs, the approval page shows and GET
@@ -53,6 +54,8 @@ export const descriptionProblem = (value: unknown, where: string): string | null
 export const PROCEDURE_ATOMS: Record<string, readonly string[]> = {
   appstore: ['appstoreNotification', 'appstoreTransaction'],
   entitlement: ['entitlementApply', 'entitlementClaim'],
+  // Read a feed through the capability's own checks (D32).
+  outbound: ['feedItem'],
 }
 export const PROCEDURE_CAPABILITY_KINDS = Object.keys(PROCEDURE_ATOMS)
 
@@ -158,6 +161,8 @@ export function procedureProblems(
         const kind = String(declared.kind)
         if (!PROCEDURE_CAPABILITY_KINDS.includes(kind)) {
           problems.push(`${where}.capabilities: "${cap}" is a ${kind} capability, which a procedure cannot hold (${PROCEDURE_CAPABILITY_KINDS.join(', ')})`)
+        } else if (kind === 'outbound' && !isOutboundRead(declared)) {
+          problems.push(`${where}.capabilities: "${cap}" is declared ahead of time and grants nothing; a procedure holds an outbound capability that says what it reads (accept, maxBytes, perHostPerMinute)`)
         } else if (kinds.has(kind)) {
           problems.push(`${where}.capabilities: two ${kind} capabilities; a procedure holds at most one of each kind`)
         }

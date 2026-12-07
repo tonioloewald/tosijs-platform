@@ -459,6 +459,20 @@ describe('revoking never drops rows', () => {
     expect((sameAgain as { records: { grant: { data: Grant } } }).records.grant.data.status).toBe('active')
   })
 
+  test('the grant carries the manifest\'s link previews, and a parked upgrade keeps the serving version\'s (D32)', () => {
+    const previews = { '/play': { procedure: 'virta:preview' } }
+    const withPreview = manifest({
+      capabilities: { 'virta:feeds': { kind: 'outbound', accept: ['rss'], maxBytes: 1000, perHostPerMinute: 10, access: [{ role: 'public', use: 'ALL' }] } },
+      procedures: { 'virta:preview': { source: 'function f({ input, caller }) { return {} }', capabilities: ['virta:feeds'], invoke: [{ role: 'public' }], tests: [{ name: 't', input: {}, expect: { result: {} } }] } },
+      previews,
+    } as never)
+    const d = decideInstall({ ...base, manifest: withPreview })
+    expect(d).toMatchObject({ status: 'installed' })
+    expect((d as { records: InstallRecords }).records.grant.data.previews).toEqual(previews)
+    const none = decideInstall({ ...base, manifest: manifest() })
+    expect((none as { records: InstallRecords }).records.grant.data.previews).toEqual({})
+  })
+
   test("the configurator's reason is kept in the ledger entry (#4921)", () => {
     const d = decideInstall({ ...base, manifest: manifest(), reason: 'Reviewed with Gemini: approve.' })
     expect((d as { records: InstallRecords }).records.log.data.reason).toBe('Reviewed with Gemini: approve.')

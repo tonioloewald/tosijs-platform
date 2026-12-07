@@ -25,7 +25,9 @@ export function platformStatement(cap: Record<string, unknown>): string {
       `up to ${String(cap.maxBytes)} bytes, as inert text with no CORS header, and keeps no copy. ` +
       `Each target host is asked at most ${String(cap.perHostPerMinute)} times a minute. ` +
       (cap.host ? `Pinned to ${String(cap.host)}. ` : 'Any public host. ') +
-      `Never fetched: hosts ${list(refuse.hosts)}; query names containing ${list(refuse.queryNames)}; path segments ${list(refuse.pathSegments)}.`
+      `Never fetched: hosts ${list(refuse.hosts)}; query names containing ${list(refuse.queryNames)}; path segments ${list(refuse.pathSegments)}. ` +
+      `A procedure that holds it can read a feed through it (feedItem) with these same checks, for the procedure's caller, ` +
+      `and gets back only the show's and one item's title and image.`
     )
   }
   if (kind === 'appstore') {
@@ -50,9 +52,17 @@ export function platformStatement(cap: Record<string, unknown>): string {
   return 'Recognised but not enforced by this host: it grants nothing.'
 }
 
+/** What a link preview is, in the platform's words (D32). */
+export const PREVIEW_STATEMENT =
+  'When the site\'s Hosting sends this route to the preview function, it answers the site\'s own index.html with ' +
+  'Open Graph tags for link previews (title, description, an https image, the page\'s own URL). The procedure runs as ' +
+  'nobody in particular, with the route and the query as text; the host writes and escapes every tag, so what it ' +
+  'returns is never markup. Anything short of a preview is the plain page.'
+
 /** What a procedure can do, in the platform's words. */
 export const PROCEDURE_STATEMENT =
   'Stored ajs (D30). It runs on tjs-lang\'s VM with only the capabilities listed for it: no clock, no random ' +
-  'source, no network, no model, and none of tjs-lang\'s atoms that keep state outside the run. Each run is ' +
+  'source, no network but a feed read through an outbound capability it holds, no model, and none of tjs-lang\'s ' +
+  'atoms that keep state outside the run. Each run is ' +
   'fuel-metered and has a deadline. The host installs it only if its own tests pass (D12). The caller is ' +
   'passed in as data ({ uid, roles }) and adds nothing to what it can do; who may call it is its invoke list.'

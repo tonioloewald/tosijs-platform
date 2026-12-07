@@ -209,6 +209,17 @@ function checkRateLimit(
   return false // Not rate limited
 }
 
+/**
+ * Counts one request against the client's bucket, as checkRateLimit does, and
+ * answers nothing: for a page that falls back to doing less rather than
+ * refusing (a link preview serves its plain page, D32).
+ */
+export function overRateLimit(req: Request, config: RateLimitConfig = DEFAULT_RATE_LIMIT): boolean {
+  const { claimed } = rateLimitKeys(req.headers as Record<string, unknown>, req.ip)
+  cleanupRateLimitMap(config.windowMs)
+  return overLimit(`client:${claimed}`, config.maxRequests, config.windowMs, Date.now()).over
+}
+
 function optionsResponse(
   req: Request,
   res: Response,

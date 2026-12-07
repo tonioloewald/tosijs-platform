@@ -7,6 +7,7 @@
 import type { CapabilityDeclaration } from '../install/manifest'
 import { approvalName, approvalOf, type ProcedureApproval, type ProcedureDeclaration } from './declaration'
 import { isAppStoreCapability, isEntitlementCapability } from './kinds'
+import { isOutboundRead } from '../install/outbound-capability'
 import type { Held } from './atoms'
 
 /** The capabilities `names` grant, by kind. Names that aren't procedure kinds are skipped (validation refuses them). */
@@ -16,6 +17,7 @@ export function heldFor(names: readonly string[], capabilities: Record<string, C
     const cap = capabilities[name]
     if (isAppStoreCapability(cap)) held.appstore = { name, cap }
     else if (isEntitlementCapability(cap)) held.entitlement = { name, cap }
+    else if (isOutboundRead(cap)) held.outbound = { name, cap }
   }
   return held
 }

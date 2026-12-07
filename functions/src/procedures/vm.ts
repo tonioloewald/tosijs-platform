@@ -33,6 +33,7 @@ export const PROCEDURE_QUOTAS: Record<string, number> = {
   appstoreTransaction: 2,
   entitlementApply: 8,
   entitlementClaim: 2,
+  feedItem: 2,
 }
 
 export type Ast = Record<string, unknown>

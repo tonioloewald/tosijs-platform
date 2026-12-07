@@ -110,7 +110,7 @@ describe('summarize — what the approver reads', () => {
     expect(s.capabilities).toEqual([{ name: 'x:mail', kind: 'email', platform: 'Recognised but not enforced by this host: it grants nothing.' }])
   })
   test('malformed input is described, not thrown on', () => {
-    expect(summarize(null)).toEqual({ name: '', version: '', collections: [], capabilities: [], procedures: [] })
+    expect(summarize(null)).toEqual({ name: '', version: '', collections: [], capabilities: [], procedures: [], previews: [] })
     expect(summarize({ collections: { a: null } }).collections[0]).toMatchObject({ name: 'a', access: [] })
   })
 })
@@ -313,5 +313,30 @@ describe("a decision's reason (#4921)", () => {
     expect(html).toContain('<textarea id="reason"')
     expect(html).toContain("approve: true, reason: reasonText()")
     expect(html).toContain("approve: false, reason: reasonText()")
+  })
+})
+
+describe('link previews on the approval page and in the review pack (D32)', () => {
+  const m = {
+    manifest: 1,
+    name: 'shop',
+    version: '1.0.0',
+    collections: {},
+    capabilities: { 'shop:feeds': { kind: 'outbound', accept: ['rss'], maxBytes: 1000, perHostPerMinute: 10, access: [{ role: 'public', use: 'ALL' }] } },
+    procedures: { 'shop:preview': { source: 'function f({ input, caller }) { return {} }', capabilities: ['shop:feeds'], invoke: [{ role: 'public' }], tests: [{}] } },
+    previews: { '/play': { procedure: 'shop:preview', description: 'Episode cards' } },
+  }
+  test('each route, the procedure that describes it, the platform\'s part, and the proposer\'s words', async () => {
+    const { proposalPage } = await import('./proposal-page')
+    const { reviewPack } = await import('./review-pack')
+    const html = proposalPage(ok(m), 'pending', 'req-1')
+    expect(html).toContain('<h2>Link previews</h2>')
+    expect(html).toContain('<code>/play</code> — described by <code>shop:preview</code>')
+    expect(html).toContain('escapes every tag')
+    expect(html).toContain('Episode cards')
+    const pack = reviewPack(m)
+    expect(pack).toContain('## Link previews')
+    expect(pack).toContain('- Described by: shop:preview')
+    expect(pack).toContain('a feed meant for subscribers')
   })
 })

@@ -65,6 +65,8 @@ export const HOST_ONLY_ENDPOINTS = ['room']
  * library, which no other endpoint needs at cold start (0.7.0 review M4).
  */
 const lazyRun: Handler = async (req, res) => (await import('./procedures/run-endpoint')).handleRun(req, res)
+/** `preview`, loaded on its first request for the same reason: it runs procedures. */
+const lazyPreview: Handler = async (req, res) => (await import('./preview/endpoint')).handlePreview(req, res)
 
 export const ENDPOINTS = {
   doc: { handler: handleDoc },
@@ -92,7 +94,13 @@ export const ENDPOINTS = {
   signin: { handler: handleSignin },
   // Installed stored procedures (D30): the first piece of the universal
   // stored-ajs endpoint. Apple's OCSP check can take seconds.
-  run: { handler: lazyRun, timeoutSeconds: 60 },
+  // A procedure holding an outbound capability reads a whole feed (up to
+  // FEED_READ_MAX_BYTES, decoded), so an instance gets outbound's memory for
+  // its worst case (D32).
+  run: { handler: lazyRun, timeoutSeconds: 60, memory: '1GiB', concurrency: 16 },
+  // Link previews (D32): the site's page with a preview a procedure describes.
+  // The same worst case as run, answered within PREVIEW_TIMEOUT_MS.
+  preview: { handler: lazyPreview, timeoutSeconds: 30, memory: '1GiB', concurrency: 16 },
   // Game rooms (D26); their sockets are the host's (adapters/bun/rooms-socket.ts).
   room: { handler: handleRoom },
   // A proofread rewrites the whole post; a long one takes Gemini over a minute.

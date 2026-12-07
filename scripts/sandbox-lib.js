@@ -76,6 +76,8 @@ export const PLATFORM_FUNCTIONS = [
   'signin',
   // Installed stored procedures (D30), e.g. a store's purchase notifications.
   'run',
+  // Link previews (D32): a host's site rewrites a declared route to it.
+  'preview',
 ]
 
 /**
@@ -878,18 +880,19 @@ export const deployRefusal = (args) => hostRefusal({ ...args, need: 'host' })
 /**
  * Functions whose platform request log must not be kept (#4841). Cloud Run logs
  * every request with its full URL, and `outbound`'s URL names what was read: its
- * promise is no record of what, or for whom. So the project's `_Default` sink
+ * promise is no record of what, or for whom. `preview`'s names what someone
+ * shared or opened (a show and an episode), so the same holds for it (D32). So the project's `_Default` sink
  * drops their request logs, and both deployers make that exclusion and check it
  * before deploying (`ensureRequestLogExclusion`).
  */
-export const UNLOGGED_FUNCTIONS = ['outbound']
+export const UNLOGGED_FUNCTIONS = ['outbound', 'preview']
 
 /** Which functions answer without CORS, so the deploy check knows them by `Allow: GET` instead. */
-export const NO_CORS_FUNCTIONS = ['outbound']
+export const NO_CORS_FUNCTIONS = ['outbound', 'preview']
 
 /** Did our code answer the deploy check's OPTIONS probe (not Google's front end)? */
 export const answeredByUs = (name, headers) =>
-  NO_CORS_FUNCTIONS.includes(name) ? headers.get('allow') === 'GET' : headers.get('access-control-allow-origin') !== null
+  NO_CORS_FUNCTIONS.includes(name) ? /^GET(, HEAD)?$/.test(headers.get('allow') ?? '') : headers.get('access-control-allow-origin') !== null
 
 export const requestLogExclusionFilter = (service) =>
   `resource.type="cloud_run_revision" AND resource.labels.service_name="${service}" AND log_id("run.googleapis.com/requests")`

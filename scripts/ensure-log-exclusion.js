@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * Make sure the deploy target's `_Default` log sink drops the request logs of
- * the functions that promise no record (`outbound`, #4841), or refuse the deploy.
+ * the functions that promise no record (`outbound`, #4841; `preview`, D32), or refuse the deploy.
  *
  * A functions `predeploy` hook in firebase.json, so it guards every
  * `firebase deploy` of functions: `bun run deploy`, `initial-deploy`,
@@ -34,7 +34,7 @@ export async function run({ env = process.env, ensure = lib.ensureRequestLogExcl
     const noGcloud = /gcloud|ENOENT|not found|print-access-token/i.test(message)
     warn(
       `\nRefusing to deploy functions to ${projectId}: ${message}\n` +
-        `  The outbound function promises no record of what it fetched, so its request log must be excluded\n` +
+        `  The outbound and preview functions promise no record of what they fetched or previewed, so their request logs must be excluded\n` +
         `  at the project's _Default log sink first. ` +
         (noGcloud
           ? 'This needs the gcloud CLI, installed and signed in (gcloud auth login) as a project owner.\n'

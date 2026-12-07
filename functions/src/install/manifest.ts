@@ -32,6 +32,7 @@ import { blobLimitsProblems } from '../collections/blob'
 import { isOutboundRead, outboundProblems } from './outbound-capability'
 import { descriptionProblem, procedureProblems, type ProcedureDeclaration } from '../procedures/declaration'
 import { appstoreProblems, entitlementProblems } from '../procedures/kinds'
+import { previewProblems, type PreviewDeclaration } from '../preview/declaration'
 import {
   refuseDeclaration,
   NAMESPACE_PATTERN,
@@ -341,6 +342,8 @@ export interface Manifest {
   capabilities?: Record<string, CapabilityDeclaration>
   /** Stored ajs, keyed by namespaced name (D30, procedures/declaration.ts). */
   procedures?: Record<string, ProcedureDeclaration>
+  /** Link previews, keyed by route (D32, preview/declaration.ts). */
+  previews?: Record<string, PreviewDeclaration>
   usesRoles?: string[]
   functions?: never
 }
@@ -847,6 +850,9 @@ export function validateManifest(
       ? (m.capabilities as Record<string, { kind?: unknown }>)
       : {}
   for (const p of procedureProblems(m.procedures, { namespace, capabilities: declared, knownRoles })) fail(p)
+
+  // --- previews (D32) --------------------------------------------------------
+  for (const p of previewProblems(m.previews, { procedures: m.procedures, capabilities: m.capabilities })) fail(p)
 
   return problems
 }

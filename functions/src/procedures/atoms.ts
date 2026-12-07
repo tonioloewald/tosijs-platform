@@ -9,6 +9,19 @@
  *   entitlementApply({ handle, entitlement, action })  → { applied, reason? }
  *   entitlementClaim({ handle })                       → { claimed, reason? }
  *
+ * `outbound` (D32):
+ *   feedItem({ url, id })  → { show, item, reason? }
+ *
+ * `feedItem` reads a feed through the outbound capability with every check
+ * /outbound makes, for the procedure's CALLER (its access rules, its refuse
+ * list, its host pin and per-host limit), and answers the show's title and
+ * image and the item with that id (an RSS guid, an Atom id). It reads, never
+ * writes, and what it cannot read is an answer, not an error:
+ * `{ show: null, item: null, reason }` with `refused` (the capability will not
+ * read it for this caller), `limited` (that host was asked too often this
+ * minute), `unreachable`, `not-a-feed` or `too-large`; and
+ * `{ show, item: null, reason: "no-such-item" }`.
+ *
  * The facts are what Apple signed, in Apple's own names and values (dates in
  * ms), plus `handle`, `environment`, `hasAccountToken` (whether the app set
  * appAccountToken on the purchase) and `account` (whether the purchase belongs
@@ -42,6 +55,10 @@ import { ENTITLEMENT_NAME, type AppStoreCapability, type EntitlementCapability }
 import type { EntitlementRecord, EntitlementWrite } from './entitlement'
 import { claimPath, type PurchaseClaims } from './purchase-claim'
 import type { ProcedureCaller } from './declaration'
+import type { OutboundRead } from '../install/outbound-capability'
+import { refusedUrl } from '../install/outbound-capability'
+import { admits } from '../outbound'
+import type { UserRoles } from '../collections/roles'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Atom = any
@@ -51,6 +68,70 @@ export type Atoms = Record<string, Atom>
 export interface Held {
   appstore?: { name: string; cap: AppStoreCapability }
   entitlement?: { name: string; cap: EntitlementCapability }
+  outbound?: { name: string; cap: OutboundRead }
+}
+
+/** A show or an item, as `feedItem` answers it. */
+export interface FeedEntry {
+  title: string
+  image: string | null
+}
+export const FEED_REASONS = ['refused', 'limited', 'unreachable', 'not-a-feed', 'too-large'] as const
+export type FeedItemAnswer =
+  | { show: FeedEntry; item: FeedEntry }
+  | { show: FeedEntry; item: null; reason: 'no-such-item' }
+  | { show: null; item: null; reason: (typeof FEED_REASONS)[number] }
+
+/** Reads a feed through an outbound capability for a caller (preview/feed-reader.ts). */
+export type FeedSource = (input: { capability: string; cap: OutboundRead; caller: ProcedureCaller; url: string; id: string }) => Promise<FeedItemAnswer>
+
+/** The caller as the outbound access rules see one. */
+export const callerRoles = (caller: ProcedureCaller): UserRoles =>
+  ({
+    name: '',
+    contacts: [],
+    roles: caller.roles,
+    userIds: caller.uid ? [caller.uid] : [],
+    ...(caller.uid ? { principal: { uid: caller.uid } } : {}),
+  }) as unknown as UserRoles
+
+/**
+ * Why the real `feedItem` would refuse `url` for `caller` before asking
+ * anyone: not http(s) on 80 or 443, off the host pin, on the refuse list, or
+ * not admitted by the access rules. Null when it would try.
+ */
+export function feedRefusal(cap: OutboundRead, caller: ProcedureCaller, url: string): string | null {
+  let target: URL
+  try {
+    target = new URL(url)
+  } catch {
+    return 'not a URL'
+  }
+  if (target.protocol !== 'https:' && target.protocol !== 'http:') return 'only http and https'
+  if (target.port !== '' && target.port !== '80' && target.port !== '443') return 'only ports 80 and 443'
+  const host = target.hostname.toLowerCase()
+  if (cap.host && host !== cap.host) return `this capability reads only ${cap.host}`
+  const refused = refusedUrl(cap.refuse, target)
+  if (refused) return refused
+  if (!admits(cap, callerRoles(caller), { url: target.href, host })) return 'the capability does not admit this caller'
+  return null
+}
+
+/** Why a test's `given.feedItem` entry is not something the real atom answers, or null. */
+export function feedAnswerProblem(a: unknown): string | null {
+  const entry = (e: unknown) =>
+    e !== null && typeof e === 'object' && !Array.isArray(e) &&
+    Object.keys(e).every((k) => k === 'title' || k === 'image') &&
+    typeof (e as FeedEntry).title === 'string' && ((e as FeedEntry).image === null || typeof (e as FeedEntry).image === 'string')
+  const shape = '{ show: { title, image }, item: { title, image } }, { show, item: null, reason: "no-such-item" }, or { show: null, item: null, reason: ' +
+    FEED_REASONS.map((r) => `"${r}"`).join(' | ') + ' } (image: a string or null)'
+  if (a === null || typeof a !== 'object' || Array.isArray(a)) return shape
+  const v = a as Record<string, unknown>
+  if (Object.keys(v).some((k) => k !== 'show' && k !== 'item' && k !== 'reason')) return shape
+  if (v.show === null) return v.item === null && (FEED_REASONS as readonly unknown[]).includes(v.reason) ? null : shape
+  if (!entry(v.show)) return shape
+  if (v.item === null) return v.reason === 'no-such-item' ? null : shape
+  return entry(v.item) && v.reason === undefined ? null : shape
 }
 
 export interface AtomDeps {
@@ -66,6 +147,8 @@ export interface AtomDeps {
   unavailable?: () => void
   /** When the platform writes, as ISO. */
   now?: () => string
+  /** How `feedItem` reads; absent, a procedure holding outbound fails its call. */
+  feeds?: FeedSource
 }
 
 /** What a verify atom hands the procedure. */
@@ -240,6 +323,9 @@ function giveTo(v: Verified, uid: string): void {
 
 const VERIFY_COST = 5
 const APPLY_COST = 5
+const FEED_COST = 5
+/** Longer than the reader's own deadline, so a slow feed is an answer (`unreachable`), not a failed run. */
+const FEED_TIMEOUT_MS = 20_000
 
 /**
  * The real atoms for what `held` grants. `caller` is the endpoint's verified
@@ -327,6 +413,15 @@ export function procedureAtoms(held: Held, deps: AtomDeps, caller: ProcedureCall
       },
       { cost: APPLY_COST, timeoutMs: 10_000, docs: 'Claim a purchase made before sign-in for the signed-in caller; the first claim wins.' })
   }
+  const outbound = held.outbound
+  if (outbound) {
+    atoms.feedItem = defineAtom('feedItem', objectSchema(['url', 'id']), undefined,
+      async (input: { url: string; id: string }) => {
+        if (!deps.feeds) throw new Error('feedItem: this host cannot read feeds')
+        return deps.feeds({ capability: outbound.name, cap: outbound.cap, caller, url: input.url, id: input.id })
+      },
+      { cost: FEED_COST, timeoutMs: FEED_TIMEOUT_MS, docs: "Read a feed through the outbound capability: the show, and the item with this id." })
+  }
   return atoms
 }
 
@@ -337,6 +432,7 @@ export function atomSignatures(kinds: string[]): Atoms {
     appstoreTransaction: ['signedTransaction'],
     entitlementApply: ['handle', 'entitlement', 'action'],
     entitlementClaim: ['handle'],
+    feedItem: ['url', 'id'],
   }
   return Object.fromEntries(
     kinds.flatMap((k) => PROCEDURE_ATOMS[k] ?? []).map((op) => [op, { op, inputSchema: objectSchema(inputs[op]) }])
@@ -469,6 +565,30 @@ export function mockAtoms(
         if ((answer as { claimed: boolean }).claimed) giveTo(v, caller.uid as string)
         return answer
       }, { cost: APPLY_COST })
+  }
+  const outbound = held.outbound
+  if (outbound) {
+    atoms.feedItem = defineAtom('feedItem', objectSchema(['url', 'id']), undefined,
+      async (input: { url: string; id: string }) => {
+        ;(calls.feedItem ??= []).push(null)
+        record('feedItem', { url: input.url, id: input.id })
+        const i = calls.feedItem.length - 1
+        // What the real atom refuses without asking anyone, it refuses here too:
+        // a test can't make a private feed (on the refuse list) answer.
+        const refused = feedRefusal(outbound.cap, caller, input.url)
+        const answers = given.feedItem
+        if (answers && i < answers.length) {
+          const a = answers[i]
+          const problem = feedAnswerProblem(a)
+          if (problem) mismatch(`given.feedItem[${i}]: ${problem}`)
+          if (refused && (a as { reason?: unknown }).reason !== 'refused') {
+            mismatch(`given.feedItem[${i}]: the real atom answers { show: null, item: null, reason: "refused" } here (${refused})`)
+          }
+          return a
+        }
+        if (refused) return { show: null, item: null, reason: 'refused' }
+        return mismatch(`given.feedItem: the procedure made call ${i + 1}, and the test gives ${answers?.length ?? 0}`)
+      }, { cost: FEED_COST })
   }
   return atoms
 }

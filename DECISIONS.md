@@ -900,3 +900,40 @@ as a service account of its own.** *(2026-12-06, owner)*
 - **Lands in:** this repo (provisioner, deploy, BETA.md "Sharing a project with an app").
 
 Board: #4905, #4906.
+
+## D32
+**Link previews: a manifest names a page route and the stored procedure that describes it, and the
+platform writes the tags.** *(2026-12-07, owner)*
+
+- **What:** `previews: { "/play": { "procedure": "<ns:name>" } }`. A host's Hosting rewrites the
+  route to the `preview` function, which answers the site's own `index.html` with Open Graph tags,
+  so a link pasted into Messages or Slack shows what it points at (crawlers run no JavaScript).
+  First use: a podcast app's shared episodes (#4937).
+- **Generic, not podcast code (D28):** which query parameters mean what, and "from 12:34", are the
+  app's, in its manifest, approved like any code. It also gives the blog a way to declare its own
+  previews later, instead of the core code that writes them in `prefetch` today.
+- **The procedure** is the app's ajs (D30), called as the public caller with `{ path, query }`
+  (query values as text), returning `{ title, description?, image? }`. It must admit `public` and
+  may hold only `outbound` capabilities: a page view reads and never writes (D10, D23: SSR is
+  public by construction).
+- **Feeds are read by the host.** `feedItem`, a new atom of the `outbound` kind, reads through the
+  capability with every check `/outbound` makes (the access rules for the caller, the refuse list,
+  the host pin, the per-host limit, the size cap) and parses with a host scanner, as markdown is a
+  host capability in D23. So a feed `/outbound` won't read, a preview won't either: an app's
+  private-feed rule is its refuse list.
+- **The platform writes the page:** the site's `index.html` from `https://<SITE_HOST>/index.html`
+  (configured, never taken from the request), every value escaped, the image https only, og:url
+  from SITE_HOST plus the request's path and query. Anything short of a preview is the plain page:
+  never an error page, never a redirect.
+- **No record of what was previewed:** the request log is excluded at the project's sink, as
+  `/outbound`'s is, and the code logs the route and procedure, never the query.
+- **A route is not approved on its own.** It names a procedure that is approved by content and
+  that anyone can already call through `/run`, so it adds nothing that procedure couldn't already
+  do. Two installed manifests claiming one route serve neither.
+- **Exposure:** anyone can make the host read a public feed by crafting a link. That is what an
+  app's public `/feed` already allows, under the same per-host limit, plus a feed cache and per-URL
+  CDN caching.
+- **Lands in:** this repo (`functions/src/preview/`, `feedItem` in `procedures/atoms.ts`, BETA.md
+  "Link previews"). The app's manifest and its Hosting rewrite are the app's.
+
+Board: #4937.

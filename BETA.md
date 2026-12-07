@@ -935,6 +935,63 @@ The atoms:
   only `"Production"` to refuse them, or let the procedure decide from the
   facts.
 
+## 5f. Link previews for a page route
+
+A link to your app pasted into Messages, Slack and the like shows the site's own
+card, because crawlers don't run JavaScript. A **link preview** (D32) lets a
+route show what it points at: your procedure says what, and the host writes the
+tags into your site's own page.
+
+1. **Tell the host where its site is:** `SITE_HOST=<your site's host name>` in
+   `functions/.env.<alias>`. The page comes from `https://<SITE_HOST>/index.html`.
+2. **Declare the route** in your manifest, naming a procedure:
+
+   ```json
+   "previews": { "/play": { "procedure": "myapp:preview", "description": "Episode cards" } },
+   "procedures": {
+     "myapp:preview": {
+       "source": "function preview({ input, caller }) { … }",
+       "capabilities": ["myapp:feeds"],
+       "invoke": [{ "role": "public" }],
+       "tests": [ … ]
+     }
+   }
+   ```
+
+   The procedure must admit `public` (it runs for whoever asks for the page, as
+   nobody in particular) and may hold only `outbound` capabilities: a page view
+   reads and never writes.
+3. **Rewrite the route** to the function in your Hosting config, ahead of `**`:
+   `{ "source": "/play", "function": { "functionId": "preview", "region": "<the host's region>" } }`.
+
+- **The procedure** gets `{ path, query }`, the query's values as strings
+  (absent ones absent), and returns `{ title, description?, image? }`, or
+  anything without a title (`{}`) for no preview. The host trims and caps the
+  text, keeps the image only when it is https, escapes everything, and sets
+  og:url to the page's own address. `twitter:card` is `summary`.
+- **`feedItem({ url, id })`** reads a feed through the outbound capability, with
+  every check `/outbound` makes, and answers the show and the item with that id
+  (an RSS guid, an Atom id): `{ show: { title, image }, item: { title, image } }`;
+  `{ show, item: null, reason: "no-such-item" }`; or
+  `{ show: null, item: null, reason }` with `refused`, `limited`,
+  `unreachable`, `not-a-feed` or `too-large`. A feed on the capability's refuse
+  list is never read, so it is your private-feed rule here too. At most two
+  calls a run; feeds are cached for ten minutes.
+- **In tests,** `given.feedItem` supplies the answers, in that shape. A URL the
+  capability refuses answers `refused` without one, and a test can't make it
+  answer anything else.
+- **ajs notes:** assign a helper's result before using it (`let at = clock(t)`),
+  and there is no `Number()`: `q.t * 1` converts a string.
+- **What's served:** the preview, cached by the CDN for an hour. Anything short
+  of one is the plain page, unchanged, for five minutes: no such route, a
+  procedure that fails or returns no title, a feed that won't read, a client
+  over the rate limit, or no answer within six seconds. Never an error page or a
+  redirect. Without SITE_HOST, the function answers 503.
+- **No record:** the function's request log is excluded at the project's log
+  sink, as `/outbound`'s is, and it logs the route and the procedure, never the
+  query.
+- **Two manifests** declaring one route serve neither preview.
+
 ---
 
 ## 6. Give an agent its own identity
