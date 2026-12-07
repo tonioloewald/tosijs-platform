@@ -943,7 +943,11 @@ route show what it points at: your procedure says what, and the host writes the
 tags into your site's own page.
 
 1. **Tell the host where its site is:** `SITE_HOST=<your site's host name>` in
-   `functions/.env.<alias>`. The page comes from `https://<SITE_HOST>/index.html`.
+   `functions/.env.<alias>`. The page comes from `https://<SITE_HOST>/index.html`,
+   which must be a static file, as an app's build makes it. A site whose pages
+   the platform renders (loewald.com's) has none, so it can't use previews yet.
+   A static file is also why this can't loop: Hosting serves it before any
+   rewrite.
 2. **Declare the route** in your manifest, naming a procedure:
 
    ```json

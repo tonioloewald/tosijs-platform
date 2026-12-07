@@ -11,6 +11,9 @@
  * - **The page is the site's own,** read from `https://<SITE_HOST>/index.html`
  *   (the host's configured address, never one from the request) and cached for
  *   five minutes. Without SITE_HOST the function answers 503: it has no page.
+ *   It must be a STATIC file (an app's build): Hosting serves a static file
+ *   before any rewrite, so this read can never reach this function again. A
+ *   site whose pages `prefetch` renders has no index.html, and no previews yet.
  * - **Anything short of a preview is the plain page,** unchanged: no route, two
  *   manifests claiming one, a procedure that fails or returns no title, a feed
  *   that won't read, a client over the rate limit, or no answer within
