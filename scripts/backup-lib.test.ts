@@ -29,8 +29,8 @@ describe('selectCollections', () => {
     expect(selectCollections(['virta:files', 'brand-new']).backup).toEqual(['brand-new', 'virta:files'])
     // 0.7.0: sign-in codes stay out (the test sender's in plain text); account
     // tokens, purchase claims and entitlements are records a restore needs.
-    const v07 = selectCollections(['system:outbox', 'system:signin', 'system:account', 'system:account-token', 'system:purchase-claim', 'longtime:entitlement'])
-    expect(v07.excluded.map((e) => e.name)).toEqual(['system:outbox', 'system:signin'])
+    const v07 = selectCollections(['system:outbox', 'system:signin', 'system:pairing', 'system:pairing-code', 'system:pairing-tries', 'system:account', 'system:account-token', 'system:purchase-claim', 'longtime:entitlement'])
+    expect(v07.excluded.map((e) => e.name)).toEqual(['system:outbox', 'system:pairing', 'system:pairing-code', 'system:pairing-tries', 'system:signin'])
     expect(v07.backup).toEqual(['longtime:entitlement', 'system:account', 'system:account-token', 'system:purchase-claim'])
   })
 

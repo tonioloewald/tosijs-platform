@@ -1,0 +1,215 @@
+/**
+ * Pairing (D33): a signed-in device signs in another by QR code or a typed
+ * code, through POST /signin.
+ *
+ * Run: cd functions && bun test src/pairing.test.ts
+ */
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore - bun:test types intermittently available
+import { describe, test, expect } from 'bun:test'
+import type { HttpRequest, HttpResponse } from './http'
+import type { IdentityProvider } from './identity'
+import { MemoryStore } from './collections/store'
+import { signinHandler } from './signin'
+import { PAIRING_MAX_WRONG_PER_HOUR, PAIRING_TTL_MS, deviceOf, newCode, normaliseCode } from './pairing'
+
+describe('codes and devices', () => {
+  test('eight Crockford characters from 40 bits, as XXXX-XXXX; typing is forgiving', () => {
+    expect(newCode(Buffer.from([0, 0, 0, 0, 0]))).toBe('0000-0000')
+    expect(newCode(Buffer.from([255, 255, 255, 255, 255]))).toBe('ZZZZ-ZZZZ')
+    const code = newCode()
+    expect(code).toMatch(/^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/)
+    expect(normaliseCode('k7f2 9qxm')).toBe('K7F29QXM')
+    expect(normaliseCode('OIL1-0000')).toBe('0111' + '0000')
+    for (const bad of ['K7F2-9QX', 'K7F2-9QXMM', 'K7F2-9QXU', 12345678, null]) expect(normaliseCode(bad)).toBeNull()
+  })
+
+  test("the approver sees a browser and a system, never the user agent", () => {
+    expect(deviceOf('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15')).toBe('Safari on macOS')
+    expect(deviceOf('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36 Edg/124.0')).toBe('Edge on Windows')
+    expect(deviceOf('Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36')).toBe('Chrome on Android')
+    expect(deviceOf('Mozilla/5.0 (X11; Linux x86_64; rv:125.0) Gecko/20100101 Firefox/125.0')).toBe('Firefox on Linux')
+    expect(deviceOf('')).toBe('an unknown browser')
+  })
+})
+
+type Sent = { status: number; headers: Record<string, string>; body: Record<string, unknown> }
+
+/** A caller: signed in as `uid` (with an agent `token` when set), or anonymous. */
+type Caller = { uid?: string; token?: boolean; ua?: string; ip?: string }
+
+function harness({ pairPage = 'https://app.example/pair' as string | null, mints = true } = {}) {
+  const store = new MemoryStore()
+  const ended: string[] = []
+  const minted: string[] = []
+  let clock = Date.parse('2026-12-07T12:00:00Z')
+  const provider = {
+    verifyIdToken: async () => ({ uid: 'x' }),
+    customClaims: async () => ({}),
+    setCustomClaims: async () => undefined,
+    webConfig: async () => ({}),
+    endSessions: async (uid: string) => void ended.push(uid),
+    ...(mints
+      ? {
+          tokenFor: async (uid: string) => {
+            if (uid === 'disabled-uid') throw Object.assign(new Error('disabled'), { code: 'auth/user-disabled' })
+            minted.push(uid)
+            return `token-for-${uid}`
+          },
+        }
+      : {}),
+  } as IdentityProvider
+  const handler = signinHandler({
+    store,
+    sender: () => null,
+    identity: () => provider,
+    pairPage,
+    now: () => clock,
+    roles: async (req) => {
+      const c = (req as unknown as { caller: Caller }).caller
+      return { name: '', contacts: [], roles: [], userIds: c.uid ? [c.uid] : [], ...(c.uid ? { principal: { uid: c.uid } } : {}), ...(c.token ? { token: {} } : {}) } as never
+    },
+  })
+  const call = (body: Record<string, unknown>, caller: Caller = {}): Promise<Sent> =>
+    new Promise((resolve) => {
+      const sent: Sent = { status: 200, headers: {}, body: {} }
+      const res = {
+        set(name: string, value: string) {
+          sent.headers[name.toLowerCase()] = value
+          return res
+        },
+        status(code: number) {
+          sent.status = code
+          return res
+        },
+        json(b: Record<string, unknown>) {
+          sent.body = b
+          resolve(sent)
+          return res
+        },
+      }
+      const req = { method: 'POST', body, query: {}, headers: { 'user-agent': caller.ua ?? 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Version/17.4 Safari/605.1.15' }, ip: caller.ip ?? '198.51.100.172', caller }
+      void handler(req as unknown as HttpRequest, res as unknown as HttpResponse)
+    })
+  return { call, store, ended, minted, tick: (ms: number) => (clock += ms) }
+}
+
+const ada: Caller = { uid: 'uid-ada' }
+
+describe('POST /signin: pairing', () => {
+  test('pair, inspect, approve, redeem: the new device gets a session for the approver, once', async () => {
+    const h = harness()
+    const pair = await h.call({ action: 'pair' })
+    expect(pair.status).toBe(200)
+    const { key, code, redeem, link, expiresInSeconds } = pair.body as Record<string, string>
+    expect(link).toBe(`https://app.example/pair#k=${key}`)
+    expect(expiresInSeconds).toBe(PAIRING_TTL_MS / 1000)
+    expect(code).toMatch(/^.{4}-.{4}$/)
+
+    expect(await h.call({ action: 'redeem', key, redeem })).toMatchObject({ status: 202, body: { pending: true } })
+    const seen = await h.call({ action: 'inspect', key }, ada)
+    expect(seen.body).toMatchObject({ requester: { device: 'Safari on macOS' }, expiresInSeconds: 180 })
+    expect((await h.call({ action: 'approve', code: code.toLowerCase() }, ada)).body).toEqual({ approved: true })
+
+    expect(await h.call({ action: 'redeem', key, redeem })).toMatchObject({ status: 200, body: { customToken: 'token-for-uid-ada' } })
+    expect(h.minted).toEqual(['uid-ada'])
+    // Spent: neither the requester nor anyone with the QR gets another.
+    expect((await h.call({ action: 'redeem', key, redeem })).status).toBe(404)
+    expect((await h.call({ action: 'approve', key }, { uid: 'uid-eve' })).status).toBe(404)
+    expect(h.minted).toEqual(['uid-ada'])
+  })
+
+  test('the QR and the code approve; only the page that asked can redeem', async () => {
+    const h = harness()
+    const { key, redeem } = (await h.call({ action: 'pair' })).body as Record<string, string>
+    await h.call({ action: 'approve', key }, ada)
+    // Someone who saw the QR (the key) but not the page's redeem secret gets nothing.
+    expect((await h.call({ action: 'redeem', key, redeem: 'x'.repeat(43) })).status).toBe(404)
+    expect((await h.call({ action: 'redeem', key, redeem })).status).toBe(200)
+  })
+
+  test('approved once: a second approver cannot take it over', async () => {
+    const h = harness()
+    const { key, redeem } = (await h.call({ action: 'pair' })).body as Record<string, string>
+    await h.call({ action: 'approve', key }, ada)
+    expect((await h.call({ action: 'approve', key }, { uid: 'uid-eve' })).status).toBe(410)
+    expect((await h.call({ action: 'redeem', key, redeem })).body).toEqual({ customToken: 'token-for-uid-ada' })
+  })
+
+  test('three minutes, then gone, approved or not', async () => {
+    const h = harness()
+    const a = (await h.call({ action: 'pair' })).body as Record<string, string>
+    const b = (await h.call({ action: 'pair' })).body as Record<string, string>
+    await h.call({ action: 'approve', key: b.key }, ada)
+    h.tick(PAIRING_TTL_MS)
+    expect((await h.call({ action: 'approve', key: a.key }, ada)).status).toBe(410)
+    expect((await h.call({ action: 'redeem', key: a.key, redeem: a.redeem })).status).toBe(410)
+    expect((await h.call({ action: 'redeem', key: b.key, redeem: b.redeem })).status).toBe(410)
+    expect(h.minted).toEqual([])
+  })
+
+  test('approving takes a person signed in: not nobody, and not an agent\'s token', async () => {
+    const h = harness()
+    const { key } = (await h.call({ action: 'pair' })).body as Record<string, string>
+    expect((await h.call({ action: 'approve', key })).status).toBe(401)
+    expect((await h.call({ action: 'inspect', key })).status).toBe(401)
+    const agent = await h.call({ action: 'approve', key }, { uid: 'uid-ada', token: true })
+    expect(agent.status).toBe(403)
+    expect(String(agent.body.message)).toContain("agent's token")
+  })
+
+  test('wrong codes count against the approver: ten an hour, then refused even when right', async () => {
+    const h = harness()
+    const { code } = (await h.call({ action: 'pair' })).body as Record<string, string>
+    const wrong = normaliseCode(code) === '00000000' ? '1111-1111' : '0000-0000'
+    for (let i = 0; i < PAIRING_MAX_WRONG_PER_HOUR; i++) expect((await h.call({ action: 'inspect', code: wrong }, ada)).status).toBe(404)
+    expect((await h.call({ action: 'approve', code }, ada)).status).toBe(429)
+    // Someone else's tries are their own.
+    expect((await h.call({ action: 'approve', code }, { uid: 'uid-bob' })).status).toBe(200)
+  })
+
+  test('a disabled approver gets no session, and the pairing is spent', async () => {
+    const h = harness()
+    const { key, redeem } = (await h.call({ action: 'pair' })).body as Record<string, string>
+    await h.call({ action: 'approve', key }, { uid: 'disabled-uid' })
+    expect((await h.call({ action: 'redeem', key, redeem })).status).toBe(403)
+    expect((await h.call({ action: 'redeem', key, redeem })).status).toBe(404)
+  })
+
+  test('starting pairings is limited per client: ten a minute', async () => {
+    const h = harness()
+    // Addresses no other test uses: rate limits are counted process-wide.
+    const ip = '198.51.100.171'
+    for (let i = 0; i < 10; i++) expect((await h.call({ action: 'pair' }, { ip })).status).toBe(200)
+    expect((await h.call({ action: 'pair' }, { ip })).status).toBe(429)
+  })
+
+  test('off without SIGNIN_PAIR_PAGE, or a provider that cannot mint tokens; malformed input is refused', async () => {
+    expect((await harness({ pairPage: null }).call({ action: 'pair' })).status).toBe(404)
+    expect((await harness({ mints: false }).call({ action: 'pair' })).status).toBe(404)
+    const h = harness()
+    expect((await h.call({ action: 'approve', code: 'nope' }, ada)).status).toBe(400)
+    expect((await h.call({ action: 'redeem', key: 'short', redeem: 'x' })).status).toBe(400)
+    expect((await h.call({ action: 'dance' })).status).toBe(400)
+  })
+
+  test('only hashes are kept: no key, code or redeem secret in the store', async () => {
+    const h = harness()
+    const { key, code, redeem } = (await h.call({ action: 'pair' })).body as Record<string, string>
+    const dump = JSON.stringify([...(h.store as unknown as { docs: Map<string, unknown> }).docs?.entries?.() ?? []])
+    expect(dump).toContain('system:pairing/')
+    expect(dump).toContain('Safari on macOS')
+    for (const secret of [key, redeem, normaliseCode(code) as string]) expect(dump.includes(secret)).toBe(false)
+  })
+})
+
+describe('POST /signin: end-all', () => {
+  test("ends every session of the caller's own account; a person only", async () => {
+    const h = harness()
+    expect((await h.call({ action: 'end-all' }, ada)).body).toEqual({ ended: true })
+    expect(h.ended).toEqual(['uid-ada'])
+    expect((await h.call({ action: 'end-all' })).status).toBe(401)
+    expect((await h.call({ action: 'end-all' }, { uid: 'uid-ada', token: true })).status).toBe(403)
+    expect(h.ended).toEqual(['uid-ada'])
+  })
+})

@@ -15,6 +15,12 @@
   Anything short of a preview is the plain page. A preview's procedure must
   admit `public` and hold only `outbound` capabilities. Its request log is
   excluded at the sink, as `/outbound`'s is.
+- **Pairing: sign in another device by QR code (D33).** `POST /signin`
+  gains `pair`, `inspect`, `approve` and `redeem` (three minutes, single use,
+  a `redeem` secret only the requesting page holds, wrong codes limited per
+  approver) and `end-all` (every session of the caller's account). A person's
+  sign-in only: an agent's token can't approve or end sessions. Off unless the
+  host sets `SIGNIN_PAIR_PAGE`.
 - **A sign-in link (#4840, the owner's decision for an app's first sign-in).**
   With `SIGNIN_LINK_PAGE` set, the sign-in email also carries
   `<page>#email=…&code=…`: the same code, in the fragment, which the app's page

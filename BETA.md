@@ -797,6 +797,42 @@ roles resolve as for any signed-in person.
 - **The functions' identity:** it mints tokens with the functions' service
   account, which the provisioner already lets sign (step 5c).
 
+### Sign in another device by QR code (pairing, D33)
+
+A device that is signed in signs in another: the new one shows a QR code (and
+an eight-character code for typing), the signed-in one approves, and the new
+one has a session for the same account. Set `SIGNIN_PAIR_PAGE=https://<your
+site>/pair` (the page your QR opens) in `functions/.env.<alias>`; pairing is off
+without it. It needs no email sender.
+
+```js
+// The new device (signed out):
+const { key, code, redeem, link } = await post({ action: 'pair' })  // show link as a QR, and code
+// … poll every ~2 s with what only this page holds:
+const r = await post({ action: 'redeem', key, redeem })  // 202 { pending }, 200 { customToken }, or 410
+// The signed-in device (with its ID token), from the QR's #k=<key> or the typed code:
+await post({ action: 'inspect', key })   // → { requester: { device: "Safari on macOS", at }, expiresInSeconds }
+await post({ action: 'approve', key })   // → { approved: true }; or { code: "K7F2-9QXM" } for either
+```
+
+- **Three secrets:** `key` (in the QR) and `code` let a signed-in person
+  approve; `redeem` never leaves the page that asked, so a photographed QR or a
+  read-out code can't take the session. Only hashes are stored.
+- **Three minutes, once:** approved once, redeemed once, then gone.
+- **Guessing is bounded:** wrong codes count against the approver's account,
+  ten an hour; a code is one in 2^40. A client starts at most ten pairings a
+  minute.
+- **A person approves, never an agent:** a capability token (§6) can't inspect,
+  approve or end sessions, since approving would make a scoped token a whole
+  session.
+- **Your approve screen is the defence against phishing.** A hostile site can
+  show a genuine pairing QR. Show `requester.device` and the time, say "only
+  approve a sign-in you just started, on a screen in front of you", and approve
+  only on a tap.
+- **Sign out everywhere:** `{ action: "end-all" }`, signed in as a person, ends
+  every session of the account at once, this device's included (every request
+  checks revocation). Ending one device alone is not built yet.
+
 ---
 
 ## 5e. Stored procedures, and purchases from the App Store

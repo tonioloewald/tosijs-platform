@@ -29,13 +29,42 @@
  *   `signInByEmail`).
  * - **Off unless set up:** with no email sender (email.ts), or an identity
  *   provider that can't mint tokens, it answers 404 and says why.
+ *
+ * Pairing (D33): a signed-in device signs in another by QR code (pairing.ts).
+ *
+ *   POST /signin { action: "pair" }                    → { key, code, redeem, link, expiresInSeconds: 180 }
+ *   POST /signin { action: "inspect", key | code }     → { requester: { device, at }, expiresInSeconds }   (signed in)
+ *   POST /signin { action: "approve", key | code }     → { approved: true }                                 (signed in)
+ *   POST /signin { action: "redeem", key, redeem }     → 202 { pending: true } | 200 { customToken } | 410
+ *   POST /signin { action: "end-all" }                 → { ended: true }                                    (signed in)
+ *
+ * - `link` is `<SIGNIN_PAIR_PAGE>#k=<key>`, for the QR; pairing is off without
+ *   SIGNIN_PAIR_PAGE. `redeem` stays in the requesting page.
+ * - **Approving and ending sessions take a person's sign-in** (a Firebase ID
+ *   token), never an agent's capability token: approving would turn a scoped
+ *   token into a whole session on the account.
+ * - `end-all` ends every session of the caller's account at once, its own
+ *   included (each request checks revocation).
  */
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'crypto'
 import type { Handler } from './http'
 import { dataStore, type DataStore } from './datastore'
 import { emailSender, type EmailSender } from './email'
 import { identity, type IdentityProvider } from './identity'
-import { optionsResponse } from './utilities'
+import { getUserRoles, optionsResponse, overRateLimit } from './utilities'
+import type { UserRoles } from './collections/roles'
+import {
+  PAIRING_TTL_MS,
+  approvePairing,
+  createPairing,
+  deviceOf,
+  forgetPairing,
+  inspectPairing,
+  keyOf,
+  normaliseCode,
+  redeemPairing,
+  type By,
+} from './pairing'
 import { fail, noStore } from './errors'
 import { log } from './log'
 
@@ -147,19 +176,39 @@ export interface SigninDeps extends CodeDeps {
   appName?: string
   /** The app's page that completes a sign-in from a link (SIGNIN_LINK_PAGE), if any. */
   linkPage?: string | null
+  /** The page a pairing QR opens (SIGNIN_PAIR_PAGE); pairing is off without it (D33). */
+  pairPage?: string | null
+  /** Who is calling: approving a pairing and ending sessions take a signed-in person. */
+  roles?: (req: Parameters<Handler>[0]) => Promise<UserRoles>
+  /** Pairing reads and deletes too (its sweep and its cleanup). */
+  store: Pick<DataStore, 'transaction' | 'query' | 'delete'>
 }
 
+const EMAIL_ACTIONS = ['send', 'verify']
+const PAIRING_ACTIONS = ['pair', 'inspect', 'approve', 'redeem']
+/** Pairings one client may start a minute: each is a write, and nobody needs more. */
+const PAIRS_PER_MINUTE = { windowMs: 60_000, maxRequests: 10 }
+
 export function signinHandler(deps: SigninDeps): Handler {
+  const pairing = signinPairing(deps)
   return async (req, res) => {
     noStore(res)
     if (optionsResponse(req, res, ['OPTIONS', 'POST'])) return
+    const { action, email: rawEmail, code } = (req.body ?? {}) as Record<string, unknown>
+    if (PAIRING_ACTIONS.includes(action as string) || action === 'end-all') {
+      await pairing(req, res, action as string)
+      return
+    }
+    if (!EMAIL_ACTIONS.includes(action as string)) {
+      fail(res, 400, 'bad-request', 'action: "send", "verify", "pair", "inspect", "approve", "redeem" or "end-all"')
+      return
+    }
     const sender = deps.sender()
     const provider = deps.identity()
     if (!sender || !provider.signInByEmail) {
       fail(res, 404, 'not-found', `email sign-in is not set up on this host (${!sender ? 'no EMAIL_SENDER' : 'its identity provider cannot mint tokens'})`)
       return
     }
-    const { action, email: rawEmail, code } = (req.body ?? {}) as Record<string, unknown>
     const email = normaliseEmail(rawEmail)
     if (!email) {
       fail(res, 400, 'bad-request', 'email: an email address')
@@ -214,7 +263,7 @@ export function signinHandler(deps: SigninDeps): Handler {
         return
       }
       try {
-        const { customToken } = await provider.signInByEmail(email)
+        const { customToken } = await (provider.signInByEmail as NonNullable<typeof provider.signInByEmail>)(email)
         res.status(200).json({ customToken })
       } catch (e) {
         if ((e as { code?: string }).code === 'auth/user-disabled') {
@@ -226,8 +275,119 @@ export function signinHandler(deps: SigninDeps): Handler {
       }
       return
     }
+  }
+}
 
-    fail(res, 400, 'bad-request', 'action: "send" or "verify"')
+/** The pairing actions and end-all (D33). */
+function signinPairing(deps: SigninDeps) {
+  const roles = deps.roles ?? getUserRoles
+  /** The signed-in PERSON's uid, or the answer already sent. */
+  const person = async (req: Parameters<Handler>[0], res: Parameters<Handler>[1]): Promise<string | null> => {
+    const who = await roles(req)
+    const uid = who.principal?.uid
+    if (!uid) {
+      fail(res, 401, 'unauthenticated', 'sign in on this device first')
+      return null
+    }
+    if (who.token) {
+      fail(res, 403, 'forbidden', "an agent's token cannot approve a sign-in or end sessions; sign in as yourself")
+      return null
+    }
+    return uid
+  }
+  const byOf = (body: Record<string, unknown>): By | null => {
+    const key = keyOf(body.key)
+    if (key) return { key }
+    const code = normaliseCode(body.code)
+    return code ? { code } : null
+  }
+  const refused = (res: Parameters<Handler>[1], outcome: 'none' | 'gone' | 'limited') => {
+    if (outcome === 'limited') {
+      res.set('Retry-After', '3600')
+      fail(res, 429, 'rate-limited', 'too many wrong codes this hour')
+    } else if (outcome === 'none') fail(res, 404, 'not-found', 'no sign-in is waiting with that code')
+    else fail(res, 410, 'refused', 'that sign-in expired or was used: start again on the other device')
+  }
+
+  return async (req: Parameters<Handler>[0], res: Parameters<Handler>[1], action: string): Promise<void> => {
+    const provider = deps.identity()
+    const body = (req.body ?? {}) as Record<string, unknown>
+
+    if (action === 'end-all') {
+      if (!provider.endSessions) {
+        fail(res, 404, 'not-found', "ending sessions is not set up on this host (its identity provider can't)")
+        return
+      }
+      const uid = await person(req, res)
+      if (!uid) return
+      await provider.endSessions(uid)
+      log.info('signin: every session of an account was ended')
+      res.status(200).json({ ended: true })
+      return
+    }
+
+    if (!deps.pairPage || !provider.tokenFor) {
+      fail(res, 404, 'not-found', `signing in by pairing is not set up on this host (${!deps.pairPage ? 'no SIGNIN_PAIR_PAGE' : 'its identity provider cannot mint tokens'})`)
+      return
+    }
+
+    if (action === 'pair') {
+      if (overRateLimit(req, PAIRS_PER_MINUTE, 'pair')) {
+        res.set('Retry-After', '60')
+        fail(res, 429, 'rate-limited', 'too many sign-ins started from here; wait a minute')
+        return
+      }
+      const made = await createPairing(deps, deviceOf(String(req.headers['user-agent'] ?? '')))
+      res.status(200).json({ key: made.key, code: made.code, redeem: made.redeem, link: `${deps.pairPage}#k=${made.key}`, expiresInSeconds: PAIRING_TTL_MS / 1000 })
+      return
+    }
+
+    if (action === 'inspect' || action === 'approve') {
+      const by = byOf(body)
+      if (!by) {
+        fail(res, 400, 'bad-request', 'key (from the QR) or code (the eight characters shown)')
+        return
+      }
+      const uid = await person(req, res)
+      if (!uid) return
+      if (action === 'inspect') {
+        const seen = await inspectPairing(deps, by, uid)
+        if (typeof seen === 'string') return refused(res, seen)
+        res.status(200).json({ requester: { device: seen.device, at: seen.at }, expiresInSeconds: seen.expiresInSeconds })
+        return
+      }
+      const approved = await approvePairing(deps, by, uid)
+      if (approved !== 'approved') return refused(res, approved)
+      log.info('signin: a pairing was approved')
+      res.status(200).json({ approved: true })
+      return
+    }
+
+    // redeem
+    const key = keyOf(body.key)
+    if (!key || typeof body.redeem !== 'string' || body.redeem.length > 64) {
+      fail(res, 400, 'bad-request', 'key and redeem, as pair answered them')
+      return
+    }
+    const outcome = await redeemPairing(deps, key, body.redeem)
+    if (outcome === 'none' || outcome === 'gone') return refused(res, outcome)
+    if (outcome.status === 'pending') {
+      res.status(202).json({ pending: true, expiresInSeconds: outcome.expiresInSeconds })
+      return
+    }
+    try {
+      const customToken = await provider.tokenFor(outcome.uid)
+      log.info('signin: a pairing was redeemed')
+      res.status(200).json({ customToken })
+    } catch (e) {
+      if ((e as { code?: string }).code === 'auth/user-disabled') fail(res, 403, 'forbidden', 'this account is disabled')
+      else {
+        log.error(`signin: no token for an approved pairing (${e instanceof Error ? e.name : typeof e})`)
+        fail(res, 500, 'internal', 'the sign-in was approved but could not finish: start again')
+      }
+    } finally {
+      await forgetPairing(deps, key)
+    }
   }
 }
 
@@ -237,4 +397,5 @@ export const handleSignin: Handler = signinHandler({
   identity,
   appName: process.env.SIGNIN_APP_NAME?.trim() || undefined,
   linkPage: signinLinkPage(process.env.SIGNIN_LINK_PAGE),
+  pairPage: signinLinkPage(process.env.SIGNIN_PAIR_PAGE),
 })

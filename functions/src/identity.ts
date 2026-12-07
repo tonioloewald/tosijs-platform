@@ -39,6 +39,14 @@ export interface IdentityProvider {
    * provider without it has no email sign-in. Rejects for a disabled account.
    */
   signInByEmail?(email: string): Promise<{ uid: string; customToken: string; created: boolean }>
+  /**
+   * A custom token for an EXISTING account, for a device it approved (D33
+   * pairing). Optional: without it, no pairing. Rejects for a disabled account
+   * (`code: 'auth/user-disabled'`) or one that doesn't exist.
+   */
+  tokenFor?(uid: string): Promise<string>
+  /** End every session of the account at once (D33 end-all). Optional. */
+  endSessions?(uid: string): Promise<void>
 }
 
 const unconfigured = (): Promise<never> => Promise.reject(new Error('no identity provider is installed'))

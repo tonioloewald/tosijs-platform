@@ -20,7 +20,10 @@ export const NOT_BACKED_UP = {
   'system:render-*': 'render-on-store cache and its invalidation log; rebuilt on demand (D23)',
   'system:authorize': 'agent authorization requests; minutes-long, single-use',
   'system:install-proposal': 'install proposals; minutes-long, single-use',
-  'system:signin': 'email sign-in codes (hashed); ten minutes, single-use',
+  'system:signin': 'email sign-in codes (hashed); five minutes, single-use',
+  'system:pairing': 'device pairings (D33, hashed secrets); three minutes, single-use',
+  'system:pairing-code': "device pairings' typed codes (hashed); three minutes",
+  'system:pairing-tries': 'wrong pairing codes per account (hashed); an hour',
   'system:outbox': "the test email sender's messages, sign-in codes in plain text; never for a restore",
 }
 

@@ -99,6 +99,18 @@ export const firebaseIdentity: IdentityProvider = {
 
   signInByEmail: (email) => signInByEmailWith(firebaseAdmin().auth(), email),
 
+  // D33: a token for the account that approved a pairing. Looked up first, so
+  // a deleted or disabled account gets no token (createCustomToken checks
+  // neither: sign-in would fail later, after the pairing was spent).
+  async tokenFor(uid) {
+    const user = await firebaseAdmin().auth().getUser(uid)
+    if (user.disabled) throw Object.assign(new Error('this account is disabled'), { code: 'auth/user-disabled' })
+    return firebaseAdmin().auth().createCustomToken(uid)
+  },
+
+  // Immediate, not within the hour: every request's verifyIdToken checks revocation.
+  endSessions: (uid) => firebaseAdmin().auth().revokeRefreshTokens(uid),
+
   /** The Firebase web config for this project, from the Firebase Management API. */
   async webConfig() {
     if (cachedConfig) return cachedConfig

@@ -939,3 +939,33 @@ platform writes the tags.** *(2026-12-07, owner)*
   "Link previews"). The app's manifest and its Hosting rewrite are the app's.
 
 Board: #4937.
+
+## D33
+**A signed-in device signs in another by QR code (pairing), and a person can end every session of
+their account.** *(2026-12-07, owner, given in the podcast app's session and relayed)*
+
+- **What:** `POST /signin` gains `pair`, `inspect`, `approve` and `redeem`: the new device asks
+  and shows a QR (a link carrying `key`) and an eight-character code; a signed-in device inspects
+  (which browser, when) and approves; the new device, polling with a `redeem` secret only it holds,
+  gets a custom token for the approver's account, once. And `end-all` ends every session of the
+  caller's account. First use: the podcast app's Cloud sign-in (owner: "Go to the website. Tap sign
+  in. Shows a QR code. Use it on your phone and it signs into the site for you.").
+- **The secrets:** `key` (256 bits) and the code (40 bits, Crockford base32) approve; `redeem`
+  (256 bits) redeems and never leaves the requester, so seeing the QR is not enough. Hashes only;
+  180 seconds; single use at each step. Wrong codes count against the approver's account, ten an
+  hour. Pairing is off unless the host names its QR page (`SIGNIN_PAIR_PAGE`).
+- **A person, never an agent:** inspect, approve and end-all refuse a capability token (§6, the
+  token endpoint). Approving with one would turn a scoped token into a whole session.
+- **Phishing is the residual risk,** as in every QR sign-in (WhatsApp Web): a hostile site relays a
+  real QR and hopes for an approval. The defence is the app's approve screen (the requester's device
+  and time, a plain warning, a deliberate tap). The platform shows the device coarsely ("Safari on
+  macOS") and keeps no user agent or address; it has no location to offer.
+- **No platform device accounts.** An app with no account yet keeps its data on the device (the
+  owner: "we can live entirely off local storage"); its first account comes from Firebase's own
+  email-link sign-in, and email addresses reach accounts only verified. The platform's own `send` /
+  `verify` codes (#4840) stay for hosts that use them.
+- **Ending one device** (a device claim in each token, checked when roles resolve) is phase 2.
+- **Lands in:** this repo (`functions/src/pairing.ts`, `/signin`, the identity port's `tokenFor`
+  and `endSessions`, BETA.md §5d). The app's pages and screens are the app's.
+
+Board: #4840.
