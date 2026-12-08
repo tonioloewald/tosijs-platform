@@ -14,15 +14,15 @@ without a cloud.
 npm install service-compris
 ```
 
-> **0.8.0.** Two things live here. The **npm package**'s root import is the pure decision kernel:
+> **0.8.1.** Two things live here. The **npm package**'s root import is the pure decision kernel:
 > RBAC, a write pipeline, role resolution and file-storage decisions, with no I/O and no vendor
 > (`service-compris/assets`, the asset manager, is the one part with a DOM). The **repository** is a
 > host you can deploy onto a blank Firebase project, claim without anyone handing you a secret,
 > install a library onto from a JSON manifest (stored procedures and link previews included), store files in, sign people in to
 > (an emailed code or link, or a QR code from a signed-in phone) and let them delete their accounts, and give an agent its own scoped identity. Two
 > production hosts run it: tosijs-virta's and loewald.com. Start at **[BETA.md](https://service-compris.tosijs.net/BETA)** (the
-> host walkthrough, including what is deliberately not ready yet). Upgrading a host from 0.7.0:
-> see "Upgrading a host" in the [CHANGELOG](https://service-compris.tosijs.net/CHANGELOG)'s 0.8.0 entry. Orientation for agents:
+> host walkthrough, including what is deliberately not ready yet). Upgrading a host from 0.8.0:
+> see "Upgrading a host" in the [CHANGELOG](https://service-compris.tosijs.net/CHANGELOG)'s 0.8.1 entry. Orientation for agents:
 > [llms.txt](https://service-compris.tosijs.net/llms.txt).
 
 ## What the npm package actually is
@@ -726,7 +726,7 @@ Every error has the same shape, `{"error": "<code>", "message": "<prose>", …}`
 | `conflict` | 409 | Re-installing a published manifest version with different content. | No: bump the version |
 | `not-sequenced` | 400 | `since=` on a collection without `envelope.seq`. | No |
 | `rate-limited` | 429 | More than 100 requests/minute from one IP. | Yes, after `Retry-After` |
-| `too-large` | 413 | A file exceeds its storage area's `maxBytes`, or the endpoint's upload limit. | No |
+| `too-large` | 413 | A file exceeds its storage area's `maxBytes`, or the endpoint's upload limit; or a document would be over 1 MiB, or hold one string over 1,048,487 bytes (Firestore's limits, enforced on every store since 0.8.1). | No |
 | `unsupported-type` | 415 | A file's content type isn't in its storage area's `contentTypes`. | No |
 | `internal` | 500 | Something failed on the host. | Yes |
 
@@ -2822,6 +2822,47 @@ Source: https://service-compris.tosijs.net/STORED_ENDPOINT/
 
 # Changelog
 
+## 0.8.1 — 2026-12-08
+
+A patch for one failure mode: **a document too big for Firestore now fails
+gracefully, on every store.** Firestore refuses a document over 1 MiB, and any
+one string (or bytes value) over 1,048,487 bytes. Before this nothing checked
+first: the write reached Firestore and the caller saw a 500, while SQLite and
+memory stored any size, so a test or a local host passed what production
+refused (#5052).
+
+### Upgrading a host
+
+- **Action:** deploy (`bun run backup`, then `bun run deploy`). Nothing to
+  configure.
+- **`/doc` and `/docs` answer 413 `too-large`** for such a write, naming the
+  limit (and, for a `POST` or `PUT`, the size), and nothing in the request
+  lands. A `PATCH`'s refusal never states the merged size, which includes
+  stored fields the writer may not be able to read. That is not a secrecy
+  promise: as with any size limit, someone who probes can still work the size
+  out from which writes are accepted and which are refused. The size is what would
+  be stored, stamps and all, counted by Firestore's storage-size rules: a
+  `PATCH` counts the stored document it merges into, and a sequenced commit
+  counts its `_seq`.
+- **Breaking, for local hosts only: SQLite and memory stores refuse the same
+  documents** (the local host, `serve:local`, and the tests). A write over the
+  limit that a local-only host used to store is now refused; documents it
+  already holds can still be read. `import:local` skips such a document and
+  lists it, instead of storing it: decoding a backup can make a value bigger
+  than Firestore stored it (bytes become base64). It ships in a patch because it refuses only
+  what Firestore always refused: no production host changes behaviour except a
+  500 becoming a 413, and a local host that stored such a document had already
+  diverged from the production it stands in for.
+- **`cachedQuery` answers a response too big to cache uncached,** instead of
+  failing it with a misleading "not valid JSON". Under 1 MB of JSON can be over
+  1 MiB stored, because a short number takes 8 bytes.
+
+### The npm package
+
+No change to its exports or to `WriteOutcome`: the size check runs where the
+host commits, not in the pipeline, so the published rejection reasons are the
+same as 0.8.0's.
+
 ## 0.8.0 — 2026-12-08
 
 Apps can sign people in and out the way phones expect: **QR pairing** signs a
@@ -4362,6 +4403,9 @@ time, carry the entry with the code.
 | [D29](#d29) | Search for agents: `/.well-known/search` is a core feature, returning exactly what an anonymous listing returns | this repo (mechanism) + each extension (its searchable collections) |
 | [D30](#d30) | A stored procedure runs with the capabilities its manifest declares and a configurator approved; the caller is an input, not a source of authority (amends UNIVERSAL-ENDPOINT §2.1 for procedures) | this repo |
 | [D31](#d31) | Avoid shared hosts: a production host has a project of its own, or is its project's only backend; a shared host (low-risk or development only) runs as its own service account | this repo |
+| [D32](#d32) | Link previews: a manifest names a page route and the stored procedure that describes it, and the platform writes the tags | this repo |
+| [D33](#d33) | A signed-in device signs in another by QR code (pairing), and a person can end every session | this repo |
+| [D34](#d34) | A person is not a sign-in: sign-ins are a person's ways in, and what a person has (authority on the host, each app's records) are separate holdings, removed separately | this repo |
 
 ---
 
@@ -5296,5 +5340,174 @@ their account.** *(2026-12-07, owner, given in the podcast app's session and rel
   and `endSessions`, BETA.md §5d). The app's pages and screens are the app's.
 
 Board: #4840.
+
+## D34
+**A person is not a sign-in: a sign-in is one of a person's ways in, and what a person has
+(authority on the host, each app's records) are separate holdings, each removed on its own.**
+*(2026-12-08, owner)*
+
+- **The mistake it corrects:** the platform took the Firebase uid to be the person and their
+  account at once. A site owner who also used the podcast app couldn't delete their library (403):
+  deleting it meant deleting the sign-in that carried the host's configurator role. 0.8.0 patched
+  that case (#4982: a role holder's records go, the sign-in stays), on top of the mistake. Deleting
+  the library still ends every session of the owner's sign-in, and deletion decides by asking
+  whether the uid holds a role, an exception every new thing hung on a uid would need again.
+  Google's accounts and IAM make the same mistake. That is why handing a Cloud project to someone
+  else drags a person's addresses and data along or forces a shared login (owner: "it shows the
+  seams in their design").
+- **The words** (after Taligent's taxonomy, the owner's choice):
+  - a **person** is the platform's record that some sign-ins and some holdings go together: a level
+    of indirection between a sign-in and an "account", under an id the platform makes, never a
+    sign-in's. It may be anonymous (owner: "A person can be anonymous or merely a level of
+    indirection between a sign in and an 'account'"). It needs no name, address or other personal
+    detail, and holds none itself: a person made by a purchase has none at all. Whatever
+    identifies someone lives in their sign-ins and in apps' records, so deleting those leaves
+    nothing about them behind.
+  - a **sign-in** is a way a person proves who they are: a Firebase user (a Google sign-in, an email
+    link), or a dev or guest identity on other hosts. It is one person's, and a person has as many
+    as they like.
+  - **holdings** are the things associated with a person: authority on the host (roles), each app's
+    records, entitlements, purchase claims, the account token.
+  - **"account" is not a platform entity.** It survives as an app's word for that app's holdings for
+    a person (what App Review means by deleting an account), and as the manifest's `account` key,
+    which declares that a collection's rows belong to people.
+- **A person has many sign-ins; a sign-in has one person (person -< sign-in, one to many).** A
+  person may hold authority and no app records (a WordPress admin who never writes a post), app
+  records and no authority (nearly everyone), or both, and none implies another. Two people never
+  share a sign-in: that is the shared login this exists to avoid.
+- **Rows belong to a person.** The field a manifest's `account` names holds a person id. Rules
+  (#4449) compare it to the caller's person, which a request finds from its sign-in (one lookup,
+  cached briefly, as session ends are). A procedure sees the caller's person beside the sign-in.
+- **Authority belongs to persons (person -< role).** A role document names persons, never a
+  sign-in. Binding roles to sign-ins is Google Cloud's mistake: a person's grants scatter across
+  their addresses, and handing over authority means handing over a credential. Role documents stay
+  writable only by the owner (D4); no app can create, change or delete one. D33's refusal stands:
+  a person holding a role can't approve a pairing.
+- **A sign-in holds nothing; it is a way to act as its person.** Whoever adds a sign-in to a
+  person can act as them, so person and sign-in records are written only by the platform's
+  sign-in paths, never through `/doc` or by an app, and adding a sign-in to a person who holds a
+  role needs what a move needs (below): one of their sign-ins proven within the last few minutes,
+  the new one proven, and a record.
+- **A strong role is used only from sign-ins its person has authorised for it.** Part of each
+  role's definition is whether a weak sign-in (any of the person's sign-ins not authorised for
+  authority) may exercise it, and **the default is no** (owner, 2026-12-08). The owner's case: a
+  forgotten throwaway address attached for listening, then taken over, must not reach the site.
+  - **Adding a sign-in gives it the person's holdings,** and the roles that allow weak sign-ins,
+    never the strong ones;
+  - **authorising a sign-in for authority is a deliberate act:** a passkey (or, the first time,
+    the strongest sign-in the person has), fresh, recorded. Withdrawing it is one step;
+  - **the platform's roles:** author and editor allow weak sign-ins, so signing in by email link
+    is still useful for writing; owner, configurator, developer and admin don't (admin reaches all
+    the data). A host can make any role stricter, and loosen admin, never owner, configurator or
+    developer. A new role, a host's or an app's, is strong until it says otherwise;
+  - **a purchase sign-in is never authorised:** a signed purchase record proves a purchase, not
+    who is presenting it, and a copied one works until it lapses. So a purchase attaches to the
+    person's usual self and carries their holdings, and no strong role. Refusing to attach it to a
+    person who holds a role would repeat the original mistake the other way round (owner: "I
+    wouldn't be allowed to create an account ... associated with my usual email address");
+  - levels still apply on top: an authorised sign-in must also be strong enough for the role;
+  - this is not sign-in -< role: the grant is one, on the person, so a handover still moves it
+    between persons, and losing a sign-in never loses the role (another is authorised).
+- **Roles and acts can need a level of sign-in.** The person holds the role; a request acts with
+  it only when the way it signed in is strong enough, so an inbox or a text message alone never
+  administers a host. A level can be required by a role (every use of it), by a platform act
+  (assigning roles, handing a host over, approving an install, adding a sign-in to a role holder),
+  or by a manifest's access rule or procedure, approved with the rest of the manifest. Owner: "I
+  might not be allowed to assign new privileges if I sign in via phone sms loop but only full 2FA
+  passkey." This is the one thing binding roles to sign-ins half gets right (an admin grant on a
+  work account with a second factor; owner: "kind of, but not really"), without scattering a
+  person's grants across their addresses. The levels, weakest first:
+  1. **paired:** a session another device handed over (D33);
+  2. **basic:** one thing proven: an inbox (Firebase's email link or password, which its token
+     doesn't tell apart, or the platform's emailed code) or a phone (a text message);
+  3. **provider:** an identity provider (Google, Apple, Microsoft, GitHub), a basic sign-in with a
+     text message as its second factor, or an App Store purchase the platform verified (owner: "it's
+     either coming from Apple or Google who aren't exactly incompetent"). A purchase is a sign-in:
+     the platform makes a sign-in for it, and the same purchase on another device (a restore)
+     reaches the same person. No App Attest for iOS (owner: "Apple pretty much has its ecosystem
+     locked down"). A Google Play purchase's level is decided when Play Billing is built;
+  4. **two-factor:** a second factor that isn't a text message (an authenticator app);
+  5. **passkey:** a passkey the platform verified itself. It is the one level a relayed sign-in page
+     can't use. Firebase can't see a passkey, so the platform runs that step.
+
+  Separately, **fresh** means proven within the last few minutes, for the acts that change
+  authority. A custom token the platform mints records how and when it was earned in claims of its
+  own, as `tosijs_minted_at` does, since Firebase calls every one `custom`. A role the request
+  can't act with is withheld, not lost, and the platform says which and why, so an app can ask for
+  the stronger sign-in.
+- **What a person owns is for the rules to say, not the platform.** Whether a post belongs to its
+  author or to the site, or a library to a household, is a manifest's call: its `account`
+  declaration, its access rules, its procedures. The platform has no opinion, and removes only
+  holdings that are declared. Authority over the host comes only from role documents, made by the
+  claim (D16) or the owner, never from an app.
+- **An app removes its own holdings; it never deletes a person.** An app's "delete my account"
+  removes that app's holdings for the person: its rows, entitlements and account token, with
+  purchase claims released (keeping their refund memory). It touches no other app's records, no
+  authority and no session. The person and their sign-ins go only when they hold nothing else (no
+  role document names them, and no other app's declared holding remains); then their sessions end
+  and the sessions-ended record is kept, as now. An app never deletes a sign-in on its own. #4982's
+  role check becomes this general rule. Ending every session (`end-all`) is a security action, so it
+  covers all of a person's sign-ins.
+- **A sign-in stays with its person; moving one is suspect.** A sign-in has no person record until
+  its person first holds something (a row, an entitlement, a claim or a role). So a person, signed
+  in, can add a new sign-in by proving it (an email code, or a pairing approved from their own
+  device) without moving anything. Removing one is allowed while another remains. Moving a sign-in
+  that already has a person lets whoever holds it act as someone else, so the platform treats a
+  move as an attack until shown otherwise:
+  - never automatic: no joining by a matching email address, or by anything else;
+  - refused when either person holds a role: authority changes only through role documents;
+  - only with the sign-in proven within the last few minutes, while the person receiving it is
+    signed in;
+  - its sessions end, and the move is recorded.
+
+  Joining two persons who both have data (the owner's two libraries) is a deliberate, recorded
+  operation, not built yet. What becomes of their rows is for each app's rules.
+- **Handing a host over moves authority only.** The role document comes to name the new owner, a
+  person, approved by the current owner and recorded; the old owner is removed or stays as a second
+  owner. The operator's recovery path (D16) finishes it when the old owner can't be reached. No
+  sign-in, data, password or address changes hands, and nobody else's holdings are touched.
+- **A purchase made before any sign-in** (#4975) makes a person whose one sign-in is the purchase,
+  holding the claim. Other sign-ins (an email) are added later.
+- **Migration:** each existing uid with holdings becomes a person with that one sign-in, under a
+  fresh id; the rows naming the uid are rewritten, and each role document's sign-ins become their
+  persons. Reusing the uid as the person id would let code that still compares against a uid pass
+  for old persons and fail only for new ones. It is cheap now:
+  loewald.com has no app records, and the podcast host has few. A breaking change for hosts, with a
+  migration script: 0.9.0.
+- **Also decided** (owner, 2026-12-08, as proposed):
+  - fresh person ids, with a migration (above);
+  - an invitation (a role document naming a contact, as today) is accepted by the first sign-in
+    that proves the address: the role document then names that sign-in's person, made if need be,
+    and from then on the role goes with the person, not the address. Today any sign-in proving the
+    address gets the role, on every request;
+  - a person record is made when the person first holds something (above);
+  - "an app", for holdings, is one installed manifest, and the account token and each purchase
+    claim belong to one;
+  - dev identities on the local host are persons, so tests exercise the model; rooms guests are
+    not (they hold nothing);
+  - a person may be anonymous, and Firebase's anonymous sign-in, which proves nothing but a
+    device, is not a way into a person (D33: an app keeps its data on the device until a real
+    sign-in or a purchase). Owner: "Agreed on personhood."
+- **Open, with defaults** (sign-in levels; owner to confirm):
+  - assigning or removing roles and handing a host over need **passkey**, fresh. So each host's
+    owner registers a passkey before giving anyone a role;
+  - owner, configurator and developer need **provider** or better (each can change rules, roles or
+    the code a host serves); every other role, any level. A host can raise a requirement in its own
+    configuration, never lower it below the platform's;
+  - adding a sign-in to a role holder needs **fresh**; so does adding a passkey: a person's first
+    at the best level they have, later ones by passkey. Lost passkeys are recovered by the
+    operator's path (D16), which proves datastore access;
+  - D33's refusal to let a role holder approve a pairing may be relaxed once levels exist, since a
+    paired session would carry no role that needs a level;
+  - a purchase the host has recorded revoked (a refund, from the store's notifications) signs no
+    one in.
+- **Lands in:** this repo (the person and sign-in records and their lookup, role documents naming
+  persons, the claim ceremony, role resolution and sign-in levels, account deletion, entitlements,
+  purchase claims,
+  the account token, `end-all` across a person's sign-ins, the manifest's `account` field, BETA.md
+  §5d). An app's rows change only by the migration; an app whose
+  procedures compare a row to the caller's uid moves to the person id.
+
+Board: #5007, #4982, #4975, #4449.
 
 Source: https://service-compris.tosijs.net/DECISIONS/

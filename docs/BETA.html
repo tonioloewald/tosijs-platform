@@ -36,12 +36,12 @@
   <meta property="og:description" content="Stand up a host on a blank Firebase project, claim it, write a manifest and install it." />
   <meta property="og:url" content="https://service-compris.tosijs.net/BETA/" />
   <meta name="twitter:card" content="summary" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Getting started","description":"Stand up a host on a blank Firebase project, claim it, write a manifest and install it.","url":"https://service-compris.tosijs.net/BETA/","inLanguage":"en","dateModified":"2026-12-08T20:45:17+02:00","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Getting started","description":"Stand up a host on a blank Firebase project, claim it, write a manifest and install it.","url":"https://service-compris.tosijs.net/BETA/","inLanguage":"en","dateModified":"2026-12-08T23:14:54+02:00","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
   <link rel="icon" href="service-compris.png" />
 <script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="no-code"</script>
 </head>
 <body>
-  <tosi-doc-system docs="docs.json?v=e2173db96df5" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
+  <tosi-doc-system docs="docs.json?v=c2311cf0e8a0" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
   <article class="doc-content" data-doc="BETA.md">
 <!--{"title": "Getting started", "pin": "top", "order": 1, "description": "Stand up a host on a blank Firebase project, claim it, write a manifest and install it."}-->
 
@@ -628,7 +628,7 @@ proved access: <code>403 document already exists</code>, <code>403 cannot update
 <tr>
 <td><code>too-large</code></td>
 <td>413</td>
-<td>A file exceeds its storage area&#39;s <code>maxBytes</code>, or the endpoint&#39;s upload limit.</td>
+<td>A file exceeds its storage area&#39;s <code>maxBytes</code>, or the endpoint&#39;s upload limit; or a document would be over 1 MiB, or hold one string over 1,048,487 bytes (Firestore&#39;s limits, enforced on every store since 0.8.1).</td>
 <td>No</td>
 </tr>
 <tr>

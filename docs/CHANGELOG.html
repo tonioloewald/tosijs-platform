@@ -27,25 +27,62 @@
   <link rel="stylesheet" href="doc-system.css?v=6e91b274db43" data-tosi-doc-system />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
   <title>Changelog — service-compris</title>
-  <meta name="description" content="Apps can sign people in and out the way phones expect: QR pairing signs a website in from a phone that is already signed in (D33), the sign-in email…" />
+  <meta name="description" content="A patch for one failure mode: a document too big for Firestore now fails gracefully, on every store." />
   <link rel="canonical" href="https://service-compris.tosijs.net/CHANGELOG/" />
   <link rel="alternate" type="text/markdown" href="index.md" title="Changelog — service-compris (markdown)" />
   <meta property="og:type" content="article" />
   <meta property="og:site_name" content="service-compris" />
   <meta property="og:title" content="Changelog — service-compris" />
-  <meta property="og:description" content="Apps can sign people in and out the way phones expect: QR pairing signs a website in from a phone that is already signed in (D33), the sign-in email…" />
+  <meta property="og:description" content="A patch for one failure mode: a document too big for Firestore now fails gracefully, on every store." />
   <meta property="og:url" content="https://service-compris.tosijs.net/CHANGELOG/" />
   <meta name="twitter:card" content="summary" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Changelog","description":"Apps can sign people in and out the way phones expect: QR pairing signs a website in from a phone that is already signed in (D33), the sign-in email…","url":"https://service-compris.tosijs.net/CHANGELOG/","inLanguage":"en","dateModified":"2026-12-08T18:49:57.656Z","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Changelog","description":"A patch for one failure mode: a document too big for Firestore now fails gracefully, on every store.","url":"https://service-compris.tosijs.net/CHANGELOG/","inLanguage":"en","dateModified":"2026-12-08T23:59:18+02:00","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
   <link rel="icon" href="service-compris.png" />
 <script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="no-code"</script>
 </head>
 <body>
-  <tosi-doc-system docs="docs.json?v=e2173db96df5" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
+  <tosi-doc-system docs="docs.json?v=c2311cf0e8a0" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
   <article class="doc-content" data-doc="CHANGELOG.md">
 <!--{"pin": "bottom", "order": 1}-->
 
 <h1 id="changelog">Changelog</h1>
+<h2 id="081--2026-12-08">0.8.1 — 2026-12-08</h2>
+<p>A patch for one failure mode: <strong>a document too big for Firestore now fails
+gracefully, on every store.</strong> Firestore refuses a document over 1 MiB, and any
+one string (or bytes value) over 1,048,487 bytes. Before this nothing checked
+first: the write reached Firestore and the caller saw a 500, while SQLite and
+memory stored any size, so a test or a local host passed what production
+refused (#5052).</p>
+<h3 id="upgrading-a-host">Upgrading a host</h3>
+<ul>
+<li><strong>Action:</strong> deploy (<code>bun run backup</code>, then <code>bun run deploy</code>). Nothing to
+configure.</li>
+<li><strong><code>/doc</code> and <code>/docs</code> answer 413 <code>too-large</code></strong> for such a write, naming the
+limit (and, for a <code>POST</code> or <code>PUT</code>, the size), and nothing in the request
+lands. A <code>PATCH</code>&#39;s refusal never states the merged size, which includes
+stored fields the writer may not be able to read. That is not a secrecy
+promise: as with any size limit, someone who probes can still work the size
+out from which writes are accepted and which are refused. The size is what would
+be stored, stamps and all, counted by Firestore&#39;s storage-size rules: a
+<code>PATCH</code> counts the stored document it merges into, and a sequenced commit
+counts its <code>_seq</code>.</li>
+<li><strong>Breaking, for local hosts only: SQLite and memory stores refuse the same
+documents</strong> (the local host, <code>serve:local</code>, and the tests). A write over the
+limit that a local-only host used to store is now refused; documents it
+already holds can still be read. <code>import:local</code> skips such a document and
+lists it, instead of storing it: decoding a backup can make a value bigger
+than Firestore stored it (bytes become base64). It ships in a patch because it refuses only
+what Firestore always refused: no production host changes behaviour except a
+500 becoming a 413, and a local host that stored such a document had already
+diverged from the production it stands in for.</li>
+<li><strong><code>cachedQuery</code> answers a response too big to cache uncached,</strong> instead of
+failing it with a misleading &quot;not valid JSON&quot;. Under 1 MB of JSON can be over
+1 MiB stored, because a short number takes 8 bytes.</li>
+</ul>
+<h3 id="the-npm-package">The npm package</h3>
+<p>No change to its exports or to <code>WriteOutcome</code>: the size check runs where the
+host commits, not in the pipeline, so the published rejection reasons are the
+same as 0.8.0&#39;s.</p>
 <h2 id="080--2026-12-08">0.8.0 — 2026-12-08</h2>
 <p>Apps can sign people in and out the way phones expect: <strong>QR pairing</strong> signs a
 website in from a phone that is already signed in (D33), the sign-in email
@@ -53,7 +90,7 @@ carries a link as well as the code, and an account can be <strong>deleted from i
 the app</strong> (App Review 5.1.1(v)). A manifest can give a page route a <strong>link
 preview</strong> that its own stored procedure describes (D32). And an install link
 alone no longer shows what it would install.</p>
-<h3 id="upgrading-a-host">Upgrading a host</h3>
+<h3 id="upgrading-a-host-1">Upgrading a host</h3>
 <ul>
 <li><strong>Action:</strong> deploy (<code>bun run backup</code>, then <code>bun run deploy</code>).</li>
 <li><strong>A new public function, <code>preview</code></strong> (D32). Every host gets it; it answers
@@ -120,7 +157,7 @@ must not send a wildcard for <code>/feed</code> either (BETA.md §5c). Affected:
 host that added BETA §5c&#39;s <code>/feed</code> rewrite. <strong>Action:</strong> Hosting deploy, or
 the app&#39;s own header rule.</li>
 </ul>
-<h3 id="the-npm-package">The npm package</h3>
+<h3 id="the-npm-package-1">The npm package</h3>
 <ul>
 <li><code>CollectionConfig</code> gains <code>derived</code>, the fields a transform fills:
 <code>runWritePipeline</code> checks the caller&#39;s content with them not required (their
@@ -251,7 +288,7 @@ only the capabilities they declare, installed only when their own tests pass
 signed notifications, with purchases made before sign-in claimed by their buyer.
 Hosts also gain public feed fetching (<code>outbound</code>) and email-code sign-in for
 apps in a native shell. D31: avoid shared hosts.</p>
-<h3 id="upgrading-a-host-1">Upgrading a host</h3>
+<h3 id="upgrading-a-host-2">Upgrading a host</h3>
 <ul>
 <li><strong>Action:</strong> deploy (<code>bun run deploy</code>, after <code>bun run backup</code>).</li>
 <li>The deploy now also adds an exclusion for the <code>outbound</code> function&#39;s request
@@ -266,7 +303,7 @@ functions). The provisioner makes them publicly invocable like the others.</li>
 <code>outbound</code> log exclusion or refuses the deploy, so gcloud must be signed in
 as a project owner.</li>
 </ul>
-<h3 id="the-npm-package-1">The npm package</h3>
+<h3 id="the-npm-package-2">The npm package</h3>
 <ul>
 <li><code>WritePipelineInput</code> gains an optional <code>path</code>, the document&#39;s address. An
 <code>_id</code> visibility rule reads the row&#39;s id from it, so a caller passing
@@ -362,7 +399,7 @@ bucket and codebase (#4845). It can&#39;t reach the app&#39;s functions, data, r
 claims or default resources by any route the two pre-tag reviews found. Every
 script that writes to a host now checks that host&#39;s marker by one rule. Off-site
 backups are encrypted, and <code>/cachedQuery</code> no longer trusts SHA-1.</p>
-<h3 id="upgrading-a-host-2">Upgrading a host</h3>
+<h3 id="upgrading-a-host-3">Upgrading a host</h3>
 <ul>
 <li><strong>Action:</strong> deploy functions (<code>bun run deploy</code>, after <code>bun run backup</code>).
 That is all an existing host needs: with no <code>HOST_*</code> settings, it stays where
@@ -471,7 +508,7 @@ rule is now a closed set, refused at install and refused again when an
 installed manifest is compiled. Four holes in published versions are closed
 (below), the rate limit can no longer be dodged by naming another address,
 and the rooms host gets per-member rates and connection caps.</p>
-<h3 id="upgrading-a-host-3">Upgrading a host</h3>
+<h3 id="upgrading-a-host-4">Upgrading a host</h3>
 <p>Run <code>bun run deploy</code> (functions changed; rules and hosting did not, but the
 whole set is the safe path), after <code>bun run backup</code>.</p>
 <ul>
@@ -911,7 +948,7 @@ beside it, at <code>/token</code> and when an <code>/authorize</code> request st
 consent page shows both. Tokens minted before this keep exactly what they
 were approved with: mint a new one to list.</li>
 </ul>
-<h3 id="upgrading-a-host-4">Upgrading a host</h3>
+<h3 id="upgrading-a-host-5">Upgrading a host</h3>
 <p>Run <code>bun run deploy</code> (or deploy functions, rules <strong>and hosting</strong>: this release
 changes all three).</p>
 <ul>
@@ -1015,7 +1052,7 @@ via <code>/stored</code>. Hosting now sandboxes <code>/blob/**</code> and <code>
 <li><strong>Social previews:</strong> <code>og:url</code> and <code>og:image</code> are absolute; a post&#39;s fallback
 image finds Markdown images, not only <code>&lt;img&gt;</code>; <code>twitter:card</code> is set.</li>
 </ul>
-<h3 id="upgrading-a-host-5">Upgrading a host</h3>
+<h3 id="upgrading-a-host-6">Upgrading a host</h3>
 <p><strong>Deploy <code>storage.rules</code> and hosting too</strong> (<code>firebase deploy --only storage,hosting</code>), before installing a manifest that declares an area.</p>
 <ul>
 <li><strong>Behaviour change — direct reads are now an ALLOWLIST.</strong> The old default rule

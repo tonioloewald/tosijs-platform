@@ -36,12 +36,12 @@
   <meta property="og:description" content="Numbered, dated architectural decisions: why the platform is shaped the way it is." />
   <meta property="og:url" content="https://service-compris.tosijs.net/DECISIONS/" />
   <meta name="twitter:card" content="summary" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Decisions","description":"Numbered, dated architectural decisions: why the platform is shaped the way it is.","url":"https://service-compris.tosijs.net/DECISIONS/","inLanguage":"en","dateModified":"2026-12-08T20:45:17+02:00","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Decisions","description":"Numbered, dated architectural decisions: why the platform is shaped the way it is.","url":"https://service-compris.tosijs.net/DECISIONS/","inLanguage":"en","dateModified":"2026-12-08T23:36:08+02:00","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
   <link rel="icon" href="service-compris.png" />
 <script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="no-code"</script>
 </head>
 <body>
-  <tosi-doc-system docs="docs.json?v=e2173db96df5" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
+  <tosi-doc-system docs="docs.json?v=c2311cf0e8a0" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
   <article class="doc-content" data-doc="DECISIONS.md">
 <!--{"pin": "bottom", "order": 2, "description": "Numbered, dated architectural decisions: why the platform is shaped the way it is."}-->
 
@@ -214,6 +214,21 @@ time, carry the entry with the code.</p>
 <tr>
 <td><a href="#d31">D31</a></td>
 <td>Avoid shared hosts: a production host has a project of its own, or is its project&#39;s only backend; a shared host (low-risk or development only) runs as its own service account</td>
+<td>this repo</td>
+</tr>
+<tr>
+<td><a href="#d32">D32</a></td>
+<td>Link previews: a manifest names a page route and the stored procedure that describes it, and the platform writes the tags</td>
+<td>this repo</td>
+</tr>
+<tr>
+<td><a href="#d33">D33</a></td>
+<td>A signed-in device signs in another by QR code (pairing), and a person can end every session</td>
+<td>this repo</td>
+</tr>
+<tr>
+<td><a href="#d34">D34</a></td>
+<td>A person is not a sign-in: sign-ins are a person&#39;s ways in, and what a person has (authority on the host, each app&#39;s records) are separate holdings, removed separately</td>
 <td>this repo</td>
 </tr>
 </tbody></table>
@@ -1059,6 +1074,201 @@ record is per host (D31 keeps production hosts to one per project).</li>
 and <code>endSessions</code>, BETA.md §5d). The app&#39;s pages and screens are the app&#39;s.</li>
 </ul>
 <p>Board: #4840.</p>
+<h2 id="d34">D34</h2>
+<p><strong>A person is not a sign-in: a sign-in is one of a person&#39;s ways in, and what a person has
+(authority on the host, each app&#39;s records) are separate holdings, each removed on its own.</strong>
+<em>(2026-12-08, owner)</em></p>
+<ul>
+<li><p><strong>The mistake it corrects:</strong> the platform took the Firebase uid to be the person and their
+account at once. A site owner who also used the podcast app couldn&#39;t delete their library (403):
+deleting it meant deleting the sign-in that carried the host&#39;s configurator role. 0.8.0 patched
+that case (#4982: a role holder&#39;s records go, the sign-in stays), on top of the mistake. Deleting
+the library still ends every session of the owner&#39;s sign-in, and deletion decides by asking
+whether the uid holds a role, an exception every new thing hung on a uid would need again.
+Google&#39;s accounts and IAM make the same mistake. That is why handing a Cloud project to someone
+else drags a person&#39;s addresses and data along or forces a shared login (owner: &quot;it shows the
+seams in their design&quot;).</p>
+</li>
+<li><p><strong>The words</strong> (after Taligent&#39;s taxonomy, the owner&#39;s choice):</p>
+<ul>
+<li>a <strong>person</strong> is the platform&#39;s record that some sign-ins and some holdings go together: a level
+of indirection between a sign-in and an &quot;account&quot;, under an id the platform makes, never a
+sign-in&#39;s. It may be anonymous (owner: &quot;A person can be anonymous or merely a level of
+indirection between a sign in and an &#39;account&#39;&quot;). It needs no name, address or other personal
+detail, and holds none itself: a person made by a purchase has none at all. Whatever
+identifies someone lives in their sign-ins and in apps&#39; records, so deleting those leaves
+nothing about them behind.</li>
+<li>a <strong>sign-in</strong> is a way a person proves who they are: a Firebase user (a Google sign-in, an email
+link), or a dev or guest identity on other hosts. It is one person&#39;s, and a person has as many
+as they like.</li>
+<li><strong>holdings</strong> are the things associated with a person: authority on the host (roles), each app&#39;s
+records, entitlements, purchase claims, the account token.</li>
+<li><strong>&quot;account&quot; is not a platform entity.</strong> It survives as an app&#39;s word for that app&#39;s holdings for
+a person (what App Review means by deleting an account), and as the manifest&#39;s <code>account</code> key,
+which declares that a collection&#39;s rows belong to people.</li>
+</ul>
+</li>
+<li><p><strong>A person has many sign-ins; a sign-in has one person (person -&lt; sign-in, one to many).</strong> A
+person may hold authority and no app records (a WordPress admin who never writes a post), app
+records and no authority (nearly everyone), or both, and none implies another. Two people never
+share a sign-in: that is the shared login this exists to avoid.</p>
+</li>
+<li><p><strong>Rows belong to a person.</strong> The field a manifest&#39;s <code>account</code> names holds a person id. Rules
+(#4449) compare it to the caller&#39;s person, which a request finds from its sign-in (one lookup,
+cached briefly, as session ends are). A procedure sees the caller&#39;s person beside the sign-in.</p>
+</li>
+<li><p><strong>Authority belongs to persons (person -&lt; role).</strong> A role document names persons, never a
+sign-in. Binding roles to sign-ins is Google Cloud&#39;s mistake: a person&#39;s grants scatter across
+their addresses, and handing over authority means handing over a credential. Role documents stay
+writable only by the owner (D4); no app can create, change or delete one. D33&#39;s refusal stands:
+a person holding a role can&#39;t approve a pairing.</p>
+</li>
+<li><p><strong>A sign-in holds nothing; it is a way to act as its person.</strong> Whoever adds a sign-in to a
+person can act as them, so person and sign-in records are written only by the platform&#39;s
+sign-in paths, never through <code>/doc</code> or by an app, and adding a sign-in to a person who holds a
+role needs what a move needs (below): one of their sign-ins proven within the last few minutes,
+the new one proven, and a record.</p>
+</li>
+<li><p><strong>A strong role is used only from sign-ins its person has authorised for it.</strong> Part of each
+role&#39;s definition is whether a weak sign-in (any of the person&#39;s sign-ins not authorised for
+authority) may exercise it, and <strong>the default is no</strong> (owner, 2026-12-08). The owner&#39;s case: a
+forgotten throwaway address attached for listening, then taken over, must not reach the site.</p>
+<ul>
+<li><strong>Adding a sign-in gives it the person&#39;s holdings,</strong> and the roles that allow weak sign-ins,
+never the strong ones;</li>
+<li><strong>authorising a sign-in for authority is a deliberate act:</strong> a passkey (or, the first time,
+the strongest sign-in the person has), fresh, recorded. Withdrawing it is one step;</li>
+<li><strong>the platform&#39;s roles:</strong> author and editor allow weak sign-ins, so signing in by email link
+is still useful for writing; owner, configurator, developer and admin don&#39;t (admin reaches all
+the data). A host can make any role stricter, and loosen admin, never owner, configurator or
+developer. A new role, a host&#39;s or an app&#39;s, is strong until it says otherwise;</li>
+<li><strong>a purchase sign-in is never authorised:</strong> a signed purchase record proves a purchase, not
+who is presenting it, and a copied one works until it lapses. So a purchase attaches to the
+person&#39;s usual self and carries their holdings, and no strong role. Refusing to attach it to a
+person who holds a role would repeat the original mistake the other way round (owner: &quot;I
+wouldn&#39;t be allowed to create an account ... associated with my usual email address&quot;);</li>
+<li>levels still apply on top: an authorised sign-in must also be strong enough for the role;</li>
+<li>this is not sign-in -&lt; role: the grant is one, on the person, so a handover still moves it
+between persons, and losing a sign-in never loses the role (another is authorised).</li>
+</ul>
+</li>
+<li><p><strong>Roles and acts can need a level of sign-in.</strong> The person holds the role; a request acts with
+it only when the way it signed in is strong enough, so an inbox or a text message alone never
+administers a host. A level can be required by a role (every use of it), by a platform act
+(assigning roles, handing a host over, approving an install, adding a sign-in to a role holder),
+or by a manifest&#39;s access rule or procedure, approved with the rest of the manifest. Owner: &quot;I
+might not be allowed to assign new privileges if I sign in via phone sms loop but only full 2FA
+passkey.&quot; This is the one thing binding roles to sign-ins half gets right (an admin grant on a
+work account with a second factor; owner: &quot;kind of, but not really&quot;), without scattering a
+person&#39;s grants across their addresses. The levels, weakest first:</p>
+<ol>
+<li><strong>paired:</strong> a session another device handed over (D33);</li>
+<li><strong>basic:</strong> one thing proven: an inbox (Firebase&#39;s email link or password, which its token
+doesn&#39;t tell apart, or the platform&#39;s emailed code) or a phone (a text message);</li>
+<li><strong>provider:</strong> an identity provider (Google, Apple, Microsoft, GitHub), a basic sign-in with a
+text message as its second factor, or an App Store purchase the platform verified (owner: &quot;it&#39;s
+either coming from Apple or Google who aren&#39;t exactly incompetent&quot;). A purchase is a sign-in:
+the platform makes a sign-in for it, and the same purchase on another device (a restore)
+reaches the same person. No App Attest for iOS (owner: &quot;Apple pretty much has its ecosystem
+locked down&quot;). A Google Play purchase&#39;s level is decided when Play Billing is built;</li>
+<li><strong>two-factor:</strong> a second factor that isn&#39;t a text message (an authenticator app);</li>
+<li><strong>passkey:</strong> a passkey the platform verified itself. It is the one level a relayed sign-in page
+can&#39;t use. Firebase can&#39;t see a passkey, so the platform runs that step.</li>
+</ol>
+<p>Separately, <strong>fresh</strong> means proven within the last few minutes, for the acts that change
+authority. A custom token the platform mints records how and when it was earned in claims of its
+own, as <code>tosijs_minted_at</code> does, since Firebase calls every one <code>custom</code>. A role the request
+can&#39;t act with is withheld, not lost, and the platform says which and why, so an app can ask for
+the stronger sign-in.</p>
+</li>
+<li><p><strong>What a person owns is for the rules to say, not the platform.</strong> Whether a post belongs to its
+author or to the site, or a library to a household, is a manifest&#39;s call: its <code>account</code>
+declaration, its access rules, its procedures. The platform has no opinion, and removes only
+holdings that are declared. Authority over the host comes only from role documents, made by the
+claim (D16) or the owner, never from an app.</p>
+</li>
+<li><p><strong>An app removes its own holdings; it never deletes a person.</strong> An app&#39;s &quot;delete my account&quot;
+removes that app&#39;s holdings for the person: its rows, entitlements and account token, with
+purchase claims released (keeping their refund memory). It touches no other app&#39;s records, no
+authority and no session. The person and their sign-ins go only when they hold nothing else (no
+role document names them, and no other app&#39;s declared holding remains); then their sessions end
+and the sessions-ended record is kept, as now. An app never deletes a sign-in on its own. #4982&#39;s
+role check becomes this general rule. Ending every session (<code>end-all</code>) is a security action, so it
+covers all of a person&#39;s sign-ins.</p>
+</li>
+<li><p><strong>A sign-in stays with its person; moving one is suspect.</strong> A sign-in has no person record until
+its person first holds something (a row, an entitlement, a claim or a role). So a person, signed
+in, can add a new sign-in by proving it (an email code, or a pairing approved from their own
+device) without moving anything. Removing one is allowed while another remains. Moving a sign-in
+that already has a person lets whoever holds it act as someone else, so the platform treats a
+move as an attack until shown otherwise:</p>
+<ul>
+<li>never automatic: no joining by a matching email address, or by anything else;</li>
+<li>refused when either person holds a role: authority changes only through role documents;</li>
+<li>only with the sign-in proven within the last few minutes, while the person receiving it is
+signed in;</li>
+<li>its sessions end, and the move is recorded.</li>
+</ul>
+<p>Joining two persons who both have data (the owner&#39;s two libraries) is a deliberate, recorded
+operation, not built yet. What becomes of their rows is for each app&#39;s rules.</p>
+</li>
+<li><p><strong>Handing a host over moves authority only.</strong> The role document comes to name the new owner, a
+person, approved by the current owner and recorded; the old owner is removed or stays as a second
+owner. The operator&#39;s recovery path (D16) finishes it when the old owner can&#39;t be reached. No
+sign-in, data, password or address changes hands, and nobody else&#39;s holdings are touched.</p>
+</li>
+<li><p><strong>A purchase made before any sign-in</strong> (#4975) makes a person whose one sign-in is the purchase,
+holding the claim. Other sign-ins (an email) are added later.</p>
+</li>
+<li><p><strong>Migration:</strong> each existing uid with holdings becomes a person with that one sign-in, under a
+fresh id; the rows naming the uid are rewritten, and each role document&#39;s sign-ins become their
+persons. Reusing the uid as the person id would let code that still compares against a uid pass
+for old persons and fail only for new ones. It is cheap now:
+loewald.com has no app records, and the podcast host has few. A breaking change for hosts, with a
+migration script: 0.9.0.</p>
+</li>
+<li><p><strong>Also decided</strong> (owner, 2026-12-08, as proposed):</p>
+<ul>
+<li>fresh person ids, with a migration (above);</li>
+<li>an invitation (a role document naming a contact, as today) is accepted by the first sign-in
+that proves the address: the role document then names that sign-in&#39;s person, made if need be,
+and from then on the role goes with the person, not the address. Today any sign-in proving the
+address gets the role, on every request;</li>
+<li>a person record is made when the person first holds something (above);</li>
+<li>&quot;an app&quot;, for holdings, is one installed manifest, and the account token and each purchase
+claim belong to one;</li>
+<li>dev identities on the local host are persons, so tests exercise the model; rooms guests are
+not (they hold nothing);</li>
+<li>a person may be anonymous, and Firebase&#39;s anonymous sign-in, which proves nothing but a
+device, is not a way into a person (D33: an app keeps its data on the device until a real
+sign-in or a purchase). Owner: &quot;Agreed on personhood.&quot;</li>
+</ul>
+</li>
+<li><p><strong>Open, with defaults</strong> (sign-in levels; owner to confirm):</p>
+<ul>
+<li>assigning or removing roles and handing a host over need <strong>passkey</strong>, fresh. So each host&#39;s
+owner registers a passkey before giving anyone a role;</li>
+<li>owner, configurator and developer need <strong>provider</strong> or better (each can change rules, roles or
+the code a host serves); every other role, any level. A host can raise a requirement in its own
+configuration, never lower it below the platform&#39;s;</li>
+<li>adding a sign-in to a role holder needs <strong>fresh</strong>; so does adding a passkey: a person&#39;s first
+at the best level they have, later ones by passkey. Lost passkeys are recovered by the
+operator&#39;s path (D16), which proves datastore access;</li>
+<li>D33&#39;s refusal to let a role holder approve a pairing may be relaxed once levels exist, since a
+paired session would carry no role that needs a level;</li>
+<li>a purchase the host has recorded revoked (a refund, from the store&#39;s notifications) signs no
+one in.</li>
+</ul>
+</li>
+<li><p><strong>Lands in:</strong> this repo (the person and sign-in records and their lookup, role documents naming
+persons, the claim ceremony, role resolution and sign-in levels, account deletion, entitlements,
+purchase claims,
+the account token, <code>end-all</code> across a person&#39;s sign-ins, the manifest&#39;s <code>account</code> field, BETA.md
+§5d). An app&#39;s rows change only by the migration; an app whose
+procedures compare a row to the caller&#39;s uid moves to the person id.</p>
+</li>
+</ul>
+<p>Board: #5007, #4982, #4975, #4449.</p>
 
   </article>
   <nav class="doc-nav" aria-label="Documentation">

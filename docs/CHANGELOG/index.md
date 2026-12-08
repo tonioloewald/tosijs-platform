@@ -2,6 +2,47 @@
 
 # Changelog
 
+## 0.8.1 — 2026-12-08
+
+A patch for one failure mode: **a document too big for Firestore now fails
+gracefully, on every store.** Firestore refuses a document over 1 MiB, and any
+one string (or bytes value) over 1,048,487 bytes. Before this nothing checked
+first: the write reached Firestore and the caller saw a 500, while SQLite and
+memory stored any size, so a test or a local host passed what production
+refused (#5052).
+
+### Upgrading a host
+
+- **Action:** deploy (`bun run backup`, then `bun run deploy`). Nothing to
+  configure.
+- **`/doc` and `/docs` answer 413 `too-large`** for such a write, naming the
+  limit (and, for a `POST` or `PUT`, the size), and nothing in the request
+  lands. A `PATCH`'s refusal never states the merged size, which includes
+  stored fields the writer may not be able to read. That is not a secrecy
+  promise: as with any size limit, someone who probes can still work the size
+  out from which writes are accepted and which are refused. The size is what would
+  be stored, stamps and all, counted by Firestore's storage-size rules: a
+  `PATCH` counts the stored document it merges into, and a sequenced commit
+  counts its `_seq`.
+- **Breaking, for local hosts only: SQLite and memory stores refuse the same
+  documents** (the local host, `serve:local`, and the tests). A write over the
+  limit that a local-only host used to store is now refused; documents it
+  already holds can still be read. `import:local` skips such a document and
+  lists it, instead of storing it: decoding a backup can make a value bigger
+  than Firestore stored it (bytes become base64). It ships in a patch because it refuses only
+  what Firestore always refused: no production host changes behaviour except a
+  500 becoming a 413, and a local host that stored such a document had already
+  diverged from the production it stands in for.
+- **`cachedQuery` answers a response too big to cache uncached,** instead of
+  failing it with a misleading "not valid JSON". Under 1 MB of JSON can be over
+  1 MiB stored, because a short number takes 8 bytes.
+
+### The npm package
+
+No change to its exports or to `WriteOutcome`: the size check runs where the
+host commits, not in the pipeline, so the published rejection reasons are the
+same as 0.8.0's.
+
 ## 0.8.0 — 2026-12-08
 
 Apps can sign people in and out the way phones expect: **QR pairing** signs a
