@@ -2,6 +2,208 @@
 
 # Changelog
 
+## 0.8.0 — 2026-12-08
+
+Apps can sign people in and out the way phones expect: **QR pairing** signs a
+website in from a phone that is already signed in (D33), the sign-in email
+carries a link as well as the code, and an account can be **deleted from inside
+the app** (App Review 5.1.1(v)). A manifest can give a page route a **link
+preview** that its own stored procedure describes (D32). And an install link
+alone no longer shows what it would install.
+
+### Upgrading a host
+
+- **Action:** deploy (`bun run backup`, then `bun run deploy`).
+- **A new public function, `preview`** (D32). Every host gets it; it answers
+  only routes a manifest declares, and 503 without `SITE_HOST`. Its request log
+  is excluded at the project's `_Default` sink by the predeploy hook, beside
+  `outbound`'s, so gcloud must be signed in as a project owner.
+- **`end-all` and `delete-account` are live on every host,** with no setting:
+  any signed-in person can end all their sessions, or delete their account
+  (one holding a role keeps its role and sign-in). Pairing needs `SIGNIN_PAIR_PAGE`, the
+  sign-in link `SIGNIN_LINK_PAGE`.
+- **Sign-in codes last five minutes,** not ten: an app that says "10 minutes"
+  should change its copy.
+- **`outbound`, `run` and `preview` run with 1 GiB and at most 16 requests at
+  once**, for a whole feed's worst case: a cost change for hosts that use them.
+- **A host whose Hosting is its app's (`HOST_SITE=none`):** `claim.js` and
+  `install-manifest.js` now send people to the functions' address
+  (`…cloudfunctions.net`), which must be in Authentication > Settings >
+  Authorized domains for Google sign-in to work there (#4848).
+- **A manifest field the host doesn't know is now refused** (0.8.0 review F4).
+  Every manifest that installs today uses known fields; a misspelled one that
+  used to be ignored will now say so.
+- **The `/feed` header rule** (below) takes effect with a Hosting deploy.
+
+### Security
+
+All are in the platform's host code (`functions/`, `firebase.json`), not in the
+npm package; a host is fixed by deploying. Advisory: GHSA-5482-6h7g-ggw9 (DNS
+rebinding); the others are recorded here.
+
+- **Server-side fetches of a caller's URL connect to the address that was
+  checked (#4881).** `/outbound` and `/cachedQuery` resolved a name to check it
+  was public, then `fetch` resolved it again to connect, so a name answering
+  public, then private (DNS rebinding) could reach loopback or the private
+  network. Each hop now connects through `http(s).request` with a lookup pinned
+  to the checked address; TLS still verifies the certificate against the name.
+  Affected: 0.4.0 to 0.7.0 (`/cachedQuery`, for a caller with a role); 0.7.0
+  (`/outbound`). **Action:** deploy functions.
+- **An install link alone showed what it would install.** The approval page
+  showed every procedure's source, collection rule and capability (bundle id,
+  Apple ID) to anyone holding the link, and links get forwarded, synced and
+  unfurled. Until a configurator signs in it now shows only the library's name,
+  version and confirmation code; the details come from a configurator-only
+  `details` action, and the review pack needs a configurator's ID token too.
+  Affected: 0.4.0 to 0.7.0. **Action:** deploy functions.
+- **A storage area's `_id` rule could be bypassed on `/blob` (#4888).** A read
+  rule with an `_id` leaf (`neq`, `absent`) passed any row reaching it without
+  an address, and `/blob` judged a file's metadata without one, so `_id neq
+  private` hid a row on `/doc` but still signed its file's read (and `_id eq`
+  refused bytes it should have served). Affected: 0.3.0 to 0.7.0, a storage
+  area whose read rule uses an `_id` leaf. **Action:** deploy functions.
+- **A parked upgrade of a revoked library served the revoked version again
+  (#4898).** Re-posting a manifest that needed approval to a revoked grant set
+  it to `pending`, which is served, with nothing approved. It now stays revoked
+  until the upgrade is approved. Affected: 0.2.0 to 0.7.0. **Action:** deploy
+  functions.
+- **Email sign-in's takeover of an unverified account left a window to re-link
+  a provider (#4910).** The account is now disabled and its sessions revoked
+  before it is stripped, the strip is checked once more, and it is enabled
+  last. Each takeover logs one line (the uid and what was removed, never the
+  address; #4914). Affected: 0.7.0. **Action:** deploy functions.
+- **A `/feed` rewrite to `outbound` could be read cross-origin (#4893).**
+  Hosting replaces a function's headers with its own, and the site-wide rule
+  sends `Access-Control-Allow-Origin: *`. `firebase.json` now has a later
+  `/feed` rule naming an origin no page has; an app with its own Hosting config
+  must not send a wildcard for `/feed` either (BETA.md §5c). Affected: any 0.7.0
+  host that added BETA §5c's `/feed` rewrite. **Action:** Hosting deploy, or
+  the app's own header rule.
+
+### The npm package
+
+- `CollectionConfig` gains `derived`, the fields a transform fills:
+  `runWritePipeline` checks the caller's content with them not required (their
+  types still are) and the whole schema again after the transform (#4875).
+  Additive: a config without it behaves as before.
+- `decideRead` passes the metadata's `_path`, so an `_id` rule judges a file at
+  its metadata address (#4888).
+- No breaking change.
+
+### Added
+
+- **Link previews (D32, #4937).** A manifest's `previews` names a page route
+  and a stored procedure that describes it; a host's Hosting rewrites the route
+  to the new `preview` function, which answers the site's own page (its `/`,
+  since `cleanUrls` redirects `/index.html`) with Open Graph tags (escaped,
+  https images only, og:url from `SITE_HOST`). The page read carries a marker
+  the function refuses, so a site that sends `/` to it can't make it loop.
+  Anything short of a preview is the plain page. A preview's procedure must
+  admit `public` and hold only `outbound` capabilities. Its request log is
+  excluded at the sink, as `/outbound`'s is. A plain page whose reason may pass
+  (a feed that didn't answer, a failed run) is cached for 30 seconds, not five
+  minutes, and preview's own instances load the procedure engine as they start
+  (#4960: the first preview of a cold instance took 4.3 s of its 6).
+- **Pairing: sign in another device by QR code (D33).** `POST /signin`
+  gains `pair`, `inspect`, `approve` and `redeem` (three minutes, single use,
+  a `redeem` secret only the requesting page holds, wrong codes limited per
+  approver) and `end-all` (every session of the caller's account, and any
+  approved pairing not yet redeemed). A person's sign-in only: an agent's token
+  can't approve or end sessions, and an account holding a role on the host
+  can't approve a pairing (the role would go with the session). Every token the
+  platform mints carries a `tosijs_minted_at` claim, and `end-all` records when
+  it ran, so a token minted, or a pairing approved, before it can't start a
+  session afterwards; another instance may honour an older token for up to 10
+  seconds. Proving an email address that sits unverified on an account ends its
+  earlier sessions the same way. The record is per host. Off unless the host
+  sets `SIGNIN_PAIR_PAGE`.
+- **Delete an account from inside the app (#4982; App Review 5.1.1(v)).**
+  `POST /signin { action: "delete-account", confirm: true }` ends every
+  session, deletes the account's rows in installed collections that declare
+  the new `account` field and in entitlement collections, its account token
+  and approved pairings, releases its purchase claims (keeping their refund
+  memory), and deletes the account. A person's sign-in only; an account holding
+  a role on the host keeps what gives the role (its role document and sign-in)
+  and loses everything else: `{ deleted: true, kept: ["roles"] }`.
+  Adding, changing or removing a collection's `account` in an upgrade waits for
+  approval, since it changes what deletion removes.
+- **A sign-in link (#4840).**
+  With `SIGNIN_LINK_PAGE` set, the sign-in email also carries
+  `<page>#email=…&code=…`: the same code, in the fragment, which the app's page
+  sends to `verify`. Codes now last five minutes, not ten.
+- **`feedItem` (D32):** a procedure holding an `outbound` capability reads a
+  feed through it, with every check `/outbound` makes, and gets the show's and
+  one item's title and image. Link previews and `/run` use it.
+- **A decision's reason.** The approval page has an optional "Why" box (your
+  notes, or a second reviewer's verdict, up to 20,000 characters), sent with
+  Install or Deny and kept in the host's install log with the decision. A
+  signed-in configurator's denial is logged now too; an anonymous one still
+  stops the install and logs nothing, since proposing and denying need no
+  credentials. The direct `POST /install` takes `reason` as well.
+- **Install approval: the proposer explains, and a review pack goes to a second
+  reviewer (#4921).** A procedure or capability may carry a `description`, shown
+  on the approval page as the proposer's words, beside the platform's own
+  statement of what that capability can do. Rewording it needs no approval.
+  "Copy review pack" copies one Markdown document for another LLM or reviewer:
+  the manifest, every procedure's source and description, the platform's rules,
+  references and a review prompt, with the proposer's text fenced as data. Also
+  at `GET /install?action=review&request=<id>` while the request is pending.
+- **A host can be its app's backend in the app's project (#4905, D31).**
+  `HOST_SITE=none` on its own (provisioner: `--profile platform --site none`)
+  is a host that owns the project's database, bucket and codebase and leaves
+  Hosting to the app: it deploys platform functions, rules and indexes, never a
+  site, and binds no site function or secret.
+- **Copy Link in the blog's post editor:** once a post is saved, its menu copies
+  the post's address, published or not (an unpublished post isn't listed, but
+  anyone with the link can read it).
+- **The scaffolder checks gcloud** is installed and signed in, since every
+  functions deploy needs it (#4911).
+
+### Changed
+
+- The App Store verifier's own dependencies (jsonwebtoken, jsrsasign,
+  node-fetch) are pinned inside its tree with `overrides`, as the library
+  itself is; with no lockfile they used to resolve afresh on every deploy (#4894).
+- The provisioner refuses `--shared` for a new host (D31, #4906). Existing
+  shared hosts re-provision and deploy as before.
+- The provisioner refuses a flag it doesn't know, and `--help` prints its flags
+  (it used to run a dry run for the default alias).
+- The provisioner turns on email/password sign-in only for the platform's own
+  test sandboxes (the full profile). A platform host's project, whose sign-in
+  settings are its owner's, gets it only with `--test-password-signin` (#4905).
+- The provisioner recognises a host converting from shared mode to owning its
+  project, and its dry run reports instead of failing where a real run would
+  first create the default bucket (#4905).
+- `claim.js` and `install-manifest.js` send people to the functions' address
+  on a host whose Hosting is its app's (#4848; see Upgrading a host).
+
+### Fixed
+
+- A collection's schema may require a field its `derive` fills (#4875). The
+  schema was checked on the caller's content before the derive ran, so such a
+  write was refused unless the caller sent the field itself. Now the derived
+  fields aren't required of the caller (their types still are), and the whole
+  schema is checked again after the derive.
+- `/run` picks its status from what happened, not from the error's text, which
+  a procedure's author writes (#4885). 503 (with Retry-After) only when a
+  capability reports it could not finish; 400 only when the VM refused the
+  input before spending fuel; any other failure is 422.
+- `/outbound` judges a body on its first 4 KB and cancels a non-feed there,
+  instead of reading up to `maxBytes` first, and its function gets 1 GiB and at
+  most 16 requests at once, the memory for its worst case (20 MB each) (#4880).
+  Takes effect on the next functions deploy.
+- The provisioner created a project's default Storage bucket in `US` whatever
+  the database's location (#4905). It now goes beside the `(default)` database
+  (nam5 → US, eur3 → EU, a region → that region); `--bucket-location` must
+  agree. A default bucket's location is permanent, so check an existing one.
+- A compressed body that stalled or reset hung a server-side fetch past its
+  timeout, and a cancelled one left its socket open (0.8.0 review F1).
+- Link previews' feed scanner took quadratic time on a hostile feed, so one
+  anonymous link could stall a preview instance for minutes; and its cache kept
+  whole feeds in memory (0.8.0 review B1, F3). In no tagged release, but a host
+  deploying main between 2026-12-07 (0d11c93) and 2026-12-08 (d213390) ran it.
+  **Action:** deploy functions.
+
 ## 0.7.0 — 2026-12-06
 
 A manifest can carry code: **stored procedures**, ajs run on tjs-lang's VM with

@@ -8,7 +8,8 @@ identity. Nobody hands over a secret, and nobody deploys a function per feature.
 
 As of 0.2.0 this runs in production: tosijs-virta's host and loewald.com. Every
 flow below is verified end to end against a real deployed host on each change
-(`scripts/verify-*.js`, six ceremonies, 94 assertions). Read
+(`scripts/verify-*.js`, seven ceremonies; they need password sign-in, so run
+them on a throwaway host provisioned with `--test-password-signin`). Read
 [What is NOT ready](#what-is-not-ready) before you design around something.
 
 (The file keeps the name BETA.md because other projects link to it.)
@@ -67,8 +68,24 @@ When sharing really is needed, the host runs as a service account of its own,
 limited to its own database and bucket. That isn't built yet, so the
 provisioner will refuse a new shared host until it is.
 
+**An app's backend, in the app's project.** When an app's clients use only
+Auth and the host, the host can simply be that project's host. It owns the
+default database, bucket and functions codebase, and leaves Hosting to the app:
+
+```bash
+bun scripts/provision-sandbox.js --alias <host> --project <app's project> --profile platform \
+  --site none --functions-region <region> --apply
+```
+
+That records `HOST_SITE=none` (alone, beside `HOST_REGION`). The host then
+deploys only the platform's functions, our rules and indexes on its database,
+and no site, and its source binds no site function and declares no secrets.
+The app's Hosting reaches the platform's pages (`/install`, `/claim`,
+`/authorize`, `/feed`) through its own rewrites.
+
 For a low-risk or development host, it can go into a Firebase project an app
-already uses, so the app's own sign-ins are the host's. It must not deploy over
+already uses, so the app's own sign-ins are the host's. The provisioner refuses
+`--shared` for a new host (D31, #4906); an existing shared host re-provisions. It must not deploy over
 the app. Our rules are deny-all and would cut off the app's clients. And a
 `--force` deploy deletes every function in its codebase, and every index in its
 database, that its source doesn't name. So a shared host owns its own of each:
@@ -271,6 +288,15 @@ Rules worth knowing before you write one:
   empty field. With `"required": true`, `principal` refuses a write that would
   leave the field empty: a byline must name someone. Each op takes only its
   own keys, so a misspelled one is refused at install, not ignored.
+  - **The schema may require a derived field.** The caller's content is
+    checked with the derived fields not required (their types still are),
+    and the whole schema is checked again on what the derive filled.
+- **`account` names the field that holds a row's account uid** (`"account":
+  "owner"`), so the rows go when that account is deleted (`delete-account`,
+  §5d). Declared, never guessed: a field that only records who created a shared
+  row must not take the row with it. Not on storage areas yet.
+  Adding, changing or removing it in an upgrade waits for approval, since it
+  changes what deleting an account removes.
 - **Which rows a role sees is a `visible` rule** on its `read` or `list`:
   `{"field": "tags", "op": "includes", "value": "public"}`, combined with
   `all`/`any`. Put `"principal": "uid"` in place of `value` to compare a row to
@@ -325,14 +351,32 @@ command line does not hold it. It **proposes** the manifest (no credentials),
 and you approve it in the browser:
 
 1. Check the page's **confirmation code** matches your terminal. That is what
-   stops a link someone sent you being approved by reflex.
-2. Read what the manifest declares: every collection, grant, limit and
-   capability is listed.
-3. **Sign in to review.** The host answers with a dry run: new install or
-   upgrade, from which version, or exactly why it would be refused. Nothing has
-   changed yet.
-4. **Install.** The host installs the manifest *it stored when you proposed
-   it*, as you. The command line prints the outcome.
+   stops a link someone sent you being approved by reflex. Until you sign in,
+   the page shows only the library's name, version and this code: the link
+   alone reveals nothing of what it would install, wherever it gets forwarded.
+2. **Sign in to review**, as the host's configurator. The page then shows
+   what the manifest declares: every collection, grant, limit and capability,
+   and each procedure's source in full. Beside each capability, the page says
+   what this host actually lets it do. Any `description` the proposer wrote is
+   shown as their words, not checked. Then the host answers with a dry run:
+   new install or upgrade, from which version, or exactly why it would be
+   refused. Nothing has changed yet.
+   - **A second opinion:** "Copy review pack" copies one Markdown document to
+     paste into another LLM or send to a reviewer. It holds the manifest, each
+     procedure's source and description, the platform's rules, reference
+     links and a suggested review prompt, and nothing of the host's. The
+     proposer's text sits in fences it can't close, under a warning that it is
+     data, not instructions. The same document is at
+     `GET /install?action=review&request=<id>` with a configurator's ID token,
+     while the request is pending.
+3. Decide.
+4. **Install** or **Deny**, with an optional **Why**: your notes, or the
+   second reviewer's verdict pasted in. The host keeps it in its install log
+   with the decision, so the record says why a version was refused, not only
+   that it was (`GET /docs?p=install-log`, as a configurator or owner). A
+   denial is logged when you deny signed in as a configurator; anyone holding
+   the link may deny, which stops the install but logs nothing. On install, the host installs the manifest *it stored when you
+   proposed it*, as you, and the command line prints the outcome.
 
 A proposal lasts ten minutes and is single-use. Anyone can propose; only a
 configurator can approve, and denying needs no sign-in.
@@ -652,6 +696,9 @@ Your site then calls
   - one public URL per call, on port 80 or 443;
   - every address the name resolves to must be public, and each redirect is
     checked again: at most 5, 10 s a hop;
+  - the connection goes to the address that was checked, so a name that
+    answers public, then private, can't slip between the check and the fetch
+    (DNS rebinding);
   - `host` (optional) pins it to one host.
   - never a URL carrying a user name or password.
   - **every redirect answers to the same rules as the URL asked for:** the
@@ -685,6 +732,11 @@ Your site then calls
   - Reach it same-origin through a Hosting rewrite:
     `{"source": "/feed", "function": {"functionId": "outbound", "region": "<the host's region>"}}`.
     That works from the app's own site when the host shares its project.
+  - **Check your Hosting headers.** Hosting replaces a function's headers with
+    its own, so a site-wide `Access-Control-Allow-Origin: *` rule would make
+    `/feed` readable from any site. This repo's `firebase.json` has a later
+    `/feed` rule that overrides it with an origin no page has; an app with its
+    own Hosting config needs the same, or no CORS rule covering `/feed`.
   - An answer anyone could have had is cacheable at the CDN (`public,
     max-age=300, s-maxage=900`).
 - **No record:**
@@ -713,7 +765,7 @@ people in with a code sent to their email:
 
 ```js
 await fetch(`${functionsBase}/signin`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ action: 'send', email }) })                 // → { sent: true, expiresInSeconds: 600 }
+  body: JSON.stringify({ action: 'send', email }) })                 // → { sent: true, expiresInSeconds: 300 }
 const { customToken } = await (await fetch(`${functionsBase}/signin`, { method: 'POST',
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({ action: 'verify', email, code }) })).json()
@@ -722,8 +774,16 @@ await signInWithCustomToken(auth, customToken)
 
 The session is an ordinary one: its ID token carries the address, verified, so
 roles resolve as for any signed-in person.
-- **The code:** six digits, good once, for 10 minutes, with 5 tries. At most 5
+- **The code:** six digits, good once, for 5 minutes, with 5 tries. At most 5
   codes an hour go to one address.
+- **A link, too** (when the host sets `SIGNIN_LINK_PAGE`): the email also
+  carries `<page>#email=<address>&code=<code>`, for signing in on the device
+  that opens it. Your page reads the fragment and calls `verify` with them, as
+  if they were typed: the same code, the same five tries, used up either way.
+  The fragment is never sent to a server or in a Referer, so the code stays out
+  of request logs, CDN caches and scripts' referrers. Have the page ask for a
+  tap ("Sign in as …") before it calls `verify`: mail scanners open links, and
+  some run the page.
 - **What's stored:** only a salted hash of the code, under a hash of the
   address.
 - **No account oracle:** `send` answers the same whether or not the address
@@ -742,8 +802,89 @@ roles resolve as for any signed-in person.
     <email>` prints the latest. **Not for real users:** anyone with the
     datastore can read their codes. A real provider comes before sign-in ships.
   - `SIGNIN_APP_NAME=<name>` (optional) names the app in the email's subject.
+  - `SIGNIN_LINK_PAGE=https://<your site>/code` (optional) is the page that
+    completes a sign-in from the link: an https URL with no query or fragment.
+    Without it, the email carries the code alone.
 - **The functions' identity:** it mints tokens with the functions' service
   account, which the provisioner already lets sign (step 5c).
+
+### Sign in another device by QR code (pairing, D33)
+
+A device that is signed in signs in another: the new one shows a QR code (and
+an eight-character code for typing), the signed-in one approves, and the new
+one has a session for the same account. Set `SIGNIN_PAIR_PAGE=https://<your
+site>/pair` (the page your QR opens) in `functions/.env.<alias>`; pairing is off
+without it. It needs no email sender.
+
+```js
+// The new device (signed out):
+const { key, code, redeem, link } = await post({ action: 'pair' })  // show link as a QR, and code
+// … poll every ~2 s with what only this page holds:
+const r = await post({ action: 'redeem', key, redeem })  // 202 { pending }, 200 { customToken }, or 410
+// The signed-in device (with its ID token), from the QR's #k=<key> or the typed code:
+await post({ action: 'inspect', key })   // → { requester: { device: "Safari on macOS", at }, expiresInSeconds }
+await post({ action: 'approve', key })   // → { approved: true }; or { code: "K7F2-9QXM" } for either
+```
+
+- **Three secrets:** `key` (in the QR) and `code` let a signed-in person
+  approve; `redeem` never leaves the page that asked, so a photographed QR or a
+  read-out code can't take the session. Only hashes are stored.
+- **Three minutes, once:** approved once, redeemed once, then gone.
+- **Guessing is bounded:** wrong codes count against the approver's account,
+  ten an hour; a code is one in 2^40. A client starts at most ten pairings a
+  minute.
+- **A person approves, never an agent:** a capability token (§6) can't inspect,
+  approve or end sessions, since approving would make a scoped token a whole
+  session. Nor can an account holding a role on the host (owner, configurator…):
+  the role would go with the session to whatever screen showed the code. Sign
+  in on that device yourself instead.
+- **Your approve screen is the defence against phishing.** A hostile site can
+  show a genuine pairing QR. Show `requester.device` and the time, say "only
+  approve a sign-in you just started, on a screen in front of you", and approve
+  only on a tap.
+- **Sign out everywhere:** `{ action: "end-all" }`, signed in as a person, ends
+  every session of the account at once, this device's included (every request
+  checks revocation), and any approved pairing not yet redeemed. Tokens the
+  platform mints (pairing, an emailed code) carry a `tosijs_minted_at` claim,
+  and `end-all` records when it ran, so a token minted, or a pairing approved,
+  before it can't start a session after it. Proving an email address that sits
+  unverified on an account ends its earlier sessions the same way.
+  - **What's left:** another instance may honour a token from before the end
+    for up to 10 seconds (role resolution caches the record); pairing approval
+    and redeem read it fresh, so that can't become a lasting session.
+  - **Per host:** the record is this host's. A second host in the same project
+    keeps its own, so ending sessions on one doesn't reach the other's minted
+    tokens (D31 keeps production hosts to one per project).
+  - Ending one device alone is not built yet.
+
+### Delete an account from inside the app
+
+App Review (5.1.1(v)) requires that an app which creates accounts lets people
+delete them from inside it. `POST /signin { action: "delete-account", confirm:
+true }`, with the person's ID token, answers `{ deleted: true }`:
+
+1. every session of the account ends, so no other device writes meanwhile;
+2. its rows go: in every installed collection that declares `account`, and in
+   every entitlement capability's collection. Its account token and approved
+   pairings go too;
+3. its **purchase claims are released, not deleted:** each keeps what it knows
+   of refunds, so a refunded purchase claimed again by a new account is not
+   granted, and the store's later notifications for it find no account;
+4. the account itself is deleted. No recent sign-in is needed.
+
+- **A person's sign-in, never an agent's token.** An account holding a role
+  on the host (owner, configurator…) keeps what gives the role, its role
+  document and the sign-in it names, and loses everything else; the answer is
+  `{ deleted: true, kept: ["roles"] }`, so the app can say the sign-in stays.
+  A host can't lose its owner this way.
+- **`confirm: true`** is required: it can't be undone.
+- **Finishing a partial run:** if it stops partway (500), sign in again and
+  delete again. What is gone stays gone.
+- **What it doesn't cover:** rows in collections that don't declare `account`,
+  and files in storage areas.
+- **What it keeps:** a record of when the account's sessions ended
+  (`system:sessions-ended/<uid>`: the uid and a time, nothing else), so a sign-in
+  token minted before the deletion can't recreate the account.
 
 ---
 
@@ -810,6 +951,11 @@ A whole working example, with its tests, is `functions/src/procedures/procedures
   changed procedure (source, capabilities, `invoke`, fuel) waits for approval of
   exactly that content, like an added capability; until then the old one runs.
   Changing only the tests needs no approval.
+- **Explain it:** an optional `description` (plain text, up to 2000
+  characters) on a procedure or a capability says what it is for. The approval
+  page and the review pack show it as the proposer's words, beside the
+  platform's own statement of what the capability can do. It changes nothing
+  the code does, so rewording it needs no approval.
 
 **The App Store flow:**
 
@@ -888,6 +1034,67 @@ The atoms:
 - **Sandbox purchases** (TestFlight) arrive with `environment: "Sandbox"`. List
   only `"Production"` to refuse them, or let the procedure decide from the
   facts.
+
+## 5f. Link previews for a page route
+
+A link to your app pasted into Messages, Slack and the like shows the site's own
+card, because crawlers don't run JavaScript. A **link preview** (D32) lets a
+route show what it points at: your procedure says what, and the host writes the
+tags into your site's own page.
+
+1. **Tell the host where its site is:** `SITE_HOST=<your site's host name>` in
+   `functions/.env.<alias>`. The page is the site's `/`, read without following
+   redirects: your static `index.html`, which Hosting serves there before any
+   rewrite (`/`, not `/index.html`, which `cleanUrls` redirects). Don't rewrite
+   `/` to the preview function: it refuses its own page read (508), so the
+   preview would be a 502, never a loop.
+2. **Declare the route** in your manifest, naming a procedure:
+
+   ```json
+   "previews": { "/play": { "procedure": "myapp:preview", "description": "Episode cards" } },
+   "procedures": {
+     "myapp:preview": {
+       "source": "function preview({ input, caller }) { … }",
+       "capabilities": ["myapp:feeds"],
+       "invoke": [{ "role": "public" }],
+       "tests": [ … ]
+     }
+   }
+   ```
+
+   The procedure must admit `public` (it runs for whoever asks for the page, as
+   nobody in particular) and may hold only `outbound` capabilities: a page view
+   reads and never writes.
+3. **Rewrite the route** to the function in your Hosting config, ahead of `**`:
+   `{ "source": "/play", "function": { "functionId": "preview", "region": "<the host's region>" } }`.
+
+- **The procedure** gets `{ path, query }`, the query's values as strings
+  (absent ones absent), and returns `{ title, description?, image? }`, or
+  anything without a title (`{}`) for no preview. The host trims and caps the
+  text, keeps the image only when it is https, escapes everything, and sets
+  og:url to the page's own address. `twitter:card` is `summary`.
+- **`feedItem({ url, id })`** reads a feed through the outbound capability, with
+  every check `/outbound` makes, and answers the show and the item with that id
+  (an RSS guid, an Atom id): `{ show: { title, image }, item: { title, image } }`;
+  `{ show, item: null, reason: "no-such-item" }`; or
+  `{ show: null, item: null, reason }` with `refused`, `limited`,
+  `unreachable`, `not-a-feed` or `too-large`. A feed on the capability's refuse
+  list is never read, so it is your private-feed rule here too. At most two
+  calls a run; feeds are cached for ten minutes.
+- **In tests,** `given.feedItem` supplies the answers, in that shape. A URL the
+  capability refuses answers `refused` without one, and a test can't make it
+  answer anything else.
+- **ajs notes:** assign a helper's result before using it (`let at = clock(t)`),
+  and there is no `Number()`: `q.t * 1` converts a string.
+- **What's served:** the preview, cached by the CDN for an hour. Anything short
+  of one is the plain page, unchanged, for five minutes: no such route, a
+  procedure that fails or returns no title, a feed that won't read, a client
+  over the rate limit, or no answer within six seconds. Never an error page or a
+  redirect. Without SITE_HOST, the function answers 503.
+- **No record:** the function's request log is excluded at the project's log
+  sink, as `/outbound`'s is, and it logs the route and the procedure, never the
+  query.
+- **Two manifests** declaring one route serve neither preview.
 
 ---
 

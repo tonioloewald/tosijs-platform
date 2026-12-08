@@ -10,14 +10,15 @@ without a cloud.
 npm install service-compris
 ```
 
-> **0.7.0.** Two things live here. The **npm package**'s root import is the pure decision kernel:
+> **0.8.0.** Two things live here. The **npm package**'s root import is the pure decision kernel:
 > RBAC, a write pipeline, role resolution and file-storage decisions, with no I/O and no vendor
 > (`service-compris/assets`, the asset manager, is the one part with a DOM). The **repository** is a
 > host you can deploy onto a blank Firebase project, claim without anyone handing you a secret,
-> install a library onto from a JSON manifest (stored procedures included), store files in, and give an agent its own scoped identity. Two
+> install a library onto from a JSON manifest (stored procedures and link previews included), store files in, sign people in to
+> (an emailed code or link, or a QR code from a signed-in phone) and let them delete their accounts, and give an agent its own scoped identity. Two
 > production hosts run it: tosijs-virta's and loewald.com. Start at **[BETA.md](https://service-compris.tosijs.net/BETA)** (the
-> host walkthrough, including what is deliberately not ready yet). Upgrading a host from 0.6.0:
-> see "Upgrading a host" in the [CHANGELOG](https://service-compris.tosijs.net/CHANGELOG)'s 0.7.0 entry. Orientation for agents:
+> host walkthrough, including what is deliberately not ready yet). Upgrading a host from 0.7.0:
+> see "Upgrading a host" in the [CHANGELOG](https://service-compris.tosijs.net/CHANGELOG)'s 0.8.0 entry. Orientation for agents:
 > [llms.txt](https://service-compris.tosijs.net/llms.txt).
 
 ## What the npm package actually is

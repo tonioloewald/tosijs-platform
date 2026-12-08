@@ -2,6 +2,29 @@
 
 Newest first. Facts, not analysis (tosijs-coding-practices releasing.md step 10).
 
+## 0.8.0 — 2026-12-08
+
+- Went well: four features the consumer asked for mid-release (link previews,
+  QR pairing, account deletion, a sign-in link) were each designed with the
+  owner first (D32, D33) and verified live on the sandbox before the consumer
+  wired its side. The owner's own review question (should an install link show
+  the proposal before sign-in?) found a real exposure going back to 0.4.0.
+- Didn't: B1, a quadratic scanner on anonymous input: the fourth recurrence of
+  that class (#5008 is the class gate). The session-end mechanism drew four
+  findings in a row (M2, F2, FB2, R1) before its single redeem-side check
+  settled it; each fix was right and still left a door the next review found.
+  An edit of mine crossed the consumer's deploy from the shared checkout; it
+  redeployed from the commit.
+- Surprised: two security fixes' ranges were wider than the review guessed
+  (#4898 back to 0.2.0, #4888 to 0.3.0), found by checking against the tags.
+  `cleanUrls` redirects `/index.html`, which the sandbox check (a GitHub Pages
+  site) couldn't show.
+- Friction: three review passes (full, then two scoped) for one release, each
+  over code written after the last; running each in a pinned worktree kept
+  their bases fixed while fixes continued on main.
+- Cycle: B1 blocked; its remediation held, and both re-reviews found majors in
+  code they hadn't seen before (FB2, R1), not in the B1 fix itself.
+
 ## 0.7.0 — 2026-12-06
 
 - Went well: the owner's design question (a bespoke App Store endpoint, or stored ajs) was

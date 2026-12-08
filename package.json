@@ -1,6 +1,6 @@
 {
   "name": "service-compris",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Service compris — the decision layer of a backend: RBAC, a write pipeline, and role resolution. The root import has no I/O and no vendor; service-compris/assets is an asset manager for the browser.",
   "keywords": [
     "rbac",

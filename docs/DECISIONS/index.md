@@ -900,3 +900,81 @@ as a service account of its own.** *(2026-12-06, owner)*
 - **Lands in:** this repo (provisioner, deploy, BETA.md "Sharing a project with an app").
 
 Board: #4905, #4906.
+
+## D32
+**Link previews: a manifest names a page route and the stored procedure that describes it, and the
+platform writes the tags.** *(2026-12-07, owner)*
+
+- **What:** `previews: { "/play": { "procedure": "<ns:name>" } }`. A host's Hosting rewrites the
+  route to the `preview` function, which answers the site's own `index.html` with Open Graph tags,
+  so a link pasted into Messages or Slack shows what it points at (crawlers run no JavaScript).
+  First use: a podcast app's shared episodes (#4937).
+- **Generic, not podcast code (D28):** which query parameters mean what, and "from 12:34", are the
+  app's, in its manifest, approved like any code. It also gives the blog a way to declare its own
+  previews later, instead of the core code that writes them in `prefetch` today.
+- **The procedure** is the app's ajs (D30), called as the public caller with `{ path, query }`
+  (query values as text), returning `{ title, description?, image? }`. It must admit `public` and
+  may hold only `outbound` capabilities: a page view reads and never writes (D10, D23: SSR is
+  public by construction).
+- **Feeds are read by the host.** `feedItem`, a new atom of the `outbound` kind, reads through the
+  capability with every check `/outbound` makes (the access rules for the caller, the refuse list,
+  the host pin, the per-host limit, the size cap) and parses with a host scanner, as markdown is a
+  host capability in D23. So a feed `/outbound` won't read, a preview won't either: an app's
+  private-feed rule is its refuse list.
+- **The platform writes the page:** the site's own `/` from `https://<SITE_HOST>/` (configured,
+  never taken from the request; `/` because Hosting's `cleanUrls` redirects `/index.html`), every
+  value escaped, the image https only, og:url from SITE_HOST plus the request's path and query.
+  Anything short of a preview is the plain page: never an error page, never a redirect. The page
+  read carries a marker the function refuses, so a site that sends `/` to it cannot make it call
+  itself.
+- **No record of what was previewed:** the request log is excluded at the project's sink, as
+  `/outbound`'s is, and the code logs the route and procedure, never the query.
+- **A route is not approved on its own.** It names a procedure that is approved by content and
+  that anyone can already call through `/run`, so it adds nothing that procedure couldn't already
+  do. Two installed manifests claiming one route serve neither.
+- **Exposure:** anyone can make the host read a public feed by crafting a link. That is what an
+  app's public `/feed` already allows, under the same per-host limit, plus a feed cache and per-URL
+  CDN caching.
+- **Lands in:** this repo (`functions/src/preview/`, `feedItem` in `procedures/atoms.ts`, BETA.md
+  "Link previews"). The app's manifest and its Hosting rewrite are the app's.
+
+Board: #4937.
+
+## D33
+**A signed-in device signs in another by QR code (pairing), and a person can end every session of
+their account.** *(2026-12-07, owner, given in the podcast app's session and relayed)*
+
+- **What:** `POST /signin` gains `pair`, `inspect`, `approve` and `redeem`: the new device asks
+  and shows a QR (a link carrying `key`) and an eight-character code; a signed-in device inspects
+  (which browser, when) and approves; the new device, polling with a `redeem` secret only it holds,
+  gets a custom token for the approver's account, once. And `end-all` ends every session of the
+  caller's account. First use: the podcast app's Cloud sign-in (owner: "Go to the website. Tap sign
+  in. Shows a QR code. Use it on your phone and it signs into the site for you.").
+- **The secrets:** `key` (256 bits) and the code (40 bits, Crockford base32) approve; `redeem`
+  (256 bits) redeems and never leaves the requester, so seeing the QR is not enough. Hashes only;
+  180 seconds; single use at each step. Wrong codes count against the approver's account, ten an
+  hour. Pairing is off unless the host names its QR page (`SIGNIN_PAIR_PAGE`).
+- **A person, never an agent:** inspect, approve and end-all refuse a capability token (§6, the
+  token endpoint). Approving with one would turn a scoped token into a whole session.
+- **Phishing is the residual risk,** as in every QR sign-in (WhatsApp Web): a hostile site relays a
+  real QR and hopes for an approval. The defence is the app's approve screen (the requester's device
+  and time, a plain warning, a deliberate tap). The platform shows the device coarsely ("Safari on
+  macOS") and keeps no user agent or address; it has no location to offer.
+- **No platform device accounts.** An app with no account yet keeps its data on the device (the
+  owner: "we can live entirely off local storage"); its first account comes from Firebase's own
+  email-link sign-in, and email addresses reach accounts only verified. The platform's own `send` /
+  `verify` codes (#4840) stay for hosts that use them.
+- **Ending one device** (a device claim in each token, checked when roles resolve) is phase 2.
+- **Owner's decisions after the 0.8.0 review** (2026-12-08): an account holding a role on the host
+  can't approve a pairing (its role would go with the session, and a phishing site can show a
+  genuine QR); `end-all` also ends approved pairings not yet redeemed; and every token the platform
+  mints carries a `tosijs_minted_at` claim, `end-all` (and account deletion, and an email takeover)
+  records when it ran, and a token minted, or a pairing approved, before that is refused. That
+  closes the hour a custom token stays exchangeable after its sessions are revoked, the part
+  revocation alone couldn't reach. Role resolution reads the record through a 10 s cache, so another
+  instance may honour an older token that long; pairing approval and redeem read it fresh. The
+  record is per host (D31 keeps production hosts to one per project).
+- **Lands in:** this repo (`functions/src/pairing.ts`, `/signin`, the identity port's `tokenFor`
+  and `endSessions`, BETA.md §5d). The app's pages and screens are the app's.
+
+Board: #4840.

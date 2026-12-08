@@ -36,12 +36,12 @@
   <meta property="og:description" content="Stand up a host on a blank Firebase project, claim it, write a manifest and install it." />
   <meta property="og:url" content="https://service-compris.tosijs.net/BETA/" />
   <meta name="twitter:card" content="summary" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Getting started","description":"Stand up a host on a blank Firebase project, claim it, write a manifest and install it.","url":"https://service-compris.tosijs.net/BETA/","inLanguage":"en","dateModified":"2026-12-06T15:12:58+02:00","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Getting started","description":"Stand up a host on a blank Firebase project, claim it, write a manifest and install it.","url":"https://service-compris.tosijs.net/BETA/","inLanguage":"en","dateModified":"2026-12-08T20:45:17+02:00","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
   <link rel="icon" href="../service-compris.png" />
 <script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="no-code"</script>
 </head>
 <body>
-  <tosi-doc-system docs="../docs.json?v=68e959f47062" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
+  <tosi-doc-system docs="../docs.json?v=e2173db96df5" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
   <article class="doc-content" data-doc="BETA.md">
 <!--{"title": "Getting started", "pin": "top", "order": 1, "description": "Stand up a host on a blank Firebase project, claim it, write a manifest and install it."}-->
 
@@ -51,7 +51,8 @@ this repo onto it, claim it, install a library, and give an agent its own
 identity. Nobody hands over a secret, and nobody deploys a function per feature.</p>
 <p>As of 0.2.0 this runs in production: tosijs-virta&#39;s host and loewald.com. Every
 flow below is verified end to end against a real deployed host on each change
-(<code>scripts/verify-*.js</code>, six ceremonies, 94 assertions). Read
+(<code>scripts/verify-*.js</code>, seven ceremonies; they need password sign-in, so run
+them on a throwaway host provisioned with <code>--test-password-signin</code>). Read
 <a href="#what-is-not-ready">What is NOT ready</a> before you design around something.</p>
 <p>(The file keeps the name BETA.md because other projects link to it.)</p>
 <hr>
@@ -97,8 +98,20 @@ runtime service account and logs are shared (see the end of this section).
 When sharing really is needed, the host runs as a service account of its own,
 limited to its own database and bucket. That isn&#39;t built yet, so the
 provisioner will refuse a new shared host until it is.</p>
+<p><strong>An app&#39;s backend, in the app&#39;s project.</strong> When an app&#39;s clients use only
+Auth and the host, the host can simply be that project&#39;s host. It owns the
+default database, bucket and functions codebase, and leaves Hosting to the app:</p>
+<pre><code class="language-bash" data-highlighted>bun scripts/provision-sandbox.js <span class="token parameter variable">--alias</span> <span class="token operator">&lt;</span>host<span class="token operator">></span> <span class="token parameter variable">--project</span> <span class="token operator">&lt;</span>app's project<span class="token operator">></span> <span class="token parameter variable">--profile</span> platform <span class="token punctuation">\</span>
+  <span class="token parameter variable">--site</span> none --functions-region <span class="token operator">&lt;</span>region<span class="token operator">></span> <span class="token parameter variable">--apply</span>
+</code></pre>
+<p>That records <code>HOST_SITE=none</code> (alone, beside <code>HOST_REGION</code>). The host then
+deploys only the platform&#39;s functions, our rules and indexes on its database,
+and no site, and its source binds no site function and declares no secrets.
+The app&#39;s Hosting reaches the platform&#39;s pages (<code>/install</code>, <code>/claim</code>,
+<code>/authorize</code>, <code>/feed</code>) through its own rewrites.</p>
 <p>For a low-risk or development host, it can go into a Firebase project an app
-already uses, so the app&#39;s own sign-ins are the host&#39;s. It must not deploy over
+already uses, so the app&#39;s own sign-ins are the host&#39;s. The provisioner refuses
+<code>--shared</code> for a new host (D31, #4906); an existing shared host re-provisions. It must not deploy over
 the app. Our rules are deny-all and would cut off the app&#39;s clients. And a
 <code>--force</code> deploy deletes every function in its codebase, and every index in its
 database, that its source doesn&#39;t name. So a shared host owns its own of each:</p>
@@ -269,7 +282,17 @@ schema uses one, the install is refused rather than accepted-and-unenforced.</li
 <code>required</code>) and <code>constant</code> (<code>to</code>, <code>value</code>). All but <code>constant</code> fill only an
 empty field. With <code>&quot;required&quot;: true</code>, <code>principal</code> refuses a write that would
 leave the field empty: a byline must name someone. Each op takes only its
-own keys, so a misspelled one is refused at install, not ignored.</li>
+own keys, so a misspelled one is refused at install, not ignored.<ul>
+<li><strong>The schema may require a derived field.</strong> The caller&#39;s content is
+checked with the derived fields not required (their types still are),
+and the whole schema is checked again on what the derive filled.</li>
+</ul>
+</li>
+<li><strong><code>account</code> names the field that holds a row&#39;s account uid</strong> (<code>&quot;account&quot;: &quot;owner&quot;</code>), so the rows go when that account is deleted (<code>delete-account</code>,
+§5d). Declared, never guessed: a field that only records who created a shared
+row must not take the row with it. Not on storage areas yet.
+Adding, changing or removing it in an upgrade waits for approval, since it
+changes what deleting an account removes.</li>
 <li><strong>Which rows a role sees is a <code>visible</code> rule</strong> on its <code>read</code> or <code>list</code>:
 <code>{&quot;field&quot;: &quot;tags&quot;, &quot;op&quot;: &quot;includes&quot;, &quot;value&quot;: &quot;public&quot;}</code>, combined with
 <code>all</code>/<code>any</code>. Put <code>&quot;principal&quot;: &quot;uid&quot;</code> in place of <code>value</code> to compare a row to
@@ -317,14 +340,34 @@ command line does not hold it. It <strong>proposes</strong> the manifest (no cre
 and you approve it in the browser:</p>
 <ol>
 <li>Check the page&#39;s <strong>confirmation code</strong> matches your terminal. That is what
-stops a link someone sent you being approved by reflex.</li>
-<li>Read what the manifest declares: every collection, grant, limit and
-capability is listed.</li>
-<li><strong>Sign in to review.</strong> The host answers with a dry run: new install or
-upgrade, from which version, or exactly why it would be refused. Nothing has
-changed yet.</li>
-<li><strong>Install.</strong> The host installs the manifest <em>it stored when you proposed
-it</em>, as you. The command line prints the outcome.</li>
+stops a link someone sent you being approved by reflex. Until you sign in,
+the page shows only the library&#39;s name, version and this code: the link
+alone reveals nothing of what it would install, wherever it gets forwarded.</li>
+<li><strong>Sign in to review</strong>, as the host&#39;s configurator. The page then shows
+what the manifest declares: every collection, grant, limit and capability,
+and each procedure&#39;s source in full. Beside each capability, the page says
+what this host actually lets it do. Any <code>description</code> the proposer wrote is
+shown as their words, not checked. Then the host answers with a dry run:
+new install or upgrade, from which version, or exactly why it would be
+refused. Nothing has changed yet.<ul>
+<li><strong>A second opinion:</strong> &quot;Copy review pack&quot; copies one Markdown document to
+paste into another LLM or send to a reviewer. It holds the manifest, each
+procedure&#39;s source and description, the platform&#39;s rules, reference
+links and a suggested review prompt, and nothing of the host&#39;s. The
+proposer&#39;s text sits in fences it can&#39;t close, under a warning that it is
+data, not instructions. The same document is at
+<code>GET /install?action=review&amp;request=&lt;id&gt;</code> with a configurator&#39;s ID token,
+while the request is pending.</li>
+</ul>
+</li>
+<li>Decide.</li>
+<li><strong>Install</strong> or <strong>Deny</strong>, with an optional <strong>Why</strong>: your notes, or the
+second reviewer&#39;s verdict pasted in. The host keeps it in its install log
+with the decision, so the record says why a version was refused, not only
+that it was (<code>GET /docs?p=install-log</code>, as a configurator or owner). A
+denial is logged when you deny signed in as a configurator; anyone holding
+the link may deny, which stops the install but logs nothing. On install, the host installs the manifest <em>it stored when you
+proposed it</em>, as you, and the command line prints the outcome.</li>
 </ol>
 <p>A proposal lasts ten minutes and is single-use. Anyone can propose; only a
 configurator can approve, and denying needs no sign-in.</p>
@@ -714,6 +757,9 @@ Without an <code>access</code> rule, nobody.</li>
 <li>one public URL per call, on port 80 or 443;</li>
 <li>every address the name resolves to must be public, and each redirect is
 checked again: at most 5, 10 s a hop;</li>
+<li>the connection goes to the address that was checked, so a name that
+answers public, then private, can&#39;t slip between the check and the fetch
+(DNS rebinding);</li>
 <li><code>host</code> (optional) pins it to one host.</li>
 <li>never a URL carrying a user name or password.</li>
 <li><strong>every redirect answers to the same rules as the URL asked for:</strong> the
@@ -752,6 +798,11 @@ origin&#39;s page cannot read the answer.<ul>
 <li>Reach it same-origin through a Hosting rewrite:
 <code>{&quot;source&quot;: &quot;/feed&quot;, &quot;function&quot;: {&quot;functionId&quot;: &quot;outbound&quot;, &quot;region&quot;: &quot;&lt;the host&#39;s region&gt;&quot;}}</code>.
 That works from the app&#39;s own site when the host shares its project.</li>
+<li><strong>Check your Hosting headers.</strong> Hosting replaces a function&#39;s headers with
+its own, so a site-wide <code>Access-Control-Allow-Origin: *</code> rule would make
+<code>/feed</code> readable from any site. This repo&#39;s <code>firebase.json</code> has a later
+<code>/feed</code> rule that overrides it with an origin no page has; an app with its
+own Hosting config needs the same, or no CORS rule covering <code>/feed</code>.</li>
 <li>An answer anyone could have had is cacheable at the CDN (<code>public, max-age=300, s-maxage=900</code>).</li>
 </ul>
 </li>
@@ -779,7 +830,7 @@ response lists it under <code>unenforced</code>.</li>
 redirect can&#39;t happen, but <code>signInWithCustomToken</code> can. So a host can sign
 people in with a code sent to their email:</p>
 <pre><code class="language-js" data-highlighted><span class="token keyword">await</span> <span class="token function">fetch</span><span class="token punctuation">(</span><span class="token template-string"><span class="token template-punctuation string">`</span><span class="token interpolation"><span class="token interpolation-punctuation punctuation">${</span>functionsBase<span class="token interpolation-punctuation punctuation">}</span></span><span class="token string">/signin</span><span class="token template-punctuation string">`</span></span><span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">method</span><span class="token operator">:</span> <span class="token string">'POST'</span><span class="token punctuation">,</span> <span class="token literal-property property">headers</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token string-property property">'Content-Type'</span><span class="token operator">:</span> <span class="token string">'application/json'</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
-  <span class="token literal-property property">body</span><span class="token operator">:</span> <span class="token constant">JSON</span><span class="token punctuation">.</span><span class="token function">stringify</span><span class="token punctuation">(</span><span class="token punctuation">{</span> <span class="token literal-property property">action</span><span class="token operator">:</span> <span class="token string">'send'</span><span class="token punctuation">,</span> email <span class="token punctuation">}</span><span class="token punctuation">)</span> <span class="token punctuation">}</span><span class="token punctuation">)</span>                 <span class="token comment">// → { sent: true, expiresInSeconds: 600 }</span>
+  <span class="token literal-property property">body</span><span class="token operator">:</span> <span class="token constant">JSON</span><span class="token punctuation">.</span><span class="token function">stringify</span><span class="token punctuation">(</span><span class="token punctuation">{</span> <span class="token literal-property property">action</span><span class="token operator">:</span> <span class="token string">'send'</span><span class="token punctuation">,</span> email <span class="token punctuation">}</span><span class="token punctuation">)</span> <span class="token punctuation">}</span><span class="token punctuation">)</span>                 <span class="token comment">// → { sent: true, expiresInSeconds: 300 }</span>
 <span class="token keyword">const</span> <span class="token punctuation">{</span> customToken <span class="token punctuation">}</span> <span class="token operator">=</span> <span class="token keyword">await</span> <span class="token punctuation">(</span><span class="token keyword">await</span> <span class="token function">fetch</span><span class="token punctuation">(</span><span class="token template-string"><span class="token template-punctuation string">`</span><span class="token interpolation"><span class="token interpolation-punctuation punctuation">${</span>functionsBase<span class="token interpolation-punctuation punctuation">}</span></span><span class="token string">/signin</span><span class="token template-punctuation string">`</span></span><span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">method</span><span class="token operator">:</span> <span class="token string">'POST'</span><span class="token punctuation">,</span>
   <span class="token literal-property property">headers</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token string-property property">'Content-Type'</span><span class="token operator">:</span> <span class="token string">'application/json'</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
   <span class="token literal-property property">body</span><span class="token operator">:</span> <span class="token constant">JSON</span><span class="token punctuation">.</span><span class="token function">stringify</span><span class="token punctuation">(</span><span class="token punctuation">{</span> <span class="token literal-property property">action</span><span class="token operator">:</span> <span class="token string">'verify'</span><span class="token punctuation">,</span> email<span class="token punctuation">,</span> code <span class="token punctuation">}</span><span class="token punctuation">)</span> <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">json</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
@@ -788,8 +839,16 @@ people in with a code sent to their email:</p>
 <p>The session is an ordinary one: its ID token carries the address, verified, so
 roles resolve as for any signed-in person.</p>
 <ul>
-<li><strong>The code:</strong> six digits, good once, for 10 minutes, with 5 tries. At most 5
+<li><strong>The code:</strong> six digits, good once, for 5 minutes, with 5 tries. At most 5
 codes an hour go to one address.</li>
+<li><strong>A link, too</strong> (when the host sets <code>SIGNIN_LINK_PAGE</code>): the email also
+carries <code>&lt;page&gt;#email=&lt;address&gt;&amp;code=&lt;code&gt;</code>, for signing in on the device
+that opens it. Your page reads the fragment and calls <code>verify</code> with them, as
+if they were typed: the same code, the same five tries, used up either way.
+The fragment is never sent to a server or in a Referer, so the code stays out
+of request logs, CDN caches and scripts&#39; referrers. Have the page ask for a
+tap (&quot;Sign in as …&quot;) before it calls <code>verify</code>: mail scanners open links, and
+some run the page.</li>
 <li><strong>What&#39;s stored:</strong> only a salted hash of the code, under a hash of the
 address.</li>
 <li><strong>No account oracle:</strong> <code>send</code> answers the same whether or not the address
@@ -807,10 +866,88 @@ the uid, such as its account token, stay with the account.)</li>
 in the host&#39;s database, where <code>bun scripts/read-outbox.js --alias &lt;host&gt; --to &lt;email&gt;</code> prints the latest. <strong>Not for real users:</strong> anyone with the
 datastore can read their codes. A real provider comes before sign-in ships.</li>
 <li><code>SIGNIN_APP_NAME=&lt;name&gt;</code> (optional) names the app in the email&#39;s subject.</li>
+<li><code>SIGNIN_LINK_PAGE=https://&lt;your site&gt;/code</code> (optional) is the page that
+completes a sign-in from the link: an https URL with no query or fragment.
+Without it, the email carries the code alone.</li>
 </ul>
 </li>
 <li><strong>The functions&#39; identity:</strong> it mints tokens with the functions&#39; service
 account, which the provisioner already lets sign (step 5c).</li>
+</ul>
+<h3 id="sign-in-another-device-by-qr-code-pairing-d33">Sign in another device by QR code (pairing, D33)</h3>
+<p>A device that is signed in signs in another: the new one shows a QR code (and
+an eight-character code for typing), the signed-in one approves, and the new
+one has a session for the same account. Set <code>SIGNIN_PAIR_PAGE=https://&lt;your site&gt;/pair</code> (the page your QR opens) in <code>functions/.env.&lt;alias&gt;</code>; pairing is off
+without it. It needs no email sender.</p>
+<pre><code class="language-js" data-highlighted><span class="token comment">// The new device (signed out):</span>
+<span class="token keyword">const</span> <span class="token punctuation">{</span> key<span class="token punctuation">,</span> code<span class="token punctuation">,</span> redeem<span class="token punctuation">,</span> link <span class="token punctuation">}</span> <span class="token operator">=</span> <span class="token keyword">await</span> <span class="token function">post</span><span class="token punctuation">(</span><span class="token punctuation">{</span> <span class="token literal-property property">action</span><span class="token operator">:</span> <span class="token string">'pair'</span> <span class="token punctuation">}</span><span class="token punctuation">)</span>  <span class="token comment">// show link as a QR, and code</span>
+<span class="token comment">// … poll every ~2 s with what only this page holds:</span>
+<span class="token keyword">const</span> r <span class="token operator">=</span> <span class="token keyword">await</span> <span class="token function">post</span><span class="token punctuation">(</span><span class="token punctuation">{</span> <span class="token literal-property property">action</span><span class="token operator">:</span> <span class="token string">'redeem'</span><span class="token punctuation">,</span> key<span class="token punctuation">,</span> redeem <span class="token punctuation">}</span><span class="token punctuation">)</span>  <span class="token comment">// 202 { pending }, 200 { customToken }, or 410</span>
+<span class="token comment">// The signed-in device (with its ID token), from the QR's #k=&lt;key> or the typed code:</span>
+<span class="token keyword">await</span> <span class="token function">post</span><span class="token punctuation">(</span><span class="token punctuation">{</span> <span class="token literal-property property">action</span><span class="token operator">:</span> <span class="token string">'inspect'</span><span class="token punctuation">,</span> key <span class="token punctuation">}</span><span class="token punctuation">)</span>   <span class="token comment">// → { requester: { device: "Safari on macOS", at }, expiresInSeconds }</span>
+<span class="token keyword">await</span> <span class="token function">post</span><span class="token punctuation">(</span><span class="token punctuation">{</span> <span class="token literal-property property">action</span><span class="token operator">:</span> <span class="token string">'approve'</span><span class="token punctuation">,</span> key <span class="token punctuation">}</span><span class="token punctuation">)</span>   <span class="token comment">// → { approved: true }; or { code: "K7F2-9QXM" } for either</span>
+</code></pre>
+<ul>
+<li><strong>Three secrets:</strong> <code>key</code> (in the QR) and <code>code</code> let a signed-in person
+approve; <code>redeem</code> never leaves the page that asked, so a photographed QR or a
+read-out code can&#39;t take the session. Only hashes are stored.</li>
+<li><strong>Three minutes, once:</strong> approved once, redeemed once, then gone.</li>
+<li><strong>Guessing is bounded:</strong> wrong codes count against the approver&#39;s account,
+ten an hour; a code is one in 2^40. A client starts at most ten pairings a
+minute.</li>
+<li><strong>A person approves, never an agent:</strong> a capability token (§6) can&#39;t inspect,
+approve or end sessions, since approving would make a scoped token a whole
+session. Nor can an account holding a role on the host (owner, configurator…):
+the role would go with the session to whatever screen showed the code. Sign
+in on that device yourself instead.</li>
+<li><strong>Your approve screen is the defence against phishing.</strong> A hostile site can
+show a genuine pairing QR. Show <code>requester.device</code> and the time, say &quot;only
+approve a sign-in you just started, on a screen in front of you&quot;, and approve
+only on a tap.</li>
+<li><strong>Sign out everywhere:</strong> <code>{ action: &quot;end-all&quot; }</code>, signed in as a person, ends
+every session of the account at once, this device&#39;s included (every request
+checks revocation), and any approved pairing not yet redeemed. Tokens the
+platform mints (pairing, an emailed code) carry a <code>tosijs_minted_at</code> claim,
+and <code>end-all</code> records when it ran, so a token minted, or a pairing approved,
+before it can&#39;t start a session after it. Proving an email address that sits
+unverified on an account ends its earlier sessions the same way.<ul>
+<li><strong>What&#39;s left:</strong> another instance may honour a token from before the end
+for up to 10 seconds (role resolution caches the record); pairing approval
+and redeem read it fresh, so that can&#39;t become a lasting session.</li>
+<li><strong>Per host:</strong> the record is this host&#39;s. A second host in the same project
+keeps its own, so ending sessions on one doesn&#39;t reach the other&#39;s minted
+tokens (D31 keeps production hosts to one per project).</li>
+<li>Ending one device alone is not built yet.</li>
+</ul>
+</li>
+</ul>
+<h3 id="delete-an-account-from-inside-the-app">Delete an account from inside the app</h3>
+<p>App Review (5.1.1(v)) requires that an app which creates accounts lets people
+delete them from inside it. <code>POST /signin { action: &quot;delete-account&quot;, confirm: true }</code>, with the person&#39;s ID token, answers <code>{ deleted: true }</code>:</p>
+<ol>
+<li>every session of the account ends, so no other device writes meanwhile;</li>
+<li>its rows go: in every installed collection that declares <code>account</code>, and in
+every entitlement capability&#39;s collection. Its account token and approved
+pairings go too;</li>
+<li>its <strong>purchase claims are released, not deleted:</strong> each keeps what it knows
+of refunds, so a refunded purchase claimed again by a new account is not
+granted, and the store&#39;s later notifications for it find no account;</li>
+<li>the account itself is deleted. No recent sign-in is needed.</li>
+</ol>
+<ul>
+<li><strong>A person&#39;s sign-in, never an agent&#39;s token.</strong> An account holding a role
+on the host (owner, configurator…) keeps what gives the role, its role
+document and the sign-in it names, and loses everything else; the answer is
+<code>{ deleted: true, kept: [&quot;roles&quot;] }</code>, so the app can say the sign-in stays.
+A host can&#39;t lose its owner this way.</li>
+<li><strong><code>confirm: true</code></strong> is required: it can&#39;t be undone.</li>
+<li><strong>Finishing a partial run:</strong> if it stops partway (500), sign in again and
+delete again. What is gone stays gone.</li>
+<li><strong>What it doesn&#39;t cover:</strong> rows in collections that don&#39;t declare <code>account</code>,
+and files in storage areas.</li>
+<li><strong>What it keeps:</strong> a record of when the account&#39;s sessions ended
+(<code>system:sessions-ended/&lt;uid&gt;</code>: the uid and a time, nothing else), so a sign-in
+token minted before the deletion can&#39;t recreate the account.</li>
 </ul>
 <hr>
 <h2 id="5e-stored-procedures-and-purchases-from-the-app-store">5e. Stored procedures, and purchases from the App Store</h2>
@@ -872,6 +1009,11 @@ payload would.</li>
 changed procedure (source, capabilities, <code>invoke</code>, fuel) waits for approval of
 exactly that content, like an added capability; until then the old one runs.
 Changing only the tests needs no approval.</li>
+<li><strong>Explain it:</strong> an optional <code>description</code> (plain text, up to 2000
+characters) on a procedure or a capability says what it is for. The approval
+page and the review pack show it as the proposer&#39;s words, beside the
+platform&#39;s own statement of what the capability can do. It changes nothing
+the code does, so rewording it needs no approval.</li>
 </ul>
 <p><strong>The App Store flow:</strong></p>
 <ol>
@@ -953,6 +1095,67 @@ member&#39;s account.</li>
 <li><strong>Sandbox purchases</strong> (TestFlight) arrive with <code>environment: &quot;Sandbox&quot;</code>. List
 only <code>&quot;Production&quot;</code> to refuse them, or let the procedure decide from the
 facts.</li>
+</ul>
+<h2 id="5f-link-previews-for-a-page-route">5f. Link previews for a page route</h2>
+<p>A link to your app pasted into Messages, Slack and the like shows the site&#39;s own
+card, because crawlers don&#39;t run JavaScript. A <strong>link preview</strong> (D32) lets a
+route show what it points at: your procedure says what, and the host writes the
+tags into your site&#39;s own page.</p>
+<ol>
+<li><p><strong>Tell the host where its site is:</strong> <code>SITE_HOST=&lt;your site&#39;s host name&gt;</code> in
+<code>functions/.env.&lt;alias&gt;</code>. The page is the site&#39;s <code>/</code>, read without following
+redirects: your static <code>index.html</code>, which Hosting serves there before any
+rewrite (<code>/</code>, not <code>/index.html</code>, which <code>cleanUrls</code> redirects). Don&#39;t rewrite
+<code>/</code> to the preview function: it refuses its own page read (508), so the
+preview would be a 502, never a loop.</p>
+</li>
+<li><p><strong>Declare the route</strong> in your manifest, naming a procedure:</p>
+<pre><code class="language-json" data-highlighted><span class="token property">"previews"</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token property">"/play"</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token property">"procedure"</span><span class="token operator">:</span> <span class="token string">"myapp:preview"</span><span class="token punctuation">,</span> <span class="token property">"description"</span><span class="token operator">:</span> <span class="token string">"Episode cards"</span> <span class="token punctuation">}</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+<span class="token property">"procedures"</span><span class="token operator">:</span> <span class="token punctuation">{</span>
+  <span class="token property">"myapp:preview"</span><span class="token operator">:</span> <span class="token punctuation">{</span>
+    <span class="token property">"source"</span><span class="token operator">:</span> <span class="token string">"function preview({ input, caller }) { … }"</span><span class="token punctuation">,</span>
+    <span class="token property">"capabilities"</span><span class="token operator">:</span> <span class="token punctuation">[</span><span class="token string">"myapp:feeds"</span><span class="token punctuation">]</span><span class="token punctuation">,</span>
+    <span class="token property">"invoke"</span><span class="token operator">:</span> <span class="token punctuation">[</span><span class="token punctuation">{</span> <span class="token property">"role"</span><span class="token operator">:</span> <span class="token string">"public"</span> <span class="token punctuation">}</span><span class="token punctuation">]</span><span class="token punctuation">,</span>
+    <span class="token property">"tests"</span><span class="token operator">:</span> <span class="token punctuation">[</span> … <span class="token punctuation">]</span>
+  <span class="token punctuation">}</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>The procedure must admit <code>public</code> (it runs for whoever asks for the page, as
+nobody in particular) and may hold only <code>outbound</code> capabilities: a page view
+reads and never writes.</p>
+</li>
+<li><p><strong>Rewrite the route</strong> to the function in your Hosting config, ahead of <code>**</code>:
+<code>{ &quot;source&quot;: &quot;/play&quot;, &quot;function&quot;: { &quot;functionId&quot;: &quot;preview&quot;, &quot;region&quot;: &quot;&lt;the host&#39;s region&gt;&quot; } }</code>.</p>
+</li>
+</ol>
+<ul>
+<li><strong>The procedure</strong> gets <code>{ path, query }</code>, the query&#39;s values as strings
+(absent ones absent), and returns <code>{ title, description?, image? }</code>, or
+anything without a title (<code>{}</code>) for no preview. The host trims and caps the
+text, keeps the image only when it is https, escapes everything, and sets
+og:url to the page&#39;s own address. <code>twitter:card</code> is <code>summary</code>.</li>
+<li><strong><code>feedItem({ url, id })</code></strong> reads a feed through the outbound capability, with
+every check <code>/outbound</code> makes, and answers the show and the item with that id
+(an RSS guid, an Atom id): <code>{ show: { title, image }, item: { title, image } }</code>;
+<code>{ show, item: null, reason: &quot;no-such-item&quot; }</code>; or
+<code>{ show: null, item: null, reason }</code> with <code>refused</code>, <code>limited</code>,
+<code>unreachable</code>, <code>not-a-feed</code> or <code>too-large</code>. A feed on the capability&#39;s refuse
+list is never read, so it is your private-feed rule here too. At most two
+calls a run; feeds are cached for ten minutes.</li>
+<li><strong>In tests,</strong> <code>given.feedItem</code> supplies the answers, in that shape. A URL the
+capability refuses answers <code>refused</code> without one, and a test can&#39;t make it
+answer anything else.</li>
+<li><strong>ajs notes:</strong> assign a helper&#39;s result before using it (<code>let at = clock(t)</code>),
+and there is no <code>Number()</code>: <code>q.t * 1</code> converts a string.</li>
+<li><strong>What&#39;s served:</strong> the preview, cached by the CDN for an hour. Anything short
+of one is the plain page, unchanged, for five minutes: no such route, a
+procedure that fails or returns no title, a feed that won&#39;t read, a client
+over the rate limit, or no answer within six seconds. Never an error page or a
+redirect. Without SITE_HOST, the function answers 503.</li>
+<li><strong>No record:</strong> the function&#39;s request log is excluded at the project&#39;s log
+sink, as <code>/outbound</code>&#39;s is, and it logs the route and the procedure, never the
+query.</li>
+<li><strong>Two manifests</strong> declaring one route serve neither preview.</li>
 </ul>
 <hr>
 <h2 id="6-give-an-agent-its-own-identity">6. Give an agent its own identity</h2>

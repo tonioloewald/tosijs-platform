@@ -27,25 +27,223 @@
   <link rel="stylesheet" href="doc-system.css?v=6e91b274db43" data-tosi-doc-system />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
   <title>Changelog — service-compris</title>
-  <meta name="description" content="A manifest can carry code: stored procedures, ajs run on tjs-lang&#39;s VM with only the capabilities they declare, installed only when their own tests pass" />
+  <meta name="description" content="Apps can sign people in and out the way phones expect: QR pairing signs a website in from a phone that is already signed in (D33), the sign-in email…" />
   <link rel="canonical" href="https://service-compris.tosijs.net/CHANGELOG/" />
   <link rel="alternate" type="text/markdown" href="index.md" title="Changelog — service-compris (markdown)" />
   <meta property="og:type" content="article" />
   <meta property="og:site_name" content="service-compris" />
   <meta property="og:title" content="Changelog — service-compris" />
-  <meta property="og:description" content="A manifest can carry code: stored procedures, ajs run on tjs-lang&#39;s VM with only the capabilities they declare, installed only when their own tests pass" />
+  <meta property="og:description" content="Apps can sign people in and out the way phones expect: QR pairing signs a website in from a phone that is already signed in (D33), the sign-in email…" />
   <meta property="og:url" content="https://service-compris.tosijs.net/CHANGELOG/" />
   <meta name="twitter:card" content="summary" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Changelog","description":"A manifest can carry code: stored procedures, ajs run on tjs-lang's VM with only the capabilities they declare, installed only when their own tests pass","url":"https://service-compris.tosijs.net/CHANGELOG/","inLanguage":"en","dateModified":"2026-12-06T15:18:46+02:00","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Changelog","description":"Apps can sign people in and out the way phones expect: QR pairing signs a website in from a phone that is already signed in (D33), the sign-in email…","url":"https://service-compris.tosijs.net/CHANGELOG/","inLanguage":"en","dateModified":"2026-12-08T18:49:57.656Z","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
   <link rel="icon" href="service-compris.png" />
 <script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="no-code"</script>
 </head>
 <body>
-  <tosi-doc-system docs="docs.json?v=68e959f47062" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
+  <tosi-doc-system docs="docs.json?v=e2173db96df5" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
   <article class="doc-content" data-doc="CHANGELOG.md">
 <!--{"pin": "bottom", "order": 1}-->
 
 <h1 id="changelog">Changelog</h1>
+<h2 id="080--2026-12-08">0.8.0 — 2026-12-08</h2>
+<p>Apps can sign people in and out the way phones expect: <strong>QR pairing</strong> signs a
+website in from a phone that is already signed in (D33), the sign-in email
+carries a link as well as the code, and an account can be <strong>deleted from inside
+the app</strong> (App Review 5.1.1(v)). A manifest can give a page route a <strong>link
+preview</strong> that its own stored procedure describes (D32). And an install link
+alone no longer shows what it would install.</p>
+<h3 id="upgrading-a-host">Upgrading a host</h3>
+<ul>
+<li><strong>Action:</strong> deploy (<code>bun run backup</code>, then <code>bun run deploy</code>).</li>
+<li><strong>A new public function, <code>preview</code></strong> (D32). Every host gets it; it answers
+only routes a manifest declares, and 503 without <code>SITE_HOST</code>. Its request log
+is excluded at the project&#39;s <code>_Default</code> sink by the predeploy hook, beside
+<code>outbound</code>&#39;s, so gcloud must be signed in as a project owner.</li>
+<li><strong><code>end-all</code> and <code>delete-account</code> are live on every host,</strong> with no setting:
+any signed-in person can end all their sessions, or delete their account
+(one holding a role keeps its role and sign-in). Pairing needs <code>SIGNIN_PAIR_PAGE</code>, the
+sign-in link <code>SIGNIN_LINK_PAGE</code>.</li>
+<li><strong>Sign-in codes last five minutes,</strong> not ten: an app that says &quot;10 minutes&quot;
+should change its copy.</li>
+<li><strong><code>outbound</code>, <code>run</code> and <code>preview</code> run with 1 GiB and at most 16 requests at
+once</strong>, for a whole feed&#39;s worst case: a cost change for hosts that use them.</li>
+<li><strong>A host whose Hosting is its app&#39;s (<code>HOST_SITE=none</code>):</strong> <code>claim.js</code> and
+<code>install-manifest.js</code> now send people to the functions&#39; address
+(<code>…cloudfunctions.net</code>), which must be in Authentication &gt; Settings &gt;
+Authorized domains for Google sign-in to work there (#4848).</li>
+<li><strong>A manifest field the host doesn&#39;t know is now refused</strong> (0.8.0 review F4).
+Every manifest that installs today uses known fields; a misspelled one that
+used to be ignored will now say so.</li>
+<li><strong>The <code>/feed</code> header rule</strong> (below) takes effect with a Hosting deploy.</li>
+</ul>
+<h3 id="security">Security</h3>
+<p>All are in the platform&#39;s host code (<code>functions/</code>, <code>firebase.json</code>), not in the
+npm package; a host is fixed by deploying. Advisory: GHSA-5482-6h7g-ggw9 (DNS
+rebinding); the others are recorded here.</p>
+<ul>
+<li><strong>Server-side fetches of a caller&#39;s URL connect to the address that was
+checked (#4881).</strong> <code>/outbound</code> and <code>/cachedQuery</code> resolved a name to check it
+was public, then <code>fetch</code> resolved it again to connect, so a name answering
+public, then private (DNS rebinding) could reach loopback or the private
+network. Each hop now connects through <code>http(s).request</code> with a lookup pinned
+to the checked address; TLS still verifies the certificate against the name.
+Affected: 0.4.0 to 0.7.0 (<code>/cachedQuery</code>, for a caller with a role); 0.7.0
+(<code>/outbound</code>). <strong>Action:</strong> deploy functions.</li>
+<li><strong>An install link alone showed what it would install.</strong> The approval page
+showed every procedure&#39;s source, collection rule and capability (bundle id,
+Apple ID) to anyone holding the link, and links get forwarded, synced and
+unfurled. Until a configurator signs in it now shows only the library&#39;s name,
+version and confirmation code; the details come from a configurator-only
+<code>details</code> action, and the review pack needs a configurator&#39;s ID token too.
+Affected: 0.4.0 to 0.7.0. <strong>Action:</strong> deploy functions.</li>
+<li><strong>A storage area&#39;s <code>_id</code> rule could be bypassed on <code>/blob</code> (#4888).</strong> A read
+rule with an <code>_id</code> leaf (<code>neq</code>, <code>absent</code>) passed any row reaching it without
+an address, and <code>/blob</code> judged a file&#39;s metadata without one, so <code>_id neq private</code> hid a row on <code>/doc</code> but still signed its file&#39;s read (and <code>_id eq</code>
+refused bytes it should have served). Affected: 0.3.0 to 0.7.0, a storage
+area whose read rule uses an <code>_id</code> leaf. <strong>Action:</strong> deploy functions.</li>
+<li><strong>A parked upgrade of a revoked library served the revoked version again
+(#4898).</strong> Re-posting a manifest that needed approval to a revoked grant set
+it to <code>pending</code>, which is served, with nothing approved. It now stays revoked
+until the upgrade is approved. Affected: 0.2.0 to 0.7.0. <strong>Action:</strong> deploy
+functions.</li>
+<li><strong>Email sign-in&#39;s takeover of an unverified account left a window to re-link
+a provider (#4910).</strong> The account is now disabled and its sessions revoked
+before it is stripped, the strip is checked once more, and it is enabled
+last. Each takeover logs one line (the uid and what was removed, never the
+address; #4914). Affected: 0.7.0. <strong>Action:</strong> deploy functions.</li>
+<li><strong>A <code>/feed</code> rewrite to <code>outbound</code> could be read cross-origin (#4893).</strong>
+Hosting replaces a function&#39;s headers with its own, and the site-wide rule
+sends <code>Access-Control-Allow-Origin: *</code>. <code>firebase.json</code> now has a later
+<code>/feed</code> rule naming an origin no page has; an app with its own Hosting config
+must not send a wildcard for <code>/feed</code> either (BETA.md §5c). Affected: any 0.7.0
+host that added BETA §5c&#39;s <code>/feed</code> rewrite. <strong>Action:</strong> Hosting deploy, or
+the app&#39;s own header rule.</li>
+</ul>
+<h3 id="the-npm-package">The npm package</h3>
+<ul>
+<li><code>CollectionConfig</code> gains <code>derived</code>, the fields a transform fills:
+<code>runWritePipeline</code> checks the caller&#39;s content with them not required (their
+types still are) and the whole schema again after the transform (#4875).
+Additive: a config without it behaves as before.</li>
+<li><code>decideRead</code> passes the metadata&#39;s <code>_path</code>, so an <code>_id</code> rule judges a file at
+its metadata address (#4888).</li>
+<li>No breaking change.</li>
+</ul>
+<h3 id="added">Added</h3>
+<ul>
+<li><strong>Link previews (D32, #4937).</strong> A manifest&#39;s <code>previews</code> names a page route
+and a stored procedure that describes it; a host&#39;s Hosting rewrites the route
+to the new <code>preview</code> function, which answers the site&#39;s own page (its <code>/</code>,
+since <code>cleanUrls</code> redirects <code>/index.html</code>) with Open Graph tags (escaped,
+https images only, og:url from <code>SITE_HOST</code>). The page read carries a marker
+the function refuses, so a site that sends <code>/</code> to it can&#39;t make it loop.
+Anything short of a preview is the plain page. A preview&#39;s procedure must
+admit <code>public</code> and hold only <code>outbound</code> capabilities. Its request log is
+excluded at the sink, as <code>/outbound</code>&#39;s is. A plain page whose reason may pass
+(a feed that didn&#39;t answer, a failed run) is cached for 30 seconds, not five
+minutes, and preview&#39;s own instances load the procedure engine as they start
+(#4960: the first preview of a cold instance took 4.3 s of its 6).</li>
+<li><strong>Pairing: sign in another device by QR code (D33).</strong> <code>POST /signin</code>
+gains <code>pair</code>, <code>inspect</code>, <code>approve</code> and <code>redeem</code> (three minutes, single use,
+a <code>redeem</code> secret only the requesting page holds, wrong codes limited per
+approver) and <code>end-all</code> (every session of the caller&#39;s account, and any
+approved pairing not yet redeemed). A person&#39;s sign-in only: an agent&#39;s token
+can&#39;t approve or end sessions, and an account holding a role on the host
+can&#39;t approve a pairing (the role would go with the session). Every token the
+platform mints carries a <code>tosijs_minted_at</code> claim, and <code>end-all</code> records when
+it ran, so a token minted, or a pairing approved, before it can&#39;t start a
+session afterwards; another instance may honour an older token for up to 10
+seconds. Proving an email address that sits unverified on an account ends its
+earlier sessions the same way. The record is per host. Off unless the host
+sets <code>SIGNIN_PAIR_PAGE</code>.</li>
+<li><strong>Delete an account from inside the app (#4982; App Review 5.1.1(v)).</strong>
+<code>POST /signin { action: &quot;delete-account&quot;, confirm: true }</code> ends every
+session, deletes the account&#39;s rows in installed collections that declare
+the new <code>account</code> field and in entitlement collections, its account token
+and approved pairings, releases its purchase claims (keeping their refund
+memory), and deletes the account. A person&#39;s sign-in only; an account holding
+a role on the host keeps what gives the role (its role document and sign-in)
+and loses everything else: <code>{ deleted: true, kept: [&quot;roles&quot;] }</code>.
+Adding, changing or removing a collection&#39;s <code>account</code> in an upgrade waits for
+approval, since it changes what deletion removes.</li>
+<li><strong>A sign-in link (#4840).</strong>
+With <code>SIGNIN_LINK_PAGE</code> set, the sign-in email also carries
+<code>&lt;page&gt;#email=…&amp;code=…</code>: the same code, in the fragment, which the app&#39;s page
+sends to <code>verify</code>. Codes now last five minutes, not ten.</li>
+<li><strong><code>feedItem</code> (D32):</strong> a procedure holding an <code>outbound</code> capability reads a
+feed through it, with every check <code>/outbound</code> makes, and gets the show&#39;s and
+one item&#39;s title and image. Link previews and <code>/run</code> use it.</li>
+<li><strong>A decision&#39;s reason.</strong> The approval page has an optional &quot;Why&quot; box (your
+notes, or a second reviewer&#39;s verdict, up to 20,000 characters), sent with
+Install or Deny and kept in the host&#39;s install log with the decision. A
+signed-in configurator&#39;s denial is logged now too; an anonymous one still
+stops the install and logs nothing, since proposing and denying need no
+credentials. The direct <code>POST /install</code> takes <code>reason</code> as well.</li>
+<li><strong>Install approval: the proposer explains, and a review pack goes to a second
+reviewer (#4921).</strong> A procedure or capability may carry a <code>description</code>, shown
+on the approval page as the proposer&#39;s words, beside the platform&#39;s own
+statement of what that capability can do. Rewording it needs no approval.
+&quot;Copy review pack&quot; copies one Markdown document for another LLM or reviewer:
+the manifest, every procedure&#39;s source and description, the platform&#39;s rules,
+references and a review prompt, with the proposer&#39;s text fenced as data. Also
+at <code>GET /install?action=review&amp;request=&lt;id&gt;</code> while the request is pending.</li>
+<li><strong>A host can be its app&#39;s backend in the app&#39;s project (#4905, D31).</strong>
+<code>HOST_SITE=none</code> on its own (provisioner: <code>--profile platform --site none</code>)
+is a host that owns the project&#39;s database, bucket and codebase and leaves
+Hosting to the app: it deploys platform functions, rules and indexes, never a
+site, and binds no site function or secret.</li>
+<li><strong>Copy Link in the blog&#39;s post editor:</strong> once a post is saved, its menu copies
+the post&#39;s address, published or not (an unpublished post isn&#39;t listed, but
+anyone with the link can read it).</li>
+<li><strong>The scaffolder checks gcloud</strong> is installed and signed in, since every
+functions deploy needs it (#4911).</li>
+</ul>
+<h3 id="changed">Changed</h3>
+<ul>
+<li>The App Store verifier&#39;s own dependencies (jsonwebtoken, jsrsasign,
+node-fetch) are pinned inside its tree with <code>overrides</code>, as the library
+itself is; with no lockfile they used to resolve afresh on every deploy (#4894).</li>
+<li>The provisioner refuses <code>--shared</code> for a new host (D31, #4906). Existing
+shared hosts re-provision and deploy as before.</li>
+<li>The provisioner refuses a flag it doesn&#39;t know, and <code>--help</code> prints its flags
+(it used to run a dry run for the default alias).</li>
+<li>The provisioner turns on email/password sign-in only for the platform&#39;s own
+test sandboxes (the full profile). A platform host&#39;s project, whose sign-in
+settings are its owner&#39;s, gets it only with <code>--test-password-signin</code> (#4905).</li>
+<li>The provisioner recognises a host converting from shared mode to owning its
+project, and its dry run reports instead of failing where a real run would
+first create the default bucket (#4905).</li>
+<li><code>claim.js</code> and <code>install-manifest.js</code> send people to the functions&#39; address
+on a host whose Hosting is its app&#39;s (#4848; see Upgrading a host).</li>
+</ul>
+<h3 id="fixed">Fixed</h3>
+<ul>
+<li>A collection&#39;s schema may require a field its <code>derive</code> fills (#4875). The
+schema was checked on the caller&#39;s content before the derive ran, so such a
+write was refused unless the caller sent the field itself. Now the derived
+fields aren&#39;t required of the caller (their types still are), and the whole
+schema is checked again after the derive.</li>
+<li><code>/run</code> picks its status from what happened, not from the error&#39;s text, which
+a procedure&#39;s author writes (#4885). 503 (with Retry-After) only when a
+capability reports it could not finish; 400 only when the VM refused the
+input before spending fuel; any other failure is 422.</li>
+<li><code>/outbound</code> judges a body on its first 4 KB and cancels a non-feed there,
+instead of reading up to <code>maxBytes</code> first, and its function gets 1 GiB and at
+most 16 requests at once, the memory for its worst case (20 MB each) (#4880).
+Takes effect on the next functions deploy.</li>
+<li>The provisioner created a project&#39;s default Storage bucket in <code>US</code> whatever
+the database&#39;s location (#4905). It now goes beside the <code>(default)</code> database
+(nam5 → US, eur3 → EU, a region → that region); <code>--bucket-location</code> must
+agree. A default bucket&#39;s location is permanent, so check an existing one.</li>
+<li>A compressed body that stalled or reset hung a server-side fetch past its
+timeout, and a cancelled one left its socket open (0.8.0 review F1).</li>
+<li>Link previews&#39; feed scanner took quadratic time on a hostile feed, so one
+anonymous link could stall a preview instance for minutes; and its cache kept
+whole feeds in memory (0.8.0 review B1, F3). In no tagged release, but a host
+deploying main between 2026-12-07 (0d11c93) and 2026-12-08 (d213390) ran it.
+<strong>Action:</strong> deploy functions.</li>
+</ul>
 <h2 id="070--2026-12-06">0.7.0 — 2026-12-06</h2>
 <p>A manifest can carry code: <strong>stored procedures</strong>, ajs run on tjs-lang&#39;s VM with
 only the capabilities they declare, installed only when their own tests pass
@@ -53,7 +251,7 @@ only the capabilities they declare, installed only when their own tests pass
 signed notifications, with purchases made before sign-in claimed by their buyer.
 Hosts also gain public feed fetching (<code>outbound</code>) and email-code sign-in for
 apps in a native shell. D31: avoid shared hosts.</p>
-<h3 id="upgrading-a-host">Upgrading a host</h3>
+<h3 id="upgrading-a-host-1">Upgrading a host</h3>
 <ul>
 <li><strong>Action:</strong> deploy (<code>bun run deploy</code>, after <code>bun run backup</code>).</li>
 <li>The deploy now also adds an exclusion for the <code>outbound</code> function&#39;s request
@@ -68,14 +266,14 @@ functions). The provisioner makes them publicly invocable like the others.</li>
 <code>outbound</code> log exclusion or refuses the deploy, so gcloud must be signed in
 as a project owner.</li>
 </ul>
-<h3 id="the-npm-package">The npm package</h3>
+<h3 id="the-npm-package-1">The npm package</h3>
 <ul>
 <li><code>WritePipelineInput</code> gains an optional <code>path</code>, the document&#39;s address. An
 <code>_id</code> visibility rule reads the row&#39;s id from it, so a caller passing
 <code>guards</code> that compare <code>_id</code> must pass <code>path</code> too, or the write is refused as
 <code>forbidden</code>. Nothing else in the package&#39;s surface changed.</li>
 </ul>
-<h3 id="added">Added</h3>
+<h3 id="added-1">Added</h3>
 <ul>
 <li><strong>Stored procedures, and App Store purchases recorded as entitlements
 (#4842, D30).</strong> A manifest&#39;s <code>procedures</code> are stored ajs, run on tjs-lang&#39;s
@@ -140,7 +338,7 @@ and the transactional path.</li>
 and refuses URLs that carry credentials. <code>/cachedQuery</code> gets the
 credentials refusal too.</li>
 </ul>
-<h3 id="fixed">Fixed</h3>
+<h3 id="fixed-1">Fixed</h3>
 <ul>
 <li>A shared host could not deploy into a fresh project (#4855). The firebase CLI
 demands every secret the source declares, whatever <code>--only</code> leaves out, and
@@ -164,7 +362,7 @@ bucket and codebase (#4845). It can&#39;t reach the app&#39;s functions, data, r
 claims or default resources by any route the two pre-tag reviews found. Every
 script that writes to a host now checks that host&#39;s marker by one rule. Off-site
 backups are encrypted, and <code>/cachedQuery</code> no longer trusts SHA-1.</p>
-<h3 id="upgrading-a-host-1">Upgrading a host</h3>
+<h3 id="upgrading-a-host-2">Upgrading a host</h3>
 <ul>
 <li><strong>Action:</strong> deploy functions (<code>bun run deploy</code>, after <code>bun run backup</code>).
 That is all an existing host needs: with no <code>HOST_*</code> settings, it stays where
@@ -174,7 +372,7 @@ it is and owns its project as before.</li>
 its alias, in the database they touch. Production is exempt. Hosts made by
 the provisioner carry one already.</li>
 </ul>
-<h3 id="added-1">Added</h3>
+<h3 id="added-2">Added</h3>
 <ul>
 <li>A host chooses its functions&#39; region (#4844). <code>provision-sandbox.js --functions-region europe-west1</code> records <code>HOST_REGION</code> in the host&#39;s
 <code>functions/.env</code> file.<ul>
@@ -230,7 +428,7 @@ shared host, which has no Hosting.</li>
 </ul>
 </li>
 </ul>
-<h3 id="fixed-1">Fixed</h3>
+<h3 id="fixed-2">Fixed</h3>
 <ul>
 <li><code>/cachedQuery</code> serves a cached answer only for the URL it was stored for,
 and keys its cache by SHA-256 of the URL instead of SHA-1. SHA-1 collisions
@@ -273,7 +471,7 @@ rule is now a closed set, refused at install and refused again when an
 installed manifest is compiled. Four holes in published versions are closed
 (below), the rate limit can no longer be dodged by naming another address,
 and the rooms host gets per-member rates and connection caps.</p>
-<h3 id="upgrading-a-host-2">Upgrading a host</h3>
+<h3 id="upgrading-a-host-3">Upgrading a host</h3>
 <p>Run <code>bun run deploy</code> (functions changed; rules and hosting did not, but the
 whole set is the safe path), after <code>bun run backup</code>.</p>
 <ul>
@@ -289,7 +487,7 @@ against BETA.md &quot;Write a manifest&quot;.</li>
 <li>The rooms host: redeploy it (<code>bun scripts/deploy-rooms-host.ts --go</code>) for
 the per-member rates, connection caps and room budgets.</li>
 </ul>
-<h3 id="security">Security</h3>
+<h3 id="security-1">Security</h3>
 <p>All four are in the platform&#39;s host code (<code>functions/</code>), not in the npm
 package, which has no endpoints; a host is fixed by deploying its functions.
 Advisories: GHSA-48x5-j74w-4rv8, GHSA-cj73-mm2v-qwg6, GHSA-f95p-p9g8-rj9p and
@@ -329,7 +527,7 @@ loewald.com ran a shared ceiling per Hosting edge instead, which let one
 client get every visitor behind its edge refused; 0.5.0 review B1.)
 <strong>Action:</strong> deploy functions.</li>
 </ul>
-<h3 id="added-2">Added</h3>
+<h3 id="added-3">Added</h3>
 <ul>
 <li><strong>Row visibility relative to the caller</strong> (#4449). A visibility rule can
 compare a row to the caller instead of a constant:
@@ -371,7 +569,7 @@ the row in their view. Use <code>eq</code> on an owner field for writes.</li>
 </ul>
 </li>
 </ul>
-<h3 id="changed">Changed</h3>
+<h3 id="changed-1">Changed</h3>
 <ul>
 <li><p>loewald.com&#39;s client: tjs-lang, which tosijs-ui&#39;s live examples load, moves
 from 0.13.13 to 0.14.3 (GHSA-q4jm-6mqc-w3g2 affects it through 0.14.1).
@@ -454,7 +652,7 @@ area is installed on the host, and readable by the caller (<code>blobFiles</code
 0.4.0 review D2).</p>
 </li>
 </ul>
-<h3 id="fixed-2">Fixed</h3>
+<h3 id="fixed-3">Fixed</h3>
 <ul>
 <li><strong>A rooms member&#39;s message rate is theirs, not each socket&#39;s.</strong> Every
 connection a uid holds in a room draws on one bucket; a uid may hold 4
@@ -506,7 +704,7 @@ pages move into the installable blog manifest (D28), and the asset manager
 ships as <code>service-compris/assets</code>. The ceremonies (claim, install approval,
 authorization) are pages, pages are rendered when content is stored (D23),
 and game rooms run on a small host of their own (D26, D27).</p>
-<h3 id="security-1">Security</h3>
+<h3 id="security-2">Security</h3>
 <p>Holes this release closes in versions already published, with the versions
 affected and what to do.</p>
 <ul>
@@ -544,7 +742,7 @@ rooms host read up to 32 MB of body on any path for anyone (now 4 KB, on its
 two routes that take one), and <code>serve:local</code>&#39;s unsigned dev identities could
 be used by any web page (it now answers only loopback names, and only pages
 served from the same machine).</p>
-<h3 id="added-3">Added</h3>
+<h3 id="added-4">Added</h3>
 <ul>
 <li><strong><code>bun run serve:local</code>: the whole platform in one Bun process</strong>, with no
 Firebase and no emulators: every endpoint and the site, documents and the
@@ -618,7 +816,7 @@ are cleaned on upload.</li>
 <li><strong>Kernel (npm):</strong> <code>afterWrite(data, userRoles, change?)</code> gains a third
 argument, <code>WriteChange {path, before?, after?}</code>.</li>
 </ul>
-<h3 id="changed-1">Changed</h3>
+<h3 id="changed-2">Changed</h3>
 <ul>
 <li><strong>Relicensed: code is Apache-2.0, content is CC0 1.0.</strong> Apache&#39;s patent
 grant is the reason. Documentation, images and the code samples in the docs
@@ -681,7 +879,7 @@ authorization request&#39;s label and caveats together at most 4 KB.</li>
 <li>Approving a proposed upgrade whose new capabilities are still not approved
 answers <code>409 conflict</code>; it was reported as installed.</li>
 </ul>
-<h3 id="fixed-3">Fixed</h3>
+<h3 id="fixed-4">Fixed</h3>
 <ul>
 <li><strong>Google sign-in never worked on the <code>/authorize</code>, <code>/claim</code> and <code>/install</code>
 pages.</strong> Their CSP blocked the loader popup sign-in needs
@@ -713,7 +911,7 @@ beside it, at <code>/token</code> and when an <code>/authorize</code> request st
 consent page shows both. Tokens minted before this keep exactly what they
 were approved with: mint a new one to list.</li>
 </ul>
-<h3 id="upgrading-a-host-3">Upgrading a host</h3>
+<h3 id="upgrading-a-host-4">Upgrading a host</h3>
 <p>Run <code>bun run deploy</code> (or deploy functions, rules <strong>and hosting</strong>: this release
 changes all three).</p>
 <ul>
@@ -759,7 +957,7 @@ the flag is set (a few small writes on each post, page or config save).</p>
 </ul>
 <h2 id="030--2026-09-30">0.3.0 — 2026-09-30</h2>
 <p>File storage: <strong>storage areas</strong> and the <code>/blob</code> endpoint (board #1136).</p>
-<h3 id="added-4">Added</h3>
+<h3 id="added-5">Added</h3>
 <ul>
 <li><strong>Storage areas.</strong> A manifest collection with <code>blob: {maxBytes, contentTypes?}</code>
 stores files; its access rules are the files&#39; access rules, and public vs
@@ -793,14 +991,14 @@ and <code>decideMove</code> are async</strong> (they may evaluate a visibility f
 <li>The install response lists a <code>blob</code> <strong>capability</strong> under <code>superseded</code>: it
 grants nothing; declare a storage area instead. It is still accepted.</li>
 </ul>
-<h3 id="changed-2">Changed</h3>
+<h3 id="changed-3">Changed</h3>
 <ul>
 <li>Cloud Functions run on <strong>Node 22</strong> (<code>engines.node</code>). Node 20 is end of life.</li>
 <li><code>/doc</code> and <code>/docs</code> refuse writes to a storage area (<code>403 refused</code>); its
 metadata is written only through <code>/blob</code>.</li>
 <li>A manifest upgrade cannot turn a collection into a storage area, or back.</li>
 </ul>
-<h3 id="fixed-4">Fixed</h3>
+<h3 id="fixed-5">Fixed</h3>
 <ul>
 <li><strong>SSR rendered posts with the site&#39;s generic title on a fresh instance.</strong>
 The blog&#39;s prefetch handler read the resolved page from a module global that
@@ -817,7 +1015,7 @@ via <code>/stored</code>. Hosting now sandboxes <code>/blob/**</code> and <code>
 <li><strong>Social previews:</strong> <code>og:url</code> and <code>og:image</code> are absolute; a post&#39;s fallback
 image finds Markdown images, not only <code>&lt;img&gt;</code>; <code>twitter:card</code> is set.</li>
 </ul>
-<h3 id="upgrading-a-host-4">Upgrading a host</h3>
+<h3 id="upgrading-a-host-5">Upgrading a host</h3>
 <p><strong>Deploy <code>storage.rules</code> and hosting too</strong> (<code>firebase deploy --only storage,hosting</code>), before installing a manifest that declares an area.</p>
 <ul>
 <li><strong>Behaviour change — direct reads are now an ALLOWLIST.</strong> The old default rule
@@ -841,7 +1039,7 @@ the functions service account to hold &quot;Service Account Token Creator&quot; 
 without it, files are streamed (correct, just proxied).</p>
 <h2 id="021--2026-09-26">0.2.1 — 2026-09-26</h2>
 <p>Two fixes reported by tosijs-virta, the proving consumer.</p>
-<h3 id="fixed-5">Fixed</h3>
+<h3 id="fixed-6">Fixed</h3>
 <ul>
 <li><strong>Provenance recorded the wrong person</strong> (#28). <code>_by.uid</code> was the first uid
 on the role document that matched, so a principal matched by contact email,
@@ -1036,7 +1234,7 @@ else&#39;s (D19, step 2), behind a switch that is <strong>off by default</strong
 <code>module</code> and the install records are served from stored configs in
 <code>system:registry</code> instead of compiled TypeScript. It is rehearsed on a
 production clone and not yet enabled in production.</p>
-<h3 id="added-5">Added</h3>
+<h3 id="added-6">Added</h3>
 <ul>
 <li><strong>Platform configs as data.</strong> <code>scripts/seed-registry.js</code> writes them (dry
 run by default; <code>--apply</code> is one atomic commit of every changed config plus
@@ -1052,7 +1250,7 @@ registry, so a broken <code>role</code> config never touches anyone&#39;s author
 (<code>collections/hooks.ts</code>), attached to the loaded config; it is not authority.</li>
 <li><code>scripts/bench-registry.js</code>: interleaved latency, bare-name vs installed.</li>
 </ul>
-<h3 id="changed-3">Changed</h3>
+<h3 id="changed-4">Changed</h3>
 <ul>
 <li><strong>The registry refreshes in the background.</strong> Past its 60 s TTL, when the
 epoch confirms nothing changed, it serves the cached rules and reloads
@@ -1066,7 +1264,7 @@ refused as a &quot;composite constraint needing an index&quot;, which misread it
 now leaves a supplied value exactly as written.</strong> It used to re-slugify it
 on every write. No known consumer relies on the old behaviour.</li>
 </ul>
-<h3 id="fixed-6">Fixed</h3>
+<h3 id="fixed-7">Fixed</h3>
 <ul>
 <li><strong>The blog editor moved existing post URLs on save.</strong> It re-slugified every
 path, including an unchanged stored one. A URL-safe path is now kept
@@ -1092,7 +1290,7 @@ and over schemas. The seeded and compiled collection names are pinned equal.</p>
 <h2 id="020-beta4--2026-09-25">0.2.0-beta.4 — 2026-09-25</h2>
 <p>One fix, found by the first consumer the day they put the API behind their own
 domain.</p>
-<h3 id="fixed-7">Fixed</h3>
+<h3 id="fixed-8">Fixed</h3>
 <ul>
 <li><strong>Error responses were CDN-cached across credentials behind Firebase
 Hosting</strong> (#27). A function response with no <code>Cache-Control</code> gets
@@ -1148,7 +1346,7 @@ because nothing here sends a verification email — loses it silently. Bind
 such users by uid (<code>userIds</code>), or have them sign in with Google.</p>
 </li>
 </ol>
-<h3 id="added-6">Added</h3>
+<h3 id="added-7">Added</h3>
 <ul>
 <li><strong><code>immutable: true</code></strong> (#25). An identical re-write is a no-op; a different
 one is refused with the new stable code <strong><code>immutable</code></strong> (<code>409</code>), and in a
@@ -1160,7 +1358,7 @@ immutable and every writer could still rewrite it. Without it, an upsert over
 an existing id replaces the document <em>and assigns a new <code>_seq</code></em>, moving
 history. Opt-in, like <code>seq</code>; a non-boolean value is now refused.</li>
 </ul>
-<h3 id="security-2">Security</h3>
+<h3 id="security-3">Security</h3>
 <ul>
 <li><strong>A contact-email role resolved for an UNVERIFIED email</strong> (review M1). Role
 lookup falls back to matching <code>contacts</code> by the token&#39;s email, and never
@@ -1179,7 +1377,7 @@ unreachable at lookup.</li>
 (review M3), which is the rewrite <code>immutable</code> exists to prevent. DELETE on an
 immutable collection is now refused with <code>409 immutable</code>.</li>
 </ul>
-<h3 id="fixed-8">Fixed</h3>
+<h3 id="fixed-9">Fixed</h3>
 <ul>
 <li><strong>An upgrade could switch <code>envelope.seq</code> on under stored documents</strong> (#22),
 leaving them with no <code>_seq</code> — <code>since=0</code> answered &quot;nothing&quot; and a replica
@@ -1226,7 +1424,7 @@ picking up beta.1, all closed. See <a href="CHANGELOG/BETA.md">BETA.md</a> for t
 <p>Verified end to end on the consumer&#39;s own host, not only in tests: <strong>94 live
 assertions across six ceremonies</strong> (<code>scripts/verify-*.js</code>), re-run after every
 change. 663 functions + 655 root unit tests.</p>
-<h3 id="fixed-9">Fixed</h3>
+<h3 id="fixed-10">Fixed</h3>
 <ul>
 <li><strong>A closed schema rejected every write</strong> (#16 — the blocker). The pipeline
 stamped <code>_created</code>/<code>_modified</code> and then validated the <em>stamped</em> document
@@ -1243,7 +1441,7 @@ defect.</li>
 the provenance&quot;; nothing was written, so provenance lived only in a field
 the writer chose to populate.</li>
 </ul>
-<h3 id="added-7">Added</h3>
+<h3 id="added-8">Added</h3>
 <ul>
 <li><strong><code>_seq</code> and a delta cursor</strong> (#14): <code>GET /docs?p=…&amp;since=&lt;seq&gt;&amp;c=&lt;n&gt;</code> →
 <code>{rows, cursor, more}</code>. Opt in with <code>envelope: { seq: true }</code>. Timestamps
@@ -1279,7 +1477,7 @@ walkthrough and, more usefully, for what is <em>not</em> ready.</p>
 <p>Verified end to end against a real deployed host: 64 assertions across three
 ceremonies (<code>scripts/verify-install.js</code> 27, <code>verify-token.js</code> 17,
 <code>verify-authorize.js</code> 20). 617 functions + 655 root unit tests.</p>
-<h3 id="added-8">Added</h3>
+<h3 id="added-9">Added</h3>
 <ul>
 <li><strong><code>/install</code></strong> — a manifest becomes collection config, schemas and access
 rules. Requires <code>configurator</code>, and specifically <strong>not</strong> <code>owner</code>: owner&#39;s
@@ -1308,7 +1506,7 @@ endpoints (step 5b), so a freshly provisioned host is reachable without four
 manual <code>gcloud</code> calls. Idempotent, grant-only, and it reads even on a dry run
 so the dry run reports what would actually change.</li>
 </ul>
-<h3 id="fixed-10">Fixed</h3>
+<h3 id="fixed-11">Fixed</h3>
 <ul>
 <li><p><strong>The published package could not be imported at all.</strong> <code>service-compris@0.1.0</code>
 is <code>&quot;type&quot;: &quot;module&quot;</code>, and TypeScript under <code>moduleResolution: &quot;bundler&quot;</code>
@@ -1350,7 +1548,7 @@ outage teaches operators to approve without reading.</p>
 across role documents and could name the wrong person in the ledger.</p>
 </li>
 </ul>
-<h3 id="changed-4">Changed</h3>
+<h3 id="changed-5">Changed</h3>
 <ul>
 <li><strong>Capability manifest shape settled</strong> (#11): a map keyed by namespaced name,
 with <code>access</code> rules <strong>inside</strong> each declaration so the existing diff catches a

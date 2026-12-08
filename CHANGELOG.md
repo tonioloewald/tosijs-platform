@@ -2,7 +2,7 @@
 
 # Changelog
 
-## Unreleased
+## 0.8.0 — 2026-12-08
 
 Apps can sign people in and out the way phones expect: **QR pairing** signs a
 website in from a phone that is already signed in (D33), the sign-in email
@@ -38,7 +38,8 @@ alone no longer shows what it would install.
 ### Security
 
 All are in the platform's host code (`functions/`, `firebase.json`), not in the
-npm package; a host is fixed by deploying.
+npm package; a host is fixed by deploying. Advisory: GHSA-5482-6h7g-ggw9 (DNS
+rebinding); the others are recorded here.
 
 - **Server-side fetches of a caller's URL connect to the address that was
   checked (#4881).** `/outbound` and `/cachedQuery` resolved a name to check it
@@ -78,6 +79,16 @@ npm package; a host is fixed by deploying.
   must not send a wildcard for `/feed` either (BETA.md §5c). Affected: any 0.7.0
   host that added BETA §5c's `/feed` rewrite. **Action:** Hosting deploy, or
   the app's own header rule.
+
+### The npm package
+
+- `CollectionConfig` gains `derived`, the fields a transform fills:
+  `runWritePipeline` checks the caller's content with them not required (their
+  types still are) and the whole schema again after the transform (#4875).
+  Additive: a config without it behaves as before.
+- `decideRead` passes the metadata's `_path`, so an `_id` rule judges a file at
+  its metadata address (#4888).
+- No breaking change.
 
 ### Added
 

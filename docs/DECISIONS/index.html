@@ -36,12 +36,12 @@
   <meta property="og:description" content="Numbered, dated architectural decisions: why the platform is shaped the way it is." />
   <meta property="og:url" content="https://service-compris.tosijs.net/DECISIONS/" />
   <meta name="twitter:card" content="summary" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Decisions","description":"Numbered, dated architectural decisions: why the platform is shaped the way it is.","url":"https://service-compris.tosijs.net/DECISIONS/","inLanguage":"en","dateModified":"2026-12-06T13:21:34.883Z","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Decisions","description":"Numbered, dated architectural decisions: why the platform is shaped the way it is.","url":"https://service-compris.tosijs.net/DECISIONS/","inLanguage":"en","dateModified":"2026-12-08T20:45:17+02:00","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
   <link rel="icon" href="../service-compris.png" />
 <script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="no-code"</script>
 </head>
 <body>
-  <tosi-doc-system docs="../docs.json?v=68e959f47062" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
+  <tosi-doc-system docs="../docs.json?v=e2173db96df5" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
   <article class="doc-content" data-doc="DECISIONS.md">
 <!--{"pin": "bottom", "order": 2, "description": "Numbered, dated architectural decisions: why the platform is shaped the way it is."}-->
 
@@ -983,6 +983,82 @@ same pool. The platform first needs a platform-only deploy that leaves the app&#
 <li><strong>Lands in:</strong> this repo (provisioner, deploy, BETA.md &quot;Sharing a project with an app&quot;).</li>
 </ul>
 <p>Board: #4905, #4906.</p>
+<h2 id="d32">D32</h2>
+<p><strong>Link previews: a manifest names a page route and the stored procedure that describes it, and the
+platform writes the tags.</strong> <em>(2026-12-07, owner)</em></p>
+<ul>
+<li><strong>What:</strong> <code>previews: { &quot;/play&quot;: { &quot;procedure&quot;: &quot;&lt;ns:name&gt;&quot; } }</code>. A host&#39;s Hosting rewrites the
+route to the <code>preview</code> function, which answers the site&#39;s own <code>index.html</code> with Open Graph tags,
+so a link pasted into Messages or Slack shows what it points at (crawlers run no JavaScript).
+First use: a podcast app&#39;s shared episodes (#4937).</li>
+<li><strong>Generic, not podcast code (D28):</strong> which query parameters mean what, and &quot;from 12:34&quot;, are the
+app&#39;s, in its manifest, approved like any code. It also gives the blog a way to declare its own
+previews later, instead of the core code that writes them in <code>prefetch</code> today.</li>
+<li><strong>The procedure</strong> is the app&#39;s ajs (D30), called as the public caller with <code>{ path, query }</code>
+(query values as text), returning <code>{ title, description?, image? }</code>. It must admit <code>public</code> and
+may hold only <code>outbound</code> capabilities: a page view reads and never writes (D10, D23: SSR is
+public by construction).</li>
+<li><strong>Feeds are read by the host.</strong> <code>feedItem</code>, a new atom of the <code>outbound</code> kind, reads through the
+capability with every check <code>/outbound</code> makes (the access rules for the caller, the refuse list,
+the host pin, the per-host limit, the size cap) and parses with a host scanner, as markdown is a
+host capability in D23. So a feed <code>/outbound</code> won&#39;t read, a preview won&#39;t either: an app&#39;s
+private-feed rule is its refuse list.</li>
+<li><strong>The platform writes the page:</strong> the site&#39;s own <code>/</code> from <code>https://&lt;SITE_HOST&gt;/</code> (configured,
+never taken from the request; <code>/</code> because Hosting&#39;s <code>cleanUrls</code> redirects <code>/index.html</code>), every
+value escaped, the image https only, og:url from SITE_HOST plus the request&#39;s path and query.
+Anything short of a preview is the plain page: never an error page, never a redirect. The page
+read carries a marker the function refuses, so a site that sends <code>/</code> to it cannot make it call
+itself.</li>
+<li><strong>No record of what was previewed:</strong> the request log is excluded at the project&#39;s sink, as
+<code>/outbound</code>&#39;s is, and the code logs the route and procedure, never the query.</li>
+<li><strong>A route is not approved on its own.</strong> It names a procedure that is approved by content and
+that anyone can already call through <code>/run</code>, so it adds nothing that procedure couldn&#39;t already
+do. Two installed manifests claiming one route serve neither.</li>
+<li><strong>Exposure:</strong> anyone can make the host read a public feed by crafting a link. That is what an
+app&#39;s public <code>/feed</code> already allows, under the same per-host limit, plus a feed cache and per-URL
+CDN caching.</li>
+<li><strong>Lands in:</strong> this repo (<code>functions/src/preview/</code>, <code>feedItem</code> in <code>procedures/atoms.ts</code>, BETA.md
+&quot;Link previews&quot;). The app&#39;s manifest and its Hosting rewrite are the app&#39;s.</li>
+</ul>
+<p>Board: #4937.</p>
+<h2 id="d33">D33</h2>
+<p><strong>A signed-in device signs in another by QR code (pairing), and a person can end every session of
+their account.</strong> <em>(2026-12-07, owner, given in the podcast app&#39;s session and relayed)</em></p>
+<ul>
+<li><strong>What:</strong> <code>POST /signin</code> gains <code>pair</code>, <code>inspect</code>, <code>approve</code> and <code>redeem</code>: the new device asks
+and shows a QR (a link carrying <code>key</code>) and an eight-character code; a signed-in device inspects
+(which browser, when) and approves; the new device, polling with a <code>redeem</code> secret only it holds,
+gets a custom token for the approver&#39;s account, once. And <code>end-all</code> ends every session of the
+caller&#39;s account. First use: the podcast app&#39;s Cloud sign-in (owner: &quot;Go to the website. Tap sign
+in. Shows a QR code. Use it on your phone and it signs into the site for you.&quot;).</li>
+<li><strong>The secrets:</strong> <code>key</code> (256 bits) and the code (40 bits, Crockford base32) approve; <code>redeem</code>
+(256 bits) redeems and never leaves the requester, so seeing the QR is not enough. Hashes only;
+180 seconds; single use at each step. Wrong codes count against the approver&#39;s account, ten an
+hour. Pairing is off unless the host names its QR page (<code>SIGNIN_PAIR_PAGE</code>).</li>
+<li><strong>A person, never an agent:</strong> inspect, approve and end-all refuse a capability token (§6, the
+token endpoint). Approving with one would turn a scoped token into a whole session.</li>
+<li><strong>Phishing is the residual risk,</strong> as in every QR sign-in (WhatsApp Web): a hostile site relays a
+real QR and hopes for an approval. The defence is the app&#39;s approve screen (the requester&#39;s device
+and time, a plain warning, a deliberate tap). The platform shows the device coarsely (&quot;Safari on
+macOS&quot;) and keeps no user agent or address; it has no location to offer.</li>
+<li><strong>No platform device accounts.</strong> An app with no account yet keeps its data on the device (the
+owner: &quot;we can live entirely off local storage&quot;); its first account comes from Firebase&#39;s own
+email-link sign-in, and email addresses reach accounts only verified. The platform&#39;s own <code>send</code> /
+<code>verify</code> codes (#4840) stay for hosts that use them.</li>
+<li><strong>Ending one device</strong> (a device claim in each token, checked when roles resolve) is phase 2.</li>
+<li><strong>Owner&#39;s decisions after the 0.8.0 review</strong> (2026-12-08): an account holding a role on the host
+can&#39;t approve a pairing (its role would go with the session, and a phishing site can show a
+genuine QR); <code>end-all</code> also ends approved pairings not yet redeemed; and every token the platform
+mints carries a <code>tosijs_minted_at</code> claim, <code>end-all</code> (and account deletion, and an email takeover)
+records when it ran, and a token minted, or a pairing approved, before that is refused. That
+closes the hour a custom token stays exchangeable after its sessions are revoked, the part
+revocation alone couldn&#39;t reach. Role resolution reads the record through a 10 s cache, so another
+instance may honour an older token that long; pairing approval and redeem read it fresh. The
+record is per host (D31 keeps production hosts to one per project).</li>
+<li><strong>Lands in:</strong> this repo (<code>functions/src/pairing.ts</code>, <code>/signin</code>, the identity port&#39;s <code>tokenFor</code>
+and <code>endSessions</code>, BETA.md §5d). The app&#39;s pages and screens are the app&#39;s.</li>
+</ul>
+<p>Board: #4840.</p>
 
   </article>
   <nav class="doc-nav" aria-label="Documentation">

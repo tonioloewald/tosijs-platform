@@ -36,7 +36,7 @@
  * Everything is dependency-injected, so it runs in a test with no emulator, no
  * network and no clock.
  *
- * ## Stability (0.2.x to 0.7.x)
+ * ## Stability (0.2.x to 0.8.x)
  *
  * Settled, and changed within 0.2.x only to fix bugs: the exports below, the
  * `WriteOutcome` shape and its rejection reasons, the lattice-join semantics of
@@ -49,7 +49,9 @@
  * Code that passes no `guards` never receives it. 0.6.0 changed nothing here.
  * 0.7.0 adds an optional `path` to `WritePipelineInput` (the document's
  * address): an `_id` visibility rule reads the row's id from it, so pass it
- * with any guard that compares `_id`.
+ * with any guard that compares `_id`. 0.8.0 adds an optional `derived` to
+ * `CollectionConfig`: the fields its transform fills are not required of the
+ * caller, and the whole schema is checked again after the transform.
  *
  * New in 0.3.0 and still provisional through 0.4.x: the storage-area
  * decisions. Their wire behaviour (BETA.md "Store files") is settled; the
