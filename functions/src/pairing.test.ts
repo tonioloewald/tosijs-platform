@@ -43,7 +43,7 @@ type Caller = { uid?: string; token?: boolean; ua?: string; ip?: string; roles?:
 // process-wide.
 let harnesses = 0
 
-function harness({ pairPage = 'https://app.example/pair' as string | null, mints = true } = {}) {
+function harness({ pairPage = 'https://app.example/pair' as string | null, mints = true, takeover = false } = {}) {
   const ip = `198.18.0.${10 + (harnesses++ % 200)}`
   const store = new MemoryStore()
   const ended: string[] = []
@@ -55,6 +55,8 @@ function harness({ pairPage = 'https://app.example/pair' as string | null, mints
     setCustomClaims: async () => undefined,
     webConfig: async () => ({}),
     endSessions: async (uid: string) => void ended.push(uid),
+    // An emailed code proves the address of uid-ada's account; with `takeover`, that account was unverified.
+    signInByEmail: async () => ({ uid: 'uid-ada', customToken: 'token-by-email', created: false, tookOver: takeover }),
     ...(mints
       ? {
           tokenFor: async (uid: string) => {
@@ -65,9 +67,10 @@ function harness({ pairPage = 'https://app.example/pair' as string | null, mints
         }
       : {}),
   } as IdentityProvider
+  const outbox: string[] = []
   const handler = signinHandler({
     store,
-    sender: () => null,
+    sender: () => ({ name: 'stub', send: async (m: { text: string }) => void outbox.push(m.text) }) as never,
     identity: () => provider,
     pairPage,
     now: () => clock,
@@ -97,7 +100,8 @@ function harness({ pairPage = 'https://app.example/pair' as string | null, mints
       const req = { method: 'POST', body, query: {}, headers: { 'user-agent': caller.ua ?? 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Version/17.4 Safari/605.1.15' }, ip: caller.ip ?? ip, caller }
       void handler(req as unknown as HttpRequest, res as unknown as HttpResponse)
     })
-  return { call, store, ended, minted, tick: (ms: number) => (clock += ms) }
+  const lastCode = () => /code is (\d{6})/.exec(outbox.at(-1) ?? '')?.[1] ?? ''
+  return { call, store, ended, minted, lastCode, tick: (ms: number) => (clock += ms), now: () => clock }
 }
 
 const ada: Caller = { uid: 'uid-ada' }
@@ -221,13 +225,55 @@ describe('POST /signin: pairing', () => {
   })
 })
 
+describe('a takeover ends what the earlier holder left (0.8.0 re-review FB2)', () => {
+  test('a pairing approved before the address was proven is spent, not redeemed', async () => {
+    const h = harness({ takeover: true })
+    const { key, redeem } = (await h.call({ action: 'pair' })).body as Record<string, string>
+    // The pre-hijacker, signed in to the unverified account, approves...
+    await h.call({ action: 'approve', key }, ada)
+    h.tick(1_000)
+    // ...then the address's holder proves it, taking the account over.
+    await h.call({ action: 'send', email: 'ada@example.test' })
+    expect((await h.call({ action: 'verify', email: 'ada@example.test', code: h.lastCode() })).body).toEqual({ customToken: 'token-by-email' })
+    expect((await h.call({ action: 'redeem', key, redeem })).status).toBe(410)
+    expect(h.minted).toEqual([])
+  })
+
+  test('the end is recorded as of before the sign-in: older tokens refused, the new holder\'s kept', async () => {
+    const { mintedBeforeEnd } = await import('./sessions-ended')
+    const h = harness({ takeover: true })
+    await h.call({ action: 'send', email: 'ada@example.test' })
+    const before = h.now()
+    await h.call({ action: 'verify', email: 'ada@example.test', code: h.lastCode() })
+    const at = (await h.store.get('system:sessions-ended/uid-ada')).data.at as number
+    expect(at).toBe(before)
+    expect(mintedBeforeEnd({ mintedAt: before - 1 }, at)).toBe(true)
+    expect(mintedBeforeEnd({ mintedAt: before }, at)).toBe(false)
+  })
+
+  test('no takeover, no end recorded: a verified account signing in keeps its sessions', async () => {
+    const h = harness({ takeover: false })
+    await h.call({ action: 'send', email: 'ada@example.test' })
+    await h.call({ action: 'verify', email: 'ada@example.test', code: h.lastCode() })
+    expect((await h.store.get('system:sessions-ended/uid-ada')).exists).toBe(false)
+  })
+})
+
 describe('POST /signin: end-all', () => {
+  test('keeps the wrong-code count: ten an hour still holds after it (0.8.0 re-review m1)', async () => {
+    const h = harness()
+    for (let i = 0; i < PAIRING_MAX_WRONG_PER_HOUR; i++) await h.call({ action: 'inspect', code: '0000-0000' }, ada)
+    await h.call({ action: 'end-all' }, ada)
+    const { code } = (await h.call({ action: 'pair' })).body as Record<string, string>
+    expect((await h.call({ action: 'approve', code }, ada)).status).toBe(429)
+  })
+
   test('an approved pairing not yet redeemed ends with the sessions (0.8.0 review F2)', async () => {
     const h = harness()
     const { key, redeem } = (await h.call({ action: 'pair' })).body as Record<string, string>
     await h.call({ action: 'approve', key }, ada)
     expect((await h.call({ action: 'end-all' }, ada)).body).toEqual({ ended: true })
-    expect((await h.call({ action: 'redeem', key, redeem })).status).toBe(404)
+    expect((await h.call({ action: 'redeem', key, redeem })).status).toBe(410)
     expect(h.minted).toEqual([])
   })
 

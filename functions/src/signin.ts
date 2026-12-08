@@ -77,7 +77,6 @@ import {
   keyOf,
   normaliseCode,
   redeemPairing,
-  forgetAccountPairings,
   type By,
 } from './pairing'
 import { fail, noStore } from './errors'
@@ -289,8 +288,13 @@ export function signinHandler(deps: SigninDeps): Handler {
         return
       }
       try {
-        const { customToken } = await (provider.signInByEmail as NonNullable<typeof provider.signInByEmail>)(email)
-        res.status(200).json({ customToken })
+        // Taken before the sign-in, so the token it mints is newer than the end
+        // a takeover records, and anything the account's earlier holder left
+        // (a minted token, an approved pairing) is older (0.8.0 re-review FB2).
+        const before = (deps.now ?? Date.now)()
+        const signedIn = await (provider.signInByEmail as NonNullable<typeof provider.signInByEmail>)(email)
+        if (signedIn.tookOver) await recordSessionsEnded(deps.store, signedIn.uid, before)
+        res.status(200).json({ customToken: signedIn.customToken })
       } catch (e) {
         if ((e as { code?: string }).code === 'auth/user-disabled') {
           fail(res, 403, 'forbidden', 'this account is disabled')
@@ -385,12 +389,10 @@ function signinPairing(deps: SigninDeps) {
       }
       const uid = await person(req, res)
       if (!uid) return
-      // Before the revocation: a token minted before now can't start a session after it (0.8.0 review M2).
+      // Before the revocation: a token minted, or a pairing approved, before now
+      // can't start a session after it (0.8.0 review M2, F2; redeem checks it).
       await recordSessionsEnded(deps.store, uid, (deps.now ?? Date.now)())
       await provider.endSessions(uid)
-      // An approved pairing not yet redeemed is a session waiting to be taken:
-      // it ends too (0.8.0 review F2).
-      await forgetAccountPairings(deps.store, uid)
       log.info('signin: every session of an account was ended')
       res.status(200).json({ ended: true })
       return

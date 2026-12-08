@@ -55,10 +55,11 @@ export async function signInByEmailWith(auth: EmailSignInAuth, email: string, { 
   })
   if (!existing) {
     const user = await auth.createUser({ email, emailVerified: true })
-    return { uid: user.uid, customToken: await auth.createCustomToken(user.uid, { mintedAt: Date.now() }), created: true }
+    return { uid: user.uid, customToken: await auth.createCustomToken(user.uid, { mintedAt: Date.now() }), created: true, tookOver: false }
   }
   if (existing.disabled) throw Object.assign(new Error('this account is disabled'), { code: 'auth/user-disabled' })
-  if (!existing.emailVerified) {
+  const tookOver = !existing.emailVerified
+  if (tookOver) {
     const uid = existing.uid
     await auth.updateUser(uid, { disabled: true })
     await auth.revokeRefreshTokens(uid)
@@ -82,7 +83,10 @@ export async function signInByEmailWith(auth: EmailSignInAuth, email: string, { 
         `${first.password ? ', password replaced' : ''}, profile cleared, sessions revoked`
     )
   }
-  return { uid: existing.uid, customToken: await auth.createCustomToken(existing.uid, { mintedAt: Date.now() }), created: false }
+  // `tookOver`: its earlier sessions ended here, and the caller records that,
+  // so nothing they left behind (a minted token, an approved pairing) opens it
+  // again (0.8.0 re-review FB2).
+  return { uid: existing.uid, customToken: await auth.createCustomToken(existing.uid, { mintedAt: Date.now() }), created: false, tookOver }
 }
 
 let cachedConfig: Record<string, unknown> | null = null

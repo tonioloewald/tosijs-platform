@@ -101,8 +101,10 @@ npm package; a host is fixed by deploying.
   can't approve or end sessions, and an account holding a role on the host
   can't approve a pairing (the role would go with the session). Every token the
   platform mints carries `mintedAt`, and `end-all` records when it ran, so a
-  token minted before it can't start a session afterwards. Off unless the host
-  sets `SIGNIN_PAIR_PAGE`.
+  token minted, or a pairing approved, before it can't start a session
+  afterwards. Proving an email address that sits unverified on an account ends
+  its earlier sessions the same way. Off unless the host sets
+  `SIGNIN_PAIR_PAGE`.
 - **Delete an account from inside the app (#4982; App Review 5.1.1(v)).**
   `POST /signin { action: "delete-account", confirm: true }` ends every
   session, deletes the account's rows in installed collections that declare
@@ -184,8 +186,11 @@ npm package; a host is fixed by deploying.
   agree. A default bucket's location is permanent, so check an existing one.
 - A compressed body that stalled or reset hung a server-side fetch past its
   timeout, and a cancelled one left its socket open (0.8.0 review F1).
-- Link previews' feed scanner took quadratic time on a hostile feed, and its
-  cache kept whole feeds in memory (0.8.0 review B1, F3; never released).
+- Link previews' feed scanner took quadratic time on a hostile feed, so one
+  anonymous link could stall a preview instance for minutes; and its cache kept
+  whole feeds in memory (0.8.0 review B1, F3). In no tagged release, but a host
+  deploying main between 2026-12-07 (0d11c93) and 2026-12-08 (d213390) ran it.
+  **Action:** deploy functions.
 
 ## 0.7.0 — 2026-12-06
 

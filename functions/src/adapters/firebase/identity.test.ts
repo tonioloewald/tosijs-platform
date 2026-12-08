@@ -51,7 +51,7 @@ const updates = (calls: Array<[string, ...unknown[]]>) =>
 describe('signInByEmailWith', () => {
   test('no account: one is made, verified', async () => {
     const { auth, calls } = stubAuth(null)
-    expect(await signInByEmailWith(auth, 'ada@example.test')).toEqual({ uid: 'new-uid', customToken: 'token-new-uid', created: true })
+    expect(await signInByEmailWith(auth, 'ada@example.test')).toEqual({ uid: 'new-uid', customToken: 'token-new-uid', created: true, tookOver: false })
     expect(calls.find(([op]) => op === 'createUser')).toEqual(['createUser', { email: 'ada@example.test', emailVerified: true }])
   })
 

@@ -435,9 +435,20 @@ describe('a hostile feed costs linear time and keeps nothing alive (0.8.0 review
   const shapes: Record<string, (n: number) => string> = {
     'a run of < in a title': (n) => wrap(`<item><guid>g</guid><title>${'<'.repeat(n)}</title></item>`),
     'a run of < in CDATA': (n) => wrap(`<item><guid>g</guid><title><![CDATA[${'<'.repeat(n)}]]></title></item>`),
-    'unclosed start tags': (n) => wrap(`<item><guid>g</guid><title>${'<x '.repeat(Math.floor(n / 3))}</title></item>`),
-    'unclosed comments, one close at the end': (n) =>
-      wrap(Array.from({ length: Math.floor(n / 40) }, (_, i) => `<item><guid>g${i}</guid><!-- open `).join('') + ' -->'),
+    'unclosed start tags in a title': (n) => wrap(`<item><guid>g</guid><title>${'<x '.repeat(Math.floor(n / 3))}</title></item>`),
+    // B1's own measurement: start tags that never end, then padding. element()'s
+    // tag-end search used to run to the end of the feed for each (re-review FB1).
+    'start tags that never end, then padding': (n) => {
+      const k = Math.min(10_000, Math.floor(n / 1100))
+      return wrap('<item <guid </item '.repeat(k) + ' '.repeat(Math.max(0, n - k * 19)))
+    },
+    // A comment opened inside CDATA in each item, closed only at the very end:
+    // findTag's searches used to run past the item to find it (re-review FB1).
+    'comments opened in CDATA, closed at the end': (n) => {
+      const k = Math.min(10_000, Math.floor(n / 1100))
+      const items = Array.from({ length: k }, (_, i) => `<item><guid>g${i}</guid><title <![CDATA[ > <!-- ]]></title></item>`).join('')
+      return wrap(items + ' '.repeat(Math.max(0, n - items.length)) + ' -->')
+    },
   }
   const time = (xml: string) => {
     let best = Infinity
@@ -451,7 +462,8 @@ describe('a hostile feed costs linear time and keeps nothing alive (0.8.0 review
 
   for (const [name, make] of Object.entries(shapes)) {
     test(`${name}: full size in well under the preview's 6 s, and twice the input under three times the time`, () => {
-      expect(time(make(FULL))).toBeLessThan(2_000)
+      // About 10 ms when the searches are bounded; seconds when one isn't (FB1).
+      expect(time(make(FULL))).toBeLessThan(name.startsWith('start tags') || name.startsWith('comments') ? 200 : 2_000)
       const small = time(make(1_000_000))
       const large = time(make(2_000_000))
       // Below a few milliseconds the clock is noise, not scaling.
@@ -478,24 +490,33 @@ describe('a hostile feed costs linear time and keeps nothing alive (0.8.0 review
     const { join } = await import('path')
     const { tmpdir } = await import('os')
     const { execFileSync } = await import('child_process')
+    const { rmSync } = await import('fs')
     const dir = mkdtempSync(join(tmpdir(), 'feed-heap-'))
+    try {
     const js = new Bun.Transpiler({ loader: 'ts' }).transformSync(await Bun.file(new URL('./feed.ts', import.meta.url)).text())
     writeFileSync(join(dir, 'feed.mjs'), js)
     writeFileSync(
       join(dir, 'probe.mjs'),
       `import { parseFeed } from './feed.mjs'
+global.gc(); const before = process.memoryUsage().heapUsed
 const items = []
 for (let i = 0; i < 10000; i++) items.push('<item><guid>https://example.com/episodes/' + i + '-' + 'x'.repeat(40) + '</guid><title>Episode ' + i + '</title><description>' + 'y'.repeat(1000) + '</description></item>')
-global.gc(); const before = process.memoryUsage().heapUsed
 let feed = parseFeed('<rss><channel><title>Show</title>' + items.join('') + '</channel></rss>', 'rss')
 items.length = 0
 global.gc(); global.gc()
 const kept = process.memoryUsage().heapUsed - before
 console.log(JSON.stringify({ items: feed.items.size, keptMB: kept / 1e6 }))`
     )
-    const out = JSON.parse(execFileSync('node', ['--expose-gc', join(dir, 'probe.mjs')], { encoding: 'utf8' }).trim())
+    const out = JSON.parse(
+      execFileSync('node', ['--expose-gc', join(dir, 'probe.mjs')], { encoding: 'utf8', timeout: 30_000, env: { ...process.env, NODE_OPTIONS: '' } }).trim()
+    )
     expect(out.items).toBe(10000) // FEED_MAX_ITEMS
-    // The text was about 11 MB; 10,000 short ids and titles are about 2 MB with their map.
-    expect(out.keptMB).toBeLessThan(4)
+    // The baseline is taken before the text exists, so this is what the parse
+    // keeps: about 2.3 MB of ids, titles and their map, against about 13 MB
+    // when the strings point into the text (re-review u2).
+    expect(out.keptMB).toBeLessThan(6)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   }, 60_000)
 })

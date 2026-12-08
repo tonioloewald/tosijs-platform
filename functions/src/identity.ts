@@ -38,7 +38,7 @@ export interface IdentityProvider {
    * client exchanges for a session (`signInWithCustomToken`). Optional: a
    * provider without it has no email sign-in. Rejects for a disabled account.
    */
-  signInByEmail?(email: string): Promise<{ uid: string; customToken: string; created: boolean }>
+  signInByEmail?(email: string): Promise<{ uid: string; customToken: string; created: boolean; tookOver?: boolean }>
   /**
    * A custom token for an EXISTING account, for a device it approved (D33
    * pairing). Optional: without it, no pairing. Rejects for a disabled account

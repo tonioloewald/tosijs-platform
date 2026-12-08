@@ -21,6 +21,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'crypto'
 import type { DataStore } from './datastore'
 import { storeSweepable, sweepExpired } from './sweep'
+import { SESSIONS_ENDED_COLLECTION } from './sessions-ended'
 
 export const PAIRING_COLLECTION = 'system:pairing'
 export const PAIRING_CODE_COLLECTION = 'system:pairing-code'
@@ -219,7 +220,14 @@ export async function redeemPairing(
     if (!sameHash(pairing.redeemHash, hash(`redeem:${redeem}`))) return 'none' as const
     if (pairing.status === 'redeemed' || !(now < Date.parse(pairing.expiresAt))) return 'gone' as const
     if (pairing.status === 'pending') return { status: 'pending' as const, expiresInSeconds: Math.ceil((Date.parse(pairing.expiresAt) - now) / 1000) }
+    // One check for every way an account's sessions end (end-all, a takeover,
+    // deletion): a pairing approved before the last end is spent, not served
+    // (0.8.0 re-review FB2). Read in the transaction, never from a cache.
+    const ended = await tx.get(`${SESSIONS_ENDED_COLLECTION}/${pairing.uid}`)
+    const endedAt = ended.exists && typeof ended.data.at === 'number' ? ended.data.at : null
     tx.set(path, { status: 'redeemed' }, { merge: true })
+    // At or before: an approval in the same millisecond as the end is ended too.
+    if (endedAt !== null && !(Date.parse(pairing.approvedAt ?? '') > endedAt)) return 'gone' as const
     return { status: 'approved' as const, uid: pairing.uid as string }
   })
   return outcome
