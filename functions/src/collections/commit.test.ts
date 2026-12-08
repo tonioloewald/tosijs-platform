@@ -226,7 +226,9 @@ describe('document size (#5052)', () => {
   test("a store's own too-large refusal (Firestore's, mapped) is the same refusal, naming a one-write commit's document, and is logged", async () => {
     const { DocumentTooLarge, UNNAMED } = await import('./document-size')
     const firestoreSaid = new Error('3 INVALID_ARGUMENT: maximum entity size is 1048576 bytes')
-    const store = { transaction: async () => { throw new DocumentTooLarge(UNNAMED, null, undefined, undefined, firestoreSaid) } }
+    const store = { transaction: async () => {
+ throw new DocumentTooLarge(UNNAMED, null, undefined, undefined, firestoreSaid)
+} }
     const warnings: unknown[][] = []
     const collections = { note: { unique: ['slug'], access } } as unknown as CollectionMap
     const outcome = await commitWrites(store, [{ p: 'note/a', data: { slug: 'a' } }], collections, admin, {

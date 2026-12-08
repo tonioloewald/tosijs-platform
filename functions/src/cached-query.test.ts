@@ -36,12 +36,16 @@ describe('cachedQuery cache', () => {
 describe('cachedQuery storing (#5052)', () => {
   test('a response too big to cache is answered uncached, logging only the host', async () => {
     const lines: string[] = []
-    const outcome = await cacheOrSkip(async () => { throw new DocumentTooLarge('cached-record/x', 2_000_000) }, 'example.org', (l) => lines.push(l))
+    const outcome = await cacheOrSkip(async () => {
+ throw new DocumentTooLarge('cached-record/x', 2_000_000)
+}, 'example.org', (l) => lines.push(l))
     expect(outcome).toBe('uncached')
     expect(lines).toEqual(['cachedQuery: a response from example.org is too large to cache; answered uncached'])
   })
   test('any other failure to store fails the request; a stored one is cached', async () => {
-    expect(await cacheOrSkip(async () => { throw new Error('unavailable') }, 'example.org', () => undefined)).toBe('failed')
+    expect(await cacheOrSkip(async () => {
+ throw new Error('unavailable')
+}, 'example.org', () => undefined)).toBe('failed')
     expect(await cacheOrSkip(async () => undefined, 'example.org', () => undefined)).toBe('cached')
   })
 })
