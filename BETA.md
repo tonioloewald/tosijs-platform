@@ -295,6 +295,8 @@ Rules worth knowing before you write one:
   "owner"`), so the rows go when that account is deleted (`delete-account`,
   §5d). Declared, never guessed: a field that only records who created a shared
   row must not take the row with it. Not on storage areas yet.
+  Adding, changing or removing it in an upgrade waits for approval, since it
+  changes what deleting an account removes.
 - **Which rows a role sees is a `visible` rule** on its `read` or `list`:
   `{"field": "tags", "op": "includes", "value": "public"}`, combined with
   `all`/`any`. Put `"principal": "uid"` in place of `value` to compare a row to
@@ -833,14 +835,19 @@ await post({ action: 'approve', key })   // → { approved: true }; or { code: "
   minute.
 - **A person approves, never an agent:** a capability token (§6) can't inspect,
   approve or end sessions, since approving would make a scoped token a whole
-  session.
+  session. Nor can an account holding a role on the host (owner, configurator…):
+  the role would go with the session to whatever screen showed the code. Sign
+  in on that device yourself instead.
 - **Your approve screen is the defence against phishing.** A hostile site can
   show a genuine pairing QR. Show `requester.device` and the time, say "only
   approve a sign-in you just started, on a screen in front of you", and approve
   only on a tap.
 - **Sign out everywhere:** `{ action: "end-all" }`, signed in as a person, ends
   every session of the account at once, this device's included (every request
-  checks revocation). Ending one device alone is not built yet.
+  checks revocation), and any approved pairing not yet redeemed. Tokens the
+  platform mints (pairing, an emailed code) carry `mintedAt`, and `end-all`
+  records when it ran, so a token minted before it can't start a session after
+  it. Ending one device alone is not built yet.
 
 ### Delete an account from inside the app
 

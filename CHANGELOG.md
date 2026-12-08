@@ -96,22 +96,28 @@ npm package; a host is fixed by deploying.
 - **Pairing: sign in another device by QR code (D33).** `POST /signin`
   gains `pair`, `inspect`, `approve` and `redeem` (three minutes, single use,
   a `redeem` secret only the requesting page holds, wrong codes limited per
-  approver) and `end-all` (every session of the caller's account). A person's
-  sign-in only: an agent's token can't approve or end sessions. Off unless the
-  host sets `SIGNIN_PAIR_PAGE`.
+  approver) and `end-all` (every session of the caller's account, and any
+  approved pairing not yet redeemed). A person's sign-in only: an agent's token
+  can't approve or end sessions, and an account holding a role on the host
+  can't approve a pairing (the role would go with the session). Every token the
+  platform mints carries `mintedAt`, and `end-all` records when it ran, so a
+  token minted before it can't start a session afterwards. Off unless the host
+  sets `SIGNIN_PAIR_PAGE`.
 - **Delete an account from inside the app (#4982; App Review 5.1.1(v)).**
   `POST /signin { action: "delete-account", confirm: true }` ends every
   session, deletes the account's rows in installed collections that declare
   the new `account` field and in entitlement collections, its account token
   and approved pairings, releases its purchase claims (keeping their refund
   memory), and deletes the account. A person holding no role on the host only.
+  Adding, changing or removing a collection's `account` in an upgrade waits for
+  approval, since it changes what deletion removes.
 - **A sign-in link (#4840).**
   With `SIGNIN_LINK_PAGE` set, the sign-in email also carries
   `<page>#email=…&code=…`: the same code, in the fragment, which the app's page
   sends to `verify`. Codes now last five minutes, not ten.
 - **`feedItem` (D32):** a procedure holding an `outbound` capability reads a
   feed through it, with every check `/outbound` makes, and gets the show's and
-  one item's title and image. Link previews use it.
+  one item's title and image. Link previews and `/run` use it.
 - **A decision's reason.** The approval page has an optional "Why" box (your
   notes, or a second reviewer's verdict, up to 20,000 characters), sent with
   Install or Deny and kept in the host's install log with the decision. A

@@ -64,6 +64,7 @@ import { identity, type IdentityProvider } from './identity'
 import { getUserRoles, optionsResponse, overRateLimit } from './utilities'
 import type { UserRoles } from './collections/roles'
 import { deleteAccountData } from './account-delete'
+import { recordSessionsEnded } from './sessions-ended'
 import {
   PAIRING_TTL_MS,
   approvePairing,
@@ -203,8 +204,8 @@ export interface SigninDeps extends CodeDeps {
   pairPageProblem?: string | null
   /** Who is calling: approving a pairing and ending sessions take a signed-in person. */
   roles?: (req: Parameters<Handler>[0]) => Promise<UserRoles>
-  /** Pairing and account deletion read and delete too. */
-  store: Pick<DataStore, 'transaction' | 'query' | 'delete' | 'get'>
+  /** Pairing and account deletion read and delete too; end-all records when sessions ended. */
+  store: Pick<DataStore, 'transaction' | 'query' | 'delete' | 'get' | 'set'>
 }
 
 const EMAIL_ACTIONS = ['send', 'verify']
@@ -354,6 +355,9 @@ function signinPairing(deps: SigninDeps) {
         fail(res, 403, 'forbidden', `this account holds ${held.join(', ')} on this host; give those up before deleting it`)
         return
       }
+      // Recorded first, and kept after the account is gone: exchanging a custom
+      // token for a deleted uid would make the account again (sessions-ended.ts).
+      await recordSessionsEnded(deps.store, me.uid, (deps.now ?? Date.now)())
       await provider.endSessions(me.uid)
       let rows: number
       try {
@@ -376,6 +380,8 @@ function signinPairing(deps: SigninDeps) {
       }
       const uid = await person(req, res)
       if (!uid) return
+      // Before the revocation: a token minted before now can't start a session after it (0.8.0 review M2).
+      await recordSessionsEnded(deps.store, uid, (deps.now ?? Date.now)())
       await provider.endSessions(uid)
       // An approved pairing not yet redeemed is a session waiting to be taken:
       // it ends too (0.8.0 review F2).
@@ -407,8 +413,17 @@ function signinPairing(deps: SigninDeps) {
         fail(res, 400, 'bad-request', 'key (from the QR) or code (the eight characters shown)')
         return
       }
-      const uid = await person(req, res)
-      if (!uid) return
+      const me = await personWith(req, res)
+      if (!me) return
+      // A role holder's session carries the role: approving a QR sign-in would
+      // hand it to whatever screen showed the code, and a phishing site can
+      // show a genuine one (0.8.0 review m10; the owner's decision).
+      const held = me.roles.filter((r) => r !== 'public')
+      if (held.length) {
+        fail(res, 403, 'forbidden', `this account holds ${held.join(', ')} on this host, which would go with the session: sign in on that device yourself instead`)
+        return
+      }
+      const uid = me.uid
       if (action === 'inspect') {
         const seen = await inspectPairing(deps, by, uid)
         if (typeof seen === 'string') return refused(res, seen)

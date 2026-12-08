@@ -150,6 +150,8 @@ describe('POST /signin { action: "delete-account" }', () => {
     const r = await h.call({ action: 'delete-account', confirm: true }, { uid: 'uid-a' })
     expect(r).toEqual({ status: 200, body: { deleted: true } })
     expect(h.calls).toEqual(['end uid-a', 'delete uid-a'])
+    // Kept after the account goes: a token for a deleted uid would make it again.
+    expect(await exists(h.store, 'system:sessions-ended/uid-a')).toBe(true)
     expect(await exists(h.store, 'shop:library/a1')).toBe(false)
     expect(await exists(h.store, 'shop:library/b1')).toBe(true)
   })

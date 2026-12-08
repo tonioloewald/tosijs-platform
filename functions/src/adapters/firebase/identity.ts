@@ -55,7 +55,7 @@ export async function signInByEmailWith(auth: EmailSignInAuth, email: string, { 
   })
   if (!existing) {
     const user = await auth.createUser({ email, emailVerified: true })
-    return { uid: user.uid, customToken: await auth.createCustomToken(user.uid), created: true }
+    return { uid: user.uid, customToken: await auth.createCustomToken(user.uid, { mintedAt: Date.now() }), created: true }
   }
   if (existing.disabled) throw Object.assign(new Error('this account is disabled'), { code: 'auth/user-disabled' })
   if (!existing.emailVerified) {
@@ -82,7 +82,7 @@ export async function signInByEmailWith(auth: EmailSignInAuth, email: string, { 
         `${first.password ? ', password replaced' : ''}, profile cleared, sessions revoked`
     )
   }
-  return { uid: existing.uid, customToken: await auth.createCustomToken(existing.uid), created: false }
+  return { uid: existing.uid, customToken: await auth.createCustomToken(existing.uid, { mintedAt: Date.now() }), created: false }
 }
 
 let cachedConfig: Record<string, unknown> | null = null
@@ -105,7 +105,8 @@ export const firebaseIdentity: IdentityProvider = {
   async tokenFor(uid) {
     const user = await firebaseAdmin().auth().getUser(uid)
     if (user.disabled) throw Object.assign(new Error('this account is disabled'), { code: 'auth/user-disabled' })
-    return firebaseAdmin().auth().createCustomToken(uid)
+    // Stamped, so a token minted before the account ends its sessions is refused (sessions-ended.ts).
+    return firebaseAdmin().auth().createCustomToken(uid, { mintedAt: Date.now() })
   },
 
   // Immediate, not within the hour: every request's verifyIdToken checks revocation.

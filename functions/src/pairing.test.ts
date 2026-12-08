@@ -36,9 +36,15 @@ describe('codes and devices', () => {
 type Sent = { status: number; headers: Record<string, string>; body: Record<string, unknown> }
 
 /** A caller: signed in as `uid` (with an agent `token` when set), or anonymous. */
-type Caller = { uid?: string; token?: boolean; ua?: string; ip?: string }
+type Caller = { uid?: string; token?: boolean; ua?: string; ip?: string; roles?: string[] }
+
+// Each harness its own client address (198.18.0.0/15, the benchmarking block,
+// which no other test uses): the pairing limit is counted per address,
+// process-wide.
+let harnesses = 0
 
 function harness({ pairPage = 'https://app.example/pair' as string | null, mints = true } = {}) {
+  const ip = `198.18.0.${10 + (harnesses++ % 200)}`
   const store = new MemoryStore()
   const ended: string[] = []
   const minted: string[] = []
@@ -67,7 +73,7 @@ function harness({ pairPage = 'https://app.example/pair' as string | null, mints
     now: () => clock,
     roles: async (req) => {
       const c = (req as unknown as { caller: Caller }).caller
-      return { name: '', contacts: [], roles: [], userIds: c.uid ? [c.uid] : [], ...(c.uid ? { principal: { uid: c.uid } } : {}), ...(c.token ? { token: {} } : {}) } as never
+      return { name: '', contacts: [], roles: c.roles ?? [], userIds: c.uid ? [c.uid] : [], ...(c.uid ? { principal: { uid: c.uid } } : {}), ...(c.token ? { token: {} } : {}) } as never
     },
   })
   const call = (body: Record<string, unknown>, caller: Caller = {}): Promise<Sent> =>
@@ -88,7 +94,7 @@ function harness({ pairPage = 'https://app.example/pair' as string | null, mints
           return res
         },
       }
-      const req = { method: 'POST', body, query: {}, headers: { 'user-agent': caller.ua ?? 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Version/17.4 Safari/605.1.15' }, ip: caller.ip ?? '198.51.100.172', caller }
+      const req = { method: 'POST', body, query: {}, headers: { 'user-agent': caller.ua ?? 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Version/17.4 Safari/605.1.15' }, ip: caller.ip ?? ip, caller }
       void handler(req as unknown as HttpRequest, res as unknown as HttpResponse)
     })
   return { call, store, ended, minted, tick: (ms: number) => (clock += ms) }
@@ -158,6 +164,18 @@ describe('POST /signin: pairing', () => {
     expect(String(agent.body.message)).toContain("agent's token")
   })
 
+  test('an account holding a role on the host can\'t inspect or approve a pairing (0.8.0 review m10)', async () => {
+    const h = harness()
+    const { key, redeem } = (await h.call({ action: 'pair' })).body as Record<string, string>
+    const owner = { uid: 'uid-owner', roles: ['owner'] }
+    for (const action of ['inspect', 'approve']) {
+      const r = await h.call({ action, key }, owner)
+      expect(r.status).toBe(403)
+      expect(String(r.body.message)).toContain('owner')
+    }
+    expect((await h.call({ action: 'redeem', key, redeem })).status).toBe(202)
+  })
+
   test('wrong codes count against the approver: ten an hour, then refused even when right', async () => {
     const h = harness()
     const { code } = (await h.call({ action: 'pair' })).body as Record<string, string>
@@ -216,6 +234,8 @@ describe('POST /signin: end-all', () => {
   test("ends every session of the caller's own account; a person only", async () => {
     const h = harness()
     expect((await h.call({ action: 'end-all' }, ada)).body).toEqual({ ended: true })
+    // ...and records when, so a token minted before it can't start a session (M2).
+    expect((await h.store.get('system:sessions-ended/uid-ada')).data.at).toBe(Date.parse('2026-12-07T12:00:00Z'))
     expect(h.ended).toEqual(['uid-ada'])
     expect((await h.call({ action: 'end-all' })).status).toBe(401)
     expect((await h.call({ action: 'end-all' }, { uid: 'uid-ada', token: true })).status).toBe(403)

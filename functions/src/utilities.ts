@@ -8,6 +8,7 @@ import { identity, type VerifiedIdentity } from './identity'
 import { UserRoles } from './collections/roles'
 import { resolvePrincipal } from './collections/principal'
 import { dataStore } from './datastore'
+import { MINTED_AT, mintedBeforeEnd, sessionsEndedAt } from './sessions-ended'
 import { newDocId, type QueryOptions } from './collections/store'
 import { isHostingEdge } from './hosting-edges'
 import { clientKey, parseAddress } from './ip-ranges'
@@ -288,7 +289,14 @@ async function verifyFirebaseIdToken(
     //
     // Unauthenticated requests never reach here (no header, early return), so
     // public and SSR traffic pays nothing.
-    return await identity().verifyIdToken(idToken)
+    const decoded = await identity().verifyIdToken(idToken)
+    // A token the platform minted before its account ended all its sessions
+    // (sessions-ended.ts): revocation can't reach one nobody had exchanged yet.
+    if (MINTED_AT in decoded && mintedBeforeEnd(decoded as Record<string, unknown>, await sessionsEndedAt(dataStore, decoded.uid))) {
+      log.info('Rejected a token minted before its account ended its sessions')
+      return false
+    }
+    return decoded
   } catch (error) {
     // Fails CLOSED in every case, including a transient Auth outage: an
     // unverifiable token is anonymous, never trusted-by-default. Revocation is

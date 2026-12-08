@@ -281,6 +281,22 @@ export function addedCapabilities(
     .map(([name, capability]) => ({ name, capability }))
 }
 
+/**
+ * Collections whose `account` field an upgrade adds, changes or removes: it
+ * changes what deleting an account removes (adding widens it; removing leaves
+ * deleted accounts' rows behind), so it waits for approval like a new
+ * capability (0.8.0 review; the owner's decision). Named `account
+ * <collection>` (a space: no capability or procedure name can collide).
+ */
+export function accountChanges(previous: Record<string, unknown> | null | undefined, next: Manifest): CapabilityEntry[] {
+  const before = (previous?.collections ?? {}) as Record<string, { account?: unknown }>
+  const after = (next.collections ?? {}) as Record<string, { account?: unknown }>
+  const field = (c: { account?: unknown } | undefined) => (typeof c?.account === 'string' ? c.account : null)
+  return [...new Set([...Object.keys(before), ...Object.keys(after)])]
+    .filter((name) => name in after && field(before[name]) !== field(after[name]))
+    .map((name) => ({ name: `account ${name}`, capability: { kind: 'account', collection: name, field: field(after[name]) } as unknown as CapabilityDeclaration }))
+}
+
 export function decideInstall(input: InstallInput): InstallDecision {
   const {
     manifest,
@@ -335,6 +351,7 @@ export function decideInstall(input: InstallInput): InstallDecision {
   // `procedure <name>`, which no capability name can be.
   const requestedProcedures = procedureApprovals(m.procedures)
   const added = [
+    ...(isUpgrade ? accountChanges(previousManifest as Record<string, unknown> | null, m) : []),
     ...addedCapabilities(existing?.capabilities ?? {}, requested),
     ...addedCapabilities(
       (existing?.procedures ?? {}) as unknown as Record<string, CapabilityDeclaration>,

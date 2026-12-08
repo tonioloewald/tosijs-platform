@@ -568,3 +568,34 @@ describe('a collection may not become, or stop being, a storage area by upgrade 
     expect(additiveProblems(asArea, asArea)).toEqual([])
   })
 })
+
+describe('an upgrade that adds or changes `account` waits for approval (0.8.0 review; the owner\'s decision)', () => {
+  const withAccount = (version: string, account?: string) =>
+    manifest({ version, collections: { 'virta:task': { ...(manifest().collections['virta:task'] as object), ...(account ? { account } : {}) } } } as never)
+  const installed = (m: ReturnType<typeof withAccount>) => {
+    const d = decideInstall({ ...base, manifest: m }) as { records: InstallRecords }
+    return { existing: d.records.grant.data, previousManifest: d.records.manifest!.data }
+  }
+
+  test('adding it parks the upgrade, naming it; approving exactly that applies it', () => {
+    const prior = installed(withAccount('1.0.0'))
+    const parked = decideInstall({ ...base, ...prior, manifest: withAccount('1.1.0', 'owner') })
+    expect(parked).toMatchObject({ status: 'needs-approval' })
+    const added = (parked as { added: Array<{ name: string; capability: unknown }> }).added
+    expect(added.map((a) => a.name)).toEqual(['account virta:task'])
+    const approving = Object.fromEntries(added.map((a) => [a.name, a.capability]))
+    expect(decideInstall({ ...base, ...prior, manifest: withAccount('1.1.0', 'owner'), approving } as never)).toMatchObject({ status: 'upgraded' })
+  })
+
+  test('removing it waits too (deleted accounts would leave rows behind); the same field again needs nothing', () => {
+    const prior = installed(withAccount('1.0.0', 'owner'))
+    expect(decideInstall({ ...base, ...prior, manifest: withAccount('1.1.0', 'owner') })).toMatchObject({ status: 'upgraded' })
+    const removed = decideInstall({ ...base, ...prior, manifest: withAccount('1.1.0') })
+    expect(removed).toMatchObject({ status: 'needs-approval' })
+    expect((removed as { added: Array<{ capability: { field: unknown } }> }).added[0].capability.field).toBeNull()
+  })
+
+  test('a new install is its own approval', () => {
+    expect(decideInstall({ ...base, manifest: withAccount('1.0.0', 'owner') })).toMatchObject({ status: 'installed' })
+  })
+})

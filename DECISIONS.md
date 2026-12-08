@@ -965,6 +965,12 @@ their account.** *(2026-12-07, owner, given in the podcast app's session and rel
   email-link sign-in, and email addresses reach accounts only verified. The platform's own `send` /
   `verify` codes (#4840) stay for hosts that use them.
 - **Ending one device** (a device claim in each token, checked when roles resolve) is phase 2.
+- **Owner's decisions after the 0.8.0 review** (2026-12-08): an account holding a role on the host
+  can't approve a pairing (its role would go with the session, and a phishing site can show a
+  genuine QR); `end-all` also ends approved pairings not yet redeemed; and every token the platform
+  mints carries `mintedAt`, `end-all` (and account deletion) records when it ran, and a token minted
+  before that is refused when roles resolve. That closes the hour a custom token stays exchangeable
+  after its sessions are revoked, the part revocation alone couldn't reach.
 - **Lands in:** this repo (`functions/src/pairing.ts`, `/signin`, the identity port's `tokenFor`
   and `endSessions`, BETA.md §5d). The app's pages and screens are the app's.
 

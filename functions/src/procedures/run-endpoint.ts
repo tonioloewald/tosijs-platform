@@ -36,6 +36,10 @@ import { verifierFor } from './appstore'
 import { uidForAccountToken } from '../account-token'
 import { entitlementWriter } from './entitlement'
 import { purchaseClaims } from './purchase-claim'
+import { feedReader } from '../preview/feed-reader'
+
+/** feedItem for /run (D32): one reader per instance, so its cache serves every run (0.8.0 review m1). */
+const runFeeds = feedReader()
 
 /** How long an instance trusts a grant it read; an install takes effect within this. */
 const GRANT_TTL_MS = 30_000
@@ -166,6 +170,7 @@ export const handleRun: Handler = runHandler({
         uidForAccountToken: (token) => uidForAccountToken(token, dataStore),
         entitlements: entitlementWriter(dataStore),
         claims: purchaseClaims(dataStore),
+        feeds: runFeeds,
         unavailable,
       },
       caller

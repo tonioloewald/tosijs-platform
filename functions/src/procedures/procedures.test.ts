@@ -820,3 +820,11 @@ function f({ input, caller }) {
     expect((await call(revoked.handler)).status).toBe(404)
   })
 })
+
+test('/run gives feedItem a reader, as the docs say (0.8.0 review m1: it never did)', async () => {
+  const { readFileSync } = await import('fs')
+  const src = readFileSync(new URL('./run-endpoint.ts', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+  const real = src.slice(src.indexOf('export const handleRun'))
+  expect(real).toMatch(/feeds:\s*runFeeds/)
+  expect(src).toMatch(/const runFeeds = feedReader\(/)
+})
