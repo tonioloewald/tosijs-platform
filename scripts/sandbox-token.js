@@ -35,7 +35,7 @@
 import fs from 'fs'
 import path from 'path'
 import { randomBytes } from 'crypto'
-import { resolveSandbox, projectRoot, parseArgs, hostDatabaseOf, assertHost } from './sandbox-lib.js'
+import { resolveSandbox, projectRoot, parseArgs, hostDatabaseOf, assertHost, passwordSignInRemedy } from './sandbox-lib.js'
 
 const { has, val } = parseArgs(process.argv)
 const ALIAS = val('alias') ?? 'sandbox'
@@ -79,10 +79,12 @@ const email = has('pin')
 /**
  * A RANDOM password, unless asked otherwise.
  *
- * The fixed one is in a public repository, and #17 now enables email/password
+ * The fixed one is in a public repository, and #17 enabled email/password
  * sign-in on every provisioned host — so a consumer following the guide ended
- * up with a `configurator` whose password anyone could read. `--insecure-fixed-password`
- * keeps the old behaviour for the platform's own throwaway projects.
+ * up with a `configurator` whose password anyone could read. (Since #4905 a
+ * platform-profile host has password sign-in only with --test-password-signin.)
+ * `--insecure-fixed-password` keeps the old behaviour for the platform's own
+ * throwaway projects.
  */
 const password = has('insecure-fixed-password')
   ? 'sandbox-test-password-not-a-secret'
@@ -105,6 +107,8 @@ if (!res.ok) {
   const reason = res.json?.error?.message ?? ''
   if (!/EMAIL_EXISTS/.test(reason)) {
     console.error(`sandbox-token: signUp failed: ${reason}`)
+    const remedy = passwordSignInRemedy(reason)
+    if (remedy) console.error(`  ${remedy}`)
     process.exit(1)
   }
   res = await idp('signInWithPassword', {

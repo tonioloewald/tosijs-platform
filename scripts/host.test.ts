@@ -588,3 +588,13 @@ describe("the provisioner never changes a platform host's sign-in settings unask
     expect(provision.slice(gate, patch)).not.toContain('}\n  //')
   })
 })
+
+test('a refused test sign-up names the remedy when the host has no password sign-in (0.8.0 review F7)', async () => {
+  const { passwordSignInRemedy } = await import('./sandbox-lib.js')
+  for (const reason of ['OPERATION_NOT_ALLOWED', 'PASSWORD_LOGIN_DISABLED : Password login is disabled']) {
+    expect(passwordSignInRemedy(reason)).toContain('--test-password-signin')
+  }
+  expect(passwordSignInRemedy('WEAK_PASSWORD')).toBeNull()
+  // ...and sandbox-token prints it.
+  expect(readFileSync(join(ROOT, 'scripts', 'sandbox-token.js'), 'utf8')).toContain('passwordSignInRemedy(reason)')
+})

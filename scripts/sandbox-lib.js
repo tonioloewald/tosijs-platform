@@ -233,6 +233,20 @@ export async function publicCount(fnBase, collection, { c = 1, fetchImpl = fetch
 export const siteBase = (projectId) => `https://${projectId}.web.app`
 
 /**
+ * What to do when a test identity's password sign-up is refused because the
+ * host has no password sign-in (0.8.0 review F7), or null for another refusal.
+ * A host provisioned with the platform profile has it only with
+ * `--test-password-signin` (#4905 turned it off: anyone holding the public API
+ * key can then make an account).
+ */
+export const passwordSignInRemedy = (reason) =>
+  /OPERATION_NOT_ALLOWED|PASSWORD_LOGIN_DISABLED/.test(String(reason ?? ''))
+    ? 'This host has no password sign-in, which the test identities (and the verify-*.js scripts) need. ' +
+      'On a THROWAWAY host, provision it with --test-password-signin (anyone holding the public API key can then ' +
+      'make an account), or turn on Email/Password in the console. A host with real users should not.'
+    : null
+
+/**
  * A host's `HOST_*` settings from the `functions/.env` files Firebase loads for
  * it: `.env`, then `.env.<alias>` or `.env.<projectId>` (the CLI refuses both).
  *

@@ -8,7 +8,8 @@ identity. Nobody hands over a secret, and nobody deploys a function per feature.
 
 As of 0.2.0 this runs in production: tosijs-virta's host and loewald.com. Every
 flow below is verified end to end against a real deployed host on each change
-(`scripts/verify-*.js`, six ceremonies, 94 assertions). Read
+(`scripts/verify-*.js`, seven ceremonies; they need password sign-in, so run
+them on a throwaway host provisioned with `--test-password-signin`). Read
 [What is NOT ready](#what-is-not-ready) before you design around something.
 
 (The file keeps the name BETA.md because other projects link to it.)

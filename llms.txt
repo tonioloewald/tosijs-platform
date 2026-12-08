@@ -196,8 +196,11 @@ secret is shown once and never stored, only hashed.
   pure half where it runs without a cloud.
 - `scripts/verify-*.js` — acceptance against a LIVE host, seven ceremonies:
   install, token, authorize, sequence, batch, provenance, blob. `--alias <name>`
-  targets a project. Run these first on a new host; if they pass, anything you
-  hit afterwards is your manifest or our design, not a broken deploy.
+  targets a project. They sign in test identities with a password, which a host
+  provisioned with the platform profile has only with `--test-password-signin`:
+  use that on a THROWAWAY host only (anyone holding the public API key can then
+  make an account). There, run these first; if they pass, anything you hit
+  afterwards is your manifest or our design, not a broken deploy.
 - `src/` and `extensions/` — the blog and the asset manager, which stay here as
   installable extensions of the core (D28). Generic client pieces go upstream to
   tosijs-ui.
