@@ -23,6 +23,7 @@ import { FieldPath } from 'firebase-admin/firestore'
 
 import type { Store, StoredDoc, QueryOptions, Tx } from '../../collections/store'
 import { physicalPath } from '../../collections/namespace'
+import { asDocumentTooLarge, assertFits, assertValuesFit } from '../../collections/document-size'
 import type { CollectionMap } from '../../collections/access'
 
 type DocRef = FirebaseFirestore.DocumentReference
@@ -90,7 +91,10 @@ export class FirestoreStore implements Store {
   }
 
   async set(path: string, data: Record<string, unknown>): Promise<void> {
-    await this.ref(path).set(data)
+    assertFits(path, data)
+    await this.ref(path).set(data).catch((e) => {
+      throw asDocumentTooLarge(e, path)
+    })
   }
 
   async delete(path: string): Promise<void> {
@@ -216,6 +220,8 @@ const docRef = (path: string): DocRef => hostFirestore().doc(physicalPath(path))
  * body on contention — hence the port's retry-safe rule.
  */
 export function firestoreTransaction<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
+  // Firestore refuses an oversized document at commit (a merge's final size is
+  // known only to it); that refusal arrives as `DocumentTooLarge` (#5052).
   return hostFirestore().runTransaction(async (t) => {
     const tx: Tx = {
       get: async (path) => {
@@ -238,11 +244,19 @@ export function firestoreTransaction<T>(fn: (tx: Tx) => Promise<T>): Promise<T> 
         // `merge: true` would deep-merge a map field instead. FieldPath, so a
         // key containing `.` names one field, not a nested path.
         if (options?.merge) {
+          // A merge's fields are checked here; the document's final size only
+          // Firestore knows, and its refusal is mapped below.
+          assertValuesFit(path, data)
           t.set(docRef(path), data, { mergeFields: Object.keys(data).map((k) => new FieldPath(k)) })
-        } else t.set(docRef(path), data)
+        } else {
+          assertFits(path, data)
+          t.set(docRef(path), data)
+        }
       },
     }
     return fn(tx)
+  }).catch((e) => {
+    throw asDocumentTooLarge(e)
   })
 }
 
@@ -259,7 +273,10 @@ export async function firestoreDelete(path: string): Promise<void> {
 
 /** `Store.set` against Firestore: a whole-document write (merge is the transaction's). */
 export async function firestoreSet(path: string, data: Record<string, unknown>): Promise<void> {
-  await docRef(path).set(data)
+  assertFits(path, data)
+  await docRef(path).set(data).catch((e) => {
+    throw asDocumentTooLarge(e, path)
+  })
 }
 
 /** Firestore for kernel code that needs no `field=value` path resolution (that needs the per-request collection map; see `storeFor` in doc.ts). */

@@ -174,3 +174,52 @@ describe('MemoryStore transactions (what the above relies on)', () => {
     expect((await store.get('a/1')).data).toEqual({ keep: true, v: 2 })
   })
 })
+
+describe('document size (#5052)', () => {
+  test('a document over 1 MiB, stamps included, is refused as too-large and nothing in the commit lands', async () => {
+    const { store, commit } = setup()
+    const outcome = await commit([
+      { p: 'note/a', data: { slug: 'small' } },
+      { p: 'note/b', data: { slug: 'big', body: 'x'.repeat(600_000), more: 'y'.repeat(500_000) } },
+    ])
+    expect(outcome).toMatchObject({ status: 'refused', refusal: { p: 'note/b', reason: 'too-large' } })
+    expect(store.paths()).toEqual([])
+  })
+
+  test('the limit applies to what lands: a PATCH merged over a large stored document', async () => {
+    const { store, commit } = setup({}, { 'note/a': { slug: 'a', body: 'x'.repeat(600_000), _created: NOW } })
+    const outcome = await commit([{ p: 'note/a', method: 'PATCH', data: { more: 'y'.repeat(500_000) } }])
+    expect(outcome).toMatchObject({ status: 'refused', refusal: { reason: 'too-large' } })
+    expect((await store.get('note/a')).data.more).toBeUndefined()
+  })
+
+  test('one string over 1 MiB less 89 bytes is refused though the document would fit', async () => {
+    const { commit } = setup()
+    const outcome = await commit([{ p: 'note/a', data: { slug: 'a', body: 'x'.repeat(1_048_488) } }])
+    expect(outcome).toMatchObject({ status: 'refused', refusal: { reason: 'too-large' } })
+    expect((outcome as { refusal: { message: string } }).refusal.message).toContain('"body"')
+  })
+
+  test('a sequenced collection counts the _seq the commit adds', async () => {
+    const { commit } = setup()
+    const { documentBytes, MAX_DOCUMENT_BYTES } = await import('./document-size')
+    const { runWritePipeline } = await import('./write-pipeline')
+    // Measure exactly what lands, stamps and all, then size it 12 bytes under
+    // the limit: it fits as the pipeline leaves it, and is over once the
+    // commit adds `_seq` (13 bytes).
+    const landing = async (data: Record<string, unknown>) => {
+      const out = await runWritePipeline(
+        { method: 'POST', body: data, existing: null, exists: false, path: 'log/1', config: { access, seq: true, immutable: true } as never, userRoles: admin },
+        { now: () => NOW, isUnique: async () => true }
+      )
+      return documentBytes('log/1', (out as { data: Record<string, unknown> }).data)
+    }
+    const base = { a: 'a'.repeat(600_000), pad: '' }
+    const pad = 'x'.repeat(MAX_DOCUMENT_BYTES - 12 - (await landing(base)))
+    const data = { ...base, pad }
+    expect(await landing(data)).toBe(MAX_DOCUMENT_BYTES - 12)
+    expect(await commit([{ p: 'log/1', data }])).toMatchObject({ status: 'refused', refusal: { reason: 'too-large' } })
+    // One byte smaller still fits with its `_seq`.
+    expect(await commit([{ p: 'log/1', data: { ...base, pad: pad.slice(1) } }])).toMatchObject({ status: 'committed' })
+  })
+})

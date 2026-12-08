@@ -47,6 +47,7 @@
 import { Database } from 'bun:sqlite'
 
 import { configKey, fieldValue, projectFields, sameValue } from '../../collections/store'
+import { assertFits } from '../../collections/document-size'
 import type {
   QueryOptions,
   Store,
@@ -380,6 +381,10 @@ later.push((d) => values.some((v) => sameValue(fieldValue(d, f), v)))
         .query('DELETE FROM documents WHERE collection = ? AND id = ?')
         .run(collection, id)
     } else {
+      // Firestore's 1 MiB ceiling, so a local host refuses what production
+      // would (#5052). Inside a transaction this throws before COMMIT, which
+      // rolls the whole commit back.
+      assertFits(path, data)
       this.db
         .query(
           'INSERT OR REPLACE INTO documents (collection, id, data) VALUES (?, ?, ?)'

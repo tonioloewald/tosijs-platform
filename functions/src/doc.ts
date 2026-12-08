@@ -47,6 +47,7 @@ import {
   type RejectionReason,
 } from './errors'
 import { commitTransactionally, type CommitOutcome } from './commit'
+import { isDocumentTooLarge, tooLarge } from './collections/document-size'
 
 // Schema validation moved into `runWritePipeline` at the 2026-09-16 cutover —
 // including the `strict: true` flag that stops tosijs-schema stride-sampling
@@ -496,6 +497,14 @@ export const handleDoc: Handler = async (req, res) => {
       }
 
       const data = outcome.data
+      // Too big for the store (#5052): what lands, stamps and all, as
+      // Firestore counts it. Here rather than in the pipeline, whose rejection
+      // reasons are a published contract a patch must not widen.
+      const oversized = tooLarge(canonicalPath, data)
+      if (oversized) {
+        fail(res, 413, 'too-large', oversized.message)
+        break
+      }
       try {
         // (Sequenced and immutable collections never reach here: they commit
         // transactionally above.)
@@ -520,6 +529,12 @@ export const handleDoc: Handler = async (req, res) => {
           .status(200)
           .send(`${req.method === 'POST' ? 'created' : 'updated'} ${path}`)
       } catch (e) {
+        // The pipeline refuses an oversized document first; a store's own
+        // refusal is the same answer, never a 500 (#5052).
+        if (isDocumentTooLarge(e)) {
+          fail(res, 413, 'too-large', e.message)
+          break
+        }
         log.error(`Error saving ${path}:`, e)
         fail(res, 500, 'internal', 'save failed')
       }

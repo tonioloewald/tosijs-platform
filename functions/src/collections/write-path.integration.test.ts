@@ -139,6 +139,21 @@ describe('Write-path integration (validate / unique / provenance)', () => {
     })
   })
 
+  describe('document size (#5052)', () => {
+    test('a post over 1 MiB is 413 too-large, never a 500, and nothing is stored', async () => {
+      if (skip()) return
+      const path = `blog:post/${tag}-big`
+      const big = await docRequest('POST', path, token, {
+        title: `${tag} big`,
+        content: 'x'.repeat(1_100_000),
+        path: `${tag}-big`,
+      })
+      expect(big.status).toBe(413)
+      expect(big.json.error).toBe('too-large')
+      expect((await docRequest('GET', path, token)).status).toBe(404)
+    })
+  })
+
   describe('unique constraint (module.name)', () => {
     test('rejects a second document reusing a unique field value', async () => {
       if (skip()) return

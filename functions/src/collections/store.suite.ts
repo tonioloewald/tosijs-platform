@@ -17,6 +17,7 @@
 // @ts-ignore - bun:test types intermittently available
 import { describe, test, expect } from 'bun:test'
 
+import { documentBytes, isDocumentTooLarge, MAX_DOCUMENT_BYTES, MAX_VALUE_BYTES } from './document-size'
 import {
   createDocument,
   updateDocumentIf,
@@ -823,6 +824,74 @@ export function storeConformance(
           expect((await store.get(`${c}/missing`)).exists).toBe(false)
         },
         timeout
+      )
+    })
+
+    // Firestore refuses a document over 1 MiB; every store refuses the same
+    // ones, so a local host or a test never stores what production would not
+    // (#5052). Against the emulator, the merge case is Firestore's own count
+    // checking ours: one byte over must be refused by Firestore itself.
+    describe('document size', () => {
+      // Two fields, so no one value reaches its own limit (MAX_VALUE_BYTES).
+      const exactly = (path: string, bytes: number, field = 'pad', base: Record<string, unknown> = { a: 'a'.repeat(600_000) }) => {
+        const overhead = documentBytes(path, { ...base, [field]: '' })
+        return { ...base, [field]: 'x'.repeat(bytes - overhead) }
+      }
+
+      test(
+        'a document of exactly 1 MiB is stored; one byte more throws DocumentTooLarge and stores nothing',
+        async () => {
+          const c = fresh('size')
+          const store = await harness.make()
+          await store.set(`${c}/fits`, exactly(`${c}/fits`, MAX_DOCUMENT_BYTES))
+          expect((await store.get(`${c}/fits`)).exists).toBe(true)
+          const thrown = await store.set(`${c}/over`, exactly(`${c}/over`, MAX_DOCUMENT_BYTES + 1)).catch((e) => e)
+          expect(isDocumentTooLarge(thrown)).toBe(true)
+          expect((await store.get(`${c}/over`)).exists).toBe(false)
+        },
+        timeout * 4
+      )
+
+      test(
+        'one string of 1 MiB less 89 bytes is stored; one byte more throws DocumentTooLarge',
+        async () => {
+          const c = fresh('size')
+          const store = await harness.make()
+          await store.set(`${c}/fits`, { s: 'x'.repeat(MAX_VALUE_BYTES) })
+          expect((await store.get(`${c}/fits`)).exists).toBe(true)
+          const thrown = await store.set(`${c}/over`, { s: 'x'.repeat(MAX_VALUE_BYTES + 1) }).catch((e) => e)
+          expect(isDocumentTooLarge(thrown)).toBe(true)
+          expect((await store.get(`${c}/over`)).exists).toBe(false)
+        },
+        timeout * 4
+      )
+
+      test(
+        'a transaction whose merge takes a document one byte over throws DocumentTooLarge and commits nothing',
+        async () => {
+          const c = fresh('size')
+          const path = `${c}/doc`
+          const base = { pad: 'p'.repeat(600_000) }
+          const store = await harness.make({ [path]: base })
+          const more = exactly(path, MAX_DOCUMENT_BYTES + 1, 'more', base).more
+          const thrown = await store
+            .transaction(async (tx) => {
+              await tx.get(path)
+              tx.set(`${c}/other`, { n: 1 })
+              tx.set(path, { more }, { merge: true })
+            })
+            .catch((e) => e)
+          expect(isDocumentTooLarge(thrown)).toBe(true)
+          expect((await store.get(path)).data.more).toBeUndefined()
+          expect((await store.get(`${c}/other`)).exists).toBe(false)
+          // One byte less lands.
+          await store.transaction(async (tx) => {
+            await tx.get(path)
+            tx.set(path, { more: (more as string).slice(1) }, { merge: true })
+          })
+          expect(((await store.get(path)).data.more as string).length).toBe((more as string).length - 1)
+        },
+        timeout * 4
       )
     })
   })

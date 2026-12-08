@@ -111,7 +111,8 @@ export function notFound(res: Response, status = 404): void {
  * refusals, so none is the opaque 404:
  *   - the request is malformed or breaks a rule about its content → 400;
  *   - it contradicts what is stored or who is asking → 403;
- *   - it conflicts with an immutable stored document → 409.
+ *   - it conflicts with an immutable stored document → 409;
+ *   - the document would be over the 1 MiB limit → 413.
  * Exhaustive over the pipeline's reasons, so a new one will not compile here
  * until it has a status.
  */
@@ -124,6 +125,7 @@ export type RejectionReason =
   | 'unattributed'
   | 'immutable'
   | 'forbidden'
+  | 'too-large'
 
 export function rejectionStatus(reason: RejectionReason): number {
   switch (reason) {
@@ -141,5 +143,8 @@ export function rejectionStatus(reason: RejectionReason): number {
       return 403
     case 'immutable':
       return 409
+    // Over Firestore's 1 MiB document limit, enforced on every store (#5052).
+    case 'too-large':
+      return 413
   }
 }

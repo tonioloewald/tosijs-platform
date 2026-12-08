@@ -23,6 +23,8 @@ import compression from 'compression'
 import crypto from 'crypto'
 import { EgressRefused, fetchPublic, readCapped } from './egress'
 import { fail } from './errors'
+import { log } from './log'
+import { isDocumentTooLarge } from './collections/document-size'
 import {
   optionsResponse,
   getUserRoles,
@@ -137,14 +139,24 @@ export const handleCachedQuery: Handler = async (req, res) => {
   }
   try {
     doc.data = JSON.parse(text)
-    doc.timestamp = timestamp()
-    await setRecord<CachedRecord>('cached-record', doc, docId)
   } catch (e) {
     res.status(502).json({
       message:
         'Successfully fetched resource, but response body was not valid JSON.',
     })
     return
+  }
+  doc.timestamp = timestamp()
+  try {
+    await setRecord<CachedRecord>('cached-record', doc, docId)
+  } catch (e) {
+    // Under 1 MB of JSON can still be over 1 MiB as a document (a short
+    // number is 8 bytes stored): answered uncached rather than refused (#5052).
+    if (!isDocumentTooLarge(e)) {
+      res.status(502).json({ message: 'Fetched the resource, but could not cache it.' })
+      return
+    }
+    log.warn(`cachedQuery: a response from ${new URL(url).host} is too large to cache; answered uncached`)
   }
 
   compressResponse(req, res, () => {

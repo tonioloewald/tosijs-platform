@@ -27,6 +27,7 @@ import { BatchUniqueClaims } from './write-set'
 import { SEQ_COLLECTION } from './sequence'
 import { physicalPath } from './namespace'
 import type { Store } from './store'
+import { isDocumentTooLarge, SEQ_FIELD_BYTES, tooLarge } from './document-size'
 
 export interface TransactionalWrite {
   p: string
@@ -155,6 +156,10 @@ export async function commitWrites(
           })
         }
         if (outcome.status === 'noop') continue
+        // Too big for the store (#5052), `_seq` included when the commit adds
+        // it below. Thrown, like any refusal, so nothing in the commit lands.
+        const oversized = tooLarge(w.p, outcome.data, config?.seq && outcome.data._seq === undefined ? SEQ_FIELD_BYTES : 0)
+        if (oversized) throw refuse({ p: w.p, reason: 'too-large', message: oversized.message })
         // Uniqueness WITHIN the batch: the store check above cannot see this
         // transaction's own pending writes (0.2.0 re-review, M1).
         const repeated = claims.claim(physicalPath(w.p), config?.unique ?? [], outcome.data)
@@ -201,6 +206,11 @@ export async function commitWrites(
   } catch (e) {
     const refusal = (e as { refusal?: Refusal }).refusal
     if (refusal) return { status: 'refused', refusal }
+    // A document the pipeline's estimate let through but the store refused
+    // (#5052): the same refusal, never a 500.
+    if (isDocumentTooLarge(e)) {
+      return { status: 'refused', refusal: { p: e.path, reason: 'too-large', message: e.message } }
+    }
     throw e
   }
 

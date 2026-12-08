@@ -2,6 +2,37 @@
 
 # Changelog
 
+## 0.8.1 — 2026-12-08
+
+A patch for one failure mode: **a document too big for Firestore now fails
+gracefully, on every store.** Firestore refuses a document over 1 MiB, and any
+one string (or bytes value) over 1,048,487 bytes. Before this nothing checked
+first: the write reached Firestore and the caller saw a 500, while SQLite and
+memory stored any size, so a test or a local host passed what production
+refused (#5052).
+
+### Upgrading a host
+
+- **Action:** deploy (`bun run backup`, then `bun run deploy`). Nothing to
+  configure.
+- **`/doc` and `/docs` answer 413 `too-large`** for such a write, saying the
+  size and the limit, and nothing in the request lands. The size is what would
+  be stored, stamps and all, counted by Firestore's storage-size rules: a
+  `PATCH` counts the stored document it merges into, and a sequenced commit
+  counts its `_seq`.
+- **SQLite and memory stores refuse the same documents** (the local host,
+  `serve:local`, and the tests). A local-only host that stored documents over
+  the limit can still read them; writing one again is refused.
+- **`cachedQuery` answers a response too big to cache uncached,** instead of
+  failing it with a misleading "not valid JSON". Under 1 MB of JSON can be over
+  1 MiB stored, because a short number takes 8 bytes.
+
+### The npm package
+
+No change to its exports or to `WriteOutcome`: the size check runs where the
+host commits, not in the pipeline, so the published rejection reasons are the
+same as 0.8.0's.
+
 ## 0.8.0 — 2026-12-08
 
 Apps can sign people in and out the way phones expect: **QR pairing** signs a

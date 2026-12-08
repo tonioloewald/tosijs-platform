@@ -1,4 +1,5 @@
 import { randomBytes } from 'crypto'
+import { assertFits } from './document-size'
 
 /**
  * The substrate port (tosijs-platform#7).
@@ -357,6 +358,8 @@ export class MemoryStore implements Store {
   }
 
   async set(path: string, data: Record<string, unknown>): Promise<void> {
+    // Firestore's 1 MiB ceiling, so a test refuses what production would (#5052).
+    assertFits(path, data)
     this.docs.set(path, clone(data))
   }
 
@@ -473,9 +476,12 @@ export class MemoryStore implements Store {
         },
       }
       const result = await fn(tx)
-      for (const [path, data, merge] of pending) {
-        this.docs.set(path, merge ? { ...(this.docs.get(path) ?? {}), ...data } : data)
-      }
+      // Every document as it would land, checked before any is written: the
+      // commit is all or nothing, as Firestore's is, and a merge can push a
+      // document over the 1 MiB ceiling (#5052).
+      const landing = pending.map(([path, data, merge]) => [path, merge ? { ...(this.docs.get(path) ?? {}), ...data } : data] as const)
+      for (const [path, data] of landing) assertFits(path, data)
+      for (const [path, data] of landing) this.docs.set(path, data)
       return result
     }
     const next = this.queue.then(run, run)
