@@ -864,9 +864,11 @@ true }`, with the person's ID token, answers `{ deleted: true }`:
    granted, and the store's later notifications for it find no account;
 4. the account itself is deleted. No recent sign-in is needed.
 
-- **A person, holding no role on the host:** an agent's token is refused, and so
-  is an account with a role (owner, configurator…), which must give it up first
-  so a host can't lose its owner this way.
+- **A person's sign-in, never an agent's token.** An account holding a role
+  on the host (owner, configurator…) keeps what gives the role, its role
+  document and the sign-in it names, and loses everything else; the answer is
+  `{ deleted: true, kept: ["roles"] }`, so the app can say the sign-in stays.
+  A host can't lose its owner this way.
 - **`confirm: true`** is required: it can't be undone.
 - **Finishing a partial run:** if it stops partway (500), sign in again and
   delete again. What is gone stays gone.

@@ -20,7 +20,7 @@ alone no longer shows what it would install.
   `outbound`'s, so gcloud must be signed in as a project owner.
 - **`end-all` and `delete-account` are live on every host,** with no setting:
   any signed-in person can end all their sessions, or delete their account
-  (one holding no role on the host). Pairing needs `SIGNIN_PAIR_PAGE`, the
+  (one holding a role keeps its role and sign-in). Pairing needs `SIGNIN_PAIR_PAGE`, the
   sign-in link `SIGNIN_LINK_PAGE`.
 - **Sign-in codes last five minutes,** not ten: an app that says "10 minutes"
   should change its copy.
@@ -108,7 +108,9 @@ npm package; a host is fixed by deploying.
   session, deletes the account's rows in installed collections that declare
   the new `account` field and in entitlement collections, its account token
   and approved pairings, releases its purchase claims (keeping their refund
-  memory), and deletes the account. A person holding no role on the host only.
+  memory), and deletes the account. A person's sign-in only; an account holding
+  a role on the host keeps what gives the role (its role document and sign-in)
+  and loses everything else: `{ deleted: true, kept: ["roles"] }`.
   Adding, changing or removing a collection's `account` in an upgrade waits for
   approval, since it changes what deletion removes.
 - **A sign-in link (#4840).**

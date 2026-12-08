@@ -52,9 +52,11 @@
  *
  * It ends every session first (so no other device writes meanwhile), deletes
  * and releases the platform's records of the account (account-delete.ts), then
- * deletes the account itself. A person only, holding no role on the host: an
- * owner can't lock themselves out this way. If it fails partway, signing in
- * again and deleting again finishes it.
+ * deletes the account itself. A person only. An account holding a role on the
+ * host keeps what gives the role, its role document and the sign-in it names,
+ * and loses everything else (the owner, #4982: "delete everything except the
+ * stuff that gives me roles"): the answer is { deleted: true, kept: ["roles"] }.
+ * If it fails partway, signing in again and deleting again finishes it.
  */
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'crypto'
 import type { Handler } from './http'
@@ -350,11 +352,9 @@ function signinPairing(deps: SigninDeps) {
       }
       const me = await personWith(req, res)
       if (!me) return
-      const held = me.roles.filter((r) => r !== 'public')
-      if (held.length) {
-        fail(res, 403, 'forbidden', `this account holds ${held.join(', ')} on this host; give those up before deleting it`)
-        return
-      }
+      // What gives a role stays (its role document, and the sign-in it names),
+      // so a host never loses its owner this way; everything else goes.
+      const keepsRoles = me.roles.some((r) => r !== 'public')
       // Recorded first, and kept after the account is gone: exchanging a custom
       // token for a deleted uid would make the account again (sessions-ended.ts).
       await recordSessionsEnded(deps.store, me.uid, (deps.now ?? Date.now)())
@@ -365,6 +365,11 @@ function signinPairing(deps: SigninDeps) {
       } catch (e) {
         log.error(`signin: deleting account ${me.uid} stopped partway (${e instanceof Error ? e.message : typeof e})`)
         fail(res, 500, 'internal', 'part of the account was deleted; sign in again and delete it again to finish')
+        return
+      }
+      if (keepsRoles) {
+        log.info(`signin: account ${me.uid}'s records deleted (${rows} rows); its roles and sign-in kept`)
+        res.status(200).json({ deleted: true, kept: ['roles'] })
         return
       }
       await provider.deleteUser(me.uid)

@@ -156,13 +156,20 @@ describe('POST /signin { action: "delete-account" }', () => {
     expect(await exists(h.store, 'shop:library/b1')).toBe(true)
   })
 
-  test('a person, signed in, holding no role here, who says confirm: true', async () => {
+  test('an account holding a role loses its records and keeps what gives the role (the owner, #4982)', async () => {
+    const h = await harness()
+    const r = await h.call({ action: 'delete-account', confirm: true }, { uid: 'uid-a', roles: ['owner'] })
+    expect(r).toEqual({ status: 200, body: { deleted: true, kept: ['roles'] } })
+    // Sessions ended, records gone, the sign-in kept.
+    expect(h.calls).toEqual(['end uid-a'])
+    expect(await exists(h.store, 'shop:library/a1')).toBe(false)
+    expect(await exists(h.store, 'shop:entitlement/uid-a_pro')).toBe(false)
+  })
+
+  test('a person, signed in, who says confirm: true', async () => {
     const h = await harness()
     expect((await h.call({ action: 'delete-account', confirm: true })).status).toBe(401)
     expect((await h.call({ action: 'delete-account', confirm: true }, { uid: 'uid-a', token: true })).status).toBe(403)
-    const owner = await h.call({ action: 'delete-account', confirm: true }, { uid: 'uid-a', roles: ['owner'] })
-    expect(owner.status).toBe(403)
-    expect(String(owner.body.message)).toContain('owner')
     expect((await h.call({ action: 'delete-account' }, { uid: 'uid-a' })).status).toBe(400)
     expect((await h.call({ action: 'delete-account', confirm: 'yes' }, { uid: 'uid-a' })).status).toBe(400)
     expect(h.calls).toEqual([])
