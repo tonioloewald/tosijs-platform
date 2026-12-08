@@ -20,9 +20,13 @@ refused (#5052).
   be stored, stamps and all, counted by Firestore's storage-size rules: a
   `PATCH` counts the stored document it merges into, and a sequenced commit
   counts its `_seq`.
-- **SQLite and memory stores refuse the same documents** (the local host,
-  `serve:local`, and the tests). A local-only host that stored documents over
-  the limit can still read them; writing one again is refused.
+- **Breaking, for local hosts only: SQLite and memory stores refuse the same
+  documents** (the local host, `serve:local`, and the tests). A write over the
+  limit that a local-only host used to store is now refused; documents it
+  already holds can still be read. It ships in a patch because it refuses only
+  what Firestore always refused: no production host changes behaviour except a
+  500 becoming a 413, and a local host that stored such a document had already
+  diverged from the production it stands in for.
 - **`cachedQuery` answers a response too big to cache uncached,** instead of
   failing it with a misleading "not valid JSON". Under 1 MB of JSON can be over
   1 MiB stored, because a short number takes 8 bytes.

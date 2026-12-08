@@ -49,7 +49,7 @@
     "backup:uninstall": "bun scripts/backup-install.js --uninstall",
     "test": "bun test ./src ./scripts ./extensions && cd functions && bun test",
     "typecheck": "tsc --noEmit",
-    "build:lib": "tsc -p tsconfig.lib.json",
+    "build:lib": "rm -rf dist-lib && tsc -p tsconfig.lib.json",
     "sizes": "bun scripts/dist-sizes.ts",
     "site": "bun scripts/site.ts",
     "build:site": "bun scripts/site.ts --build",
