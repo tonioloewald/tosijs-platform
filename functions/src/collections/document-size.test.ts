@@ -14,9 +14,12 @@ import {
   isDocumentTooLarge,
   MAX_DOCUMENT_BYTES,
   MAX_VALUE_BYTES,
+  refusalMessage,
+  stringBytes,
   tooLarge,
   valueBytes,
 } from './document-size'
+import { GeoPoint, Timestamp } from 'firebase-admin/firestore'
 
 /** A document at `path` that is exactly `bytes` as Firestore counts it, in two fields (no one value over its own limit). */
 function documentOf(path: string, bytes: number): Record<string, unknown> {
@@ -44,9 +47,21 @@ describe('documentBytes: Firestore storage-size rules', () => {
     expect(valueBytes([1, 'ab', null])).toBe(8 + 3 + 1)
     expect(valueBytes({ a: 1, bc: 'x' })).toBe(2 + 8 + 3 + 2)
     expect(valueBytes(undefined)).toBe(0)
-    // A Firestore Timestamp and GeoPoint, by shape.
-    expect(valueBytes({ seconds: 1, nanoseconds: 0, toMillis: () => 1000 })).toBe(8)
-    expect(valueBytes({ latitude: 1, longitude: 2, isEqual: () => true })).toBe(16)
+    // Firestore's own types, as firebase-admin hands them back.
+    expect(valueBytes(Timestamp.fromMillis(1000))).toBe(8)
+    expect(valueBytes(new GeoPoint(1, 2))).toBe(16)
+  })
+
+  test('a plain object (JSON) is always a map, whatever its shape: it cannot pass for a Firestore type (0.8.1 review, M2)', () => {
+    const bulk = 'x'.repeat(900_000)
+    // Shaped like a DocumentReference: counted in full, not as a few bytes.
+    expect(valueBytes({ path: 'x', firestore: null, a: bulk })).toBe(stringBytes('path') + 2 + stringBytes('firestore') + 1 + 2 + bulk.length + 1)
+    expect(tooLarge('blog:post/big', { meta: { path: 'x', firestore: null, a: bulk, b: bulk, c: bulk } })).toBeInstanceOf(DocumentTooLarge)
+    // Shaped like a Timestamp or a GeoPoint: maps.
+    expect(valueBytes({ seconds: 1, nanoseconds: 0 })).toBe(stringBytes('seconds') + 8 + stringBytes('nanoseconds') + 8)
+    expect(valueBytes({ latitude: 1, longitude: 2 })).toBe(stringBytes('latitude') + 8 + stringBytes('longitude') + 8)
+    // And a big string inside one is still found.
+    expect(tooLarge('c/d', { m: { path: 'x', firestore: null, s: 'x'.repeat(MAX_VALUE_BYTES + 1) } })?.field).toBe('m.s')
   })
 
   test('a field whose value is undefined is not stored, so it counts nothing', () => {
@@ -87,6 +102,26 @@ describe('the 1 MiB ceiling', () => {
 
   test('a later step\'s bytes count (a sequenced commit\'s _seq)', () => {
     expect(tooLarge('c/d', documentOf('c/d', MAX_DOCUMENT_BYTES), 13)).toBeInstanceOf(DocumentTooLarge)
+  })
+
+  test("Firestore's 1500-byte refusals (a field name, a document id) are not size refusals (0.8.1 review, M1)", () => {
+    for (const message of ['3 INVALID_ARGUMENT: The property.name is longer than 1500 bytes.', '3 INVALID_ARGUMENT: The key path element name/kind is longer than 1500 bytes.']) {
+      const e = Object.assign(new Error(message), { code: 3 })
+      expect(asDocumentTooLarge(e)).toBe(e)
+    }
+  })
+
+  test('a mapped refusal keeps the original for the log; the caller\'s message states no merged size', () => {
+    const firestore = Object.assign(new Error('3 INVALID_ARGUMENT: maximum entity size is 1048576 bytes'), { code: 3 })
+    const mapped = asDocumentTooLarge(firestore, 'c/d') as DocumentTooLarge
+    expect(mapped.original).toBe(firestore)
+    const over = tooLarge('c/d', documentOf('c/d', MAX_DOCUMENT_BYTES + 5)) as DocumentTooLarge
+    expect(refusalMessage(over)).toBe(`this document would be over the ${MAX_DOCUMENT_BYTES}-byte limit`)
+    expect(refusalMessage(over, {}, true)).toContain(String(MAX_DOCUMENT_BYTES + 5))
+    const value = tooLarge('c/d', { s: 'x'.repeat(MAX_VALUE_BYTES + 1) }) as DocumentTooLarge
+    expect(refusalMessage(value, { s: '' })).toContain('"s"')
+    // A field the caller didn't send is not named.
+    expect(refusalMessage(value, {})).not.toContain('"s"')
   })
 
   test("the emulator's wordings are recognised too", () => {

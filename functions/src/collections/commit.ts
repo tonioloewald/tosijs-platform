@@ -27,7 +27,7 @@ import { BatchUniqueClaims } from './write-set'
 import { SEQ_COLLECTION } from './sequence'
 import { physicalPath } from './namespace'
 import type { Store } from './store'
-import { isDocumentTooLarge, SEQ_FIELD_BYTES, tooLarge } from './document-size'
+import { isDocumentTooLarge, refusalMessage, SEQ_FIELD_BYTES, tooLarge, UNNAMED } from './document-size'
 
 export interface TransactionalWrite {
   p: string
@@ -159,7 +159,10 @@ export async function commitWrites(
         // Too big for the store (#5052), `_seq` included when the commit adds
         // it below. Thrown, like any refusal, so nothing in the commit lands.
         const oversized = tooLarge(w.p, outcome.data, config?.seq && outcome.data._seq === undefined ? SEQ_FIELD_BYTES : 0)
-        if (oversized) throw refuse({ p: w.p, reason: 'too-large', message: oversized.message })
+        if (oversized) {
+          // No size for a PATCH: its total includes stored fields (0.8.1 review, N3).
+          throw refuse({ p: w.p, reason: 'too-large', message: refusalMessage(oversized, (w.data ?? {}) as Record<string, unknown>, method !== 'PATCH') })
+        }
         // Uniqueness WITHIN the batch: the store check above cannot see this
         // transaction's own pending writes (0.2.0 re-review, M1).
         const repeated = claims.claim(physicalPath(w.p), config?.unique ?? [], outcome.data)
@@ -209,7 +212,10 @@ export async function commitWrites(
     // A document the pipeline's estimate let through but the store refused
     // (#5052): the same refusal, never a 500.
     if (isDocumentTooLarge(e)) {
-      return { status: 'refused', refusal: { p: e.path, reason: 'too-large', message: e.message } }
+      if (e.original !== undefined) deps.warn?.('Firestore refused a commit as too large:', e.original)
+      // Firestore doesn't say which document; a one-write commit can (0.8.1 review, N1).
+      const p = e.path === UNNAMED && writes.length === 1 ? writes[0].p : e.path
+      return { status: 'refused', refusal: { p, reason: 'too-large', message: refusalMessage(e) } }
     }
     throw e
   }

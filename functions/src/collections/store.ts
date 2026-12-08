@@ -476,10 +476,14 @@ export class MemoryStore implements Store {
         },
       }
       const result = await fn(tx)
-      // Every document as it would land, checked before any is written: the
-      // commit is all or nothing, as Firestore's is, and a merge can push a
-      // document over the 1 MiB ceiling (#5052).
-      const landing = pending.map(([path, data, merge]) => [path, merge ? { ...(this.docs.get(path) ?? {}), ...data } : data] as const)
+      // The writes folded IN ORDER (a second write to a path sees the first, as
+      // in SQLite and Firestore; 0.8.1 review, M3), then every document as it
+      // would land checked before any is written: the commit is all or nothing,
+      // and a merge can push a document over the 1 MiB ceiling (#5052).
+      const landing = new Map<string, Record<string, unknown>>()
+      for (const [path, data, merge] of pending) {
+        landing.set(path, merge ? { ...(landing.get(path) ?? this.docs.get(path) ?? {}), ...data } : data)
+      }
       for (const [path, data] of landing) assertFits(path, data)
       for (const [path, data] of landing) this.docs.set(path, data)
       return result

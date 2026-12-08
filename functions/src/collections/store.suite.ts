@@ -827,6 +827,23 @@ export function storeConformance(
       )
     })
 
+    describe('transaction write order', () => {
+      test(
+        'two writes to one path in one transaction apply in order: a merge sees the write before it',
+        async () => {
+          const c = fresh('order')
+          const store = await harness.make({ [`${c}/doc`]: { orig: 1 } })
+          await store.transaction(async (tx) => {
+            await tx.get(`${c}/doc`)
+            tx.set(`${c}/doc`, { x: 1 }, { merge: true })
+            tx.set(`${c}/doc`, { y: 2 }, { merge: true })
+          })
+          expect((await store.get(`${c}/doc`)).data).toEqual({ orig: 1, x: 1, y: 2 })
+        },
+        timeout
+      )
+    })
+
     // Firestore refuses a document over 1 MiB; every store refuses the same
     // ones, so a local host or a test never stores what production would not
     // (#5052). Against the emulator, the merge case is Firestore's own count

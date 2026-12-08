@@ -127,3 +127,20 @@ describe('decode', () => {
     expect(() => decode({ __type: 'vector', value: [] })).toThrow('unknown tagged type')
   })
 })
+
+test('a document too big for the store once decoded is skipped and reported, and the rest imports (#5052)', async () => {
+  // Two 600 kB strings: over Firestore's 1 MiB as decoded (a bytes field
+  // decodes to base64, a third bigger than Firestore stored it).
+  doc('post', 'huge', { title: 'H', path: 'h', a: 'x'.repeat(600_000), b: 'y'.repeat(600_000) })
+  manifest({ collections: [{ name: 'post', count: 3 }, { name: 'role', count: 1 }] })
+  const result = await importSnapshot({ snapshot, dataDir: data })
+  expect(result.refusedDocuments).toEqual(['post/huge'])
+  expect(result.documents).toEqual({ post: 2, role: 1 })
+  const store = new SqliteStore(join(data, 'host.db'))
+  try {
+    expect((await store.get('post/huge')).exists).toBe(false)
+    expect((await store.get('post/a')).exists).toBe(true)
+  } finally {
+    store.close()
+  }
+})

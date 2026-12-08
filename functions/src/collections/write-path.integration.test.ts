@@ -152,6 +152,27 @@ describe('Write-path integration (validate / unique / provenance)', () => {
       expect(big.json.error).toBe('too-large')
       expect((await docRequest('GET', path, token)).status).toBe(404)
     })
+
+    test('a /docs commit holding one post over 1 MiB is 413 too-large, naming it, and nothing in it lands', async () => {
+      if (skip()) return
+      const small = `blog:post/${tag}-batch-small`
+      const big = `blog:post/${tag}-batch-big`
+      const res = await fetch(`${FUNCTIONS_URL}/docs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          writes: [
+            { p: small, data: { title: `${tag} small`, content: 'ok', path: `${tag}-batch-small` } },
+            { p: big, data: { title: `${tag} big`, content: 'x'.repeat(1_100_000), path: `${tag}-batch-big` } },
+          ],
+        }),
+      })
+      expect(res.status).toBe(413)
+      const json = (await res.json()) as { error?: string; p?: string }
+      expect(json.error).toBe('too-large')
+      expect((await docRequest('GET', small, token)).status).toBe(404)
+      expect((await docRequest('GET', big, token)).status).toBe(404)
+    })
   })
 
   describe('unique constraint (module.name)', () => {

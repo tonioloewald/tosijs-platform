@@ -23,6 +23,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } fr
 import { join, resolve } from 'path'
 import { SqliteStore } from '../sqlite/store'
 import { directoryFiles } from '../local/files'
+import { tooLarge } from '../../collections/document-size'
 
 export interface ImportResult {
   documents: Record<string, number>
@@ -30,6 +31,12 @@ export interface ImportResult {
   missingFiles: string[]
   /** Names a directory cannot hold (files.ts refuses them), skipped. */
   refusedFiles: string[]
+  /**
+   * Documents too big for the store once decoded, skipped (#5052). Decoding can
+   * grow a value past what Firestore stored: bytes become base64, a timestamp
+   * an ISO string (0.8.1 review, M4).
+   */
+  refusedDocuments: string[]
   /** False when the snapshot has no storage.json (`bun run backup` alone takes none). */
   hadFiles: boolean
 }
@@ -85,23 +92,33 @@ async function importInto(options: {
   mkdirSync(dataDir, { recursive: true })
   const store = new SqliteStore(dbFile)
   const documents: Record<string, number> = {}
+  const refusedDocuments: string[] = []
   try {
     for (const { name } of manifest.collections ?? []) {
       const dir = join(snapshot, name.replace(/[/\\]/g, '_'))
       const docs = readdirSync(dir)
         .filter((f) => f.endsWith('.json'))
         .map((f) => JSON.parse(readFileSync(join(dir, f), 'utf8')) as { _id: string; _collection: string; data: unknown })
+      // Too big for the store once decoded: skipped and reported, not the
+      // whole import abandoned.
+      const fitting: Array<[string, Record<string, unknown>]> = []
+      for (const doc of docs) {
+        const path = `${doc._collection}/${doc._id}`
+        const data = decode(doc.data) as Record<string, unknown>
+        if (tooLarge(path, data)) refusedDocuments.push(path)
+        else fitting.push([path, data])
+      }
       // One transaction per collection: one lock, one fsync.
       await store.transaction(async (tx) => {
-        for (const doc of docs) tx.set(`${doc._collection}/${doc._id}`, decode(doc.data) as Record<string, unknown>)
+        for (const [path, data] of fitting) tx.set(path, data)
       })
-      documents[name] = docs.length
+      documents[name] = fitting.length
     }
   } finally {
     store.close()
   }
 
-  const result: ImportResult = { documents, files: 0, missingFiles: [], refusedFiles: [], hadFiles: false }
+  const result: ImportResult = { documents, files: 0, missingFiles: [], refusedFiles: [], refusedDocuments, hadFiles: false }
   const storageManifest = join(snapshot, 'storage.json')
   if (!existsSync(storageManifest)) return result
   result.hadFiles = true
@@ -149,6 +166,7 @@ if (import.meta.main) {
       else console.warn('  files                NONE: this snapshot has no storage.json (run `bun run backup:storage` too)')
       if (r.missingFiles.length) console.warn(`  MISSING from the object store: ${r.missingFiles.join(', ')}`)
       if (r.refusedFiles.length) console.warn(`  skipped, not a safe file name: ${r.refusedFiles.join(', ')}`)
+      if (r.refusedDocuments.length) console.warn(`  skipped, too big for the store once decoded (Firestore's 1 MiB): ${r.refusedDocuments.join(', ')}`)
       console.log(`imported into ${dataDir}`)
     },
     (e) => {

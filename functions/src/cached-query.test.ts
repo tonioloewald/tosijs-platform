@@ -1,5 +1,6 @@
 import { describe, test, expect } from 'bun:test'
-import { cachedAnswer, simpleUrlHash, type CachedRecord } from './cached-query'
+import { cacheOrSkip, cachedAnswer, simpleUrlHash, type CachedRecord } from './cached-query'
+import { DocumentTooLarge } from './collections/document-size'
 
 const url = 'https://example.com/a.json'
 const now = Date.parse('2026-12-05T12:00:00Z')
@@ -29,5 +30,18 @@ describe('cachedQuery cache', () => {
   test('ids are SHA-256 of the URL, in base 36', () => {
     const expected = BigInt(`0x${new Bun.CryptoHasher('sha256').update(url).digest('hex')}`).toString(36)
     expect(simpleUrlHash(url)).toBe(expected)
+  })
+})
+
+describe('cachedQuery storing (#5052)', () => {
+  test('a response too big to cache is answered uncached, logging only the host', async () => {
+    const lines: string[] = []
+    const outcome = await cacheOrSkip(async () => { throw new DocumentTooLarge('cached-record/x', 2_000_000) }, 'example.org', (l) => lines.push(l))
+    expect(outcome).toBe('uncached')
+    expect(lines).toEqual(['cachedQuery: a response from example.org is too large to cache; answered uncached'])
+  })
+  test('any other failure to store fails the request; a stored one is cached', async () => {
+    expect(await cacheOrSkip(async () => { throw new Error('unavailable') }, 'example.org', () => undefined)).toBe('failed')
+    expect(await cacheOrSkip(async () => undefined, 'example.org', () => undefined)).toBe('cached')
   })
 })

@@ -47,7 +47,7 @@ import {
   type RejectionReason,
 } from './errors'
 import { commitTransactionally, type CommitOutcome } from './commit'
-import { isDocumentTooLarge, tooLarge } from './collections/document-size'
+import { isDocumentTooLarge, refusalMessage, tooLarge } from './collections/document-size'
 
 // Schema validation moved into `runWritePipeline` at the 2026-09-16 cutover —
 // including the `strict: true` flag that stops tosijs-schema stride-sampling
@@ -502,7 +502,9 @@ export const handleDoc: Handler = async (req, res) => {
       // reasons are a published contract a patch must not widen.
       const oversized = tooLarge(canonicalPath, data)
       if (oversized) {
-        fail(res, 413, 'too-large', oversized.message)
+        // No size for a PATCH: its total includes stored fields (0.8.1 review, N3).
+        const body = (req.body.data ?? {}) as Record<string, unknown>
+        fail(res, rejectionStatus('too-large'), 'too-large', refusalMessage(oversized, body, req.method !== 'PATCH'))
         break
       }
       try {
@@ -532,7 +534,9 @@ export const handleDoc: Handler = async (req, res) => {
         // The pipeline refuses an oversized document first; a store's own
         // refusal is the same answer, never a 500 (#5052).
         if (isDocumentTooLarge(e)) {
-          fail(res, 413, 'too-large', e.message)
+          // Firestore's own refusal, mapped: its words go to the log, not the caller.
+          if (e.original !== undefined) log.warn(`Firestore refused ${path} as too large:`, e.original)
+          fail(res, rejectionStatus('too-large'), 'too-large', refusalMessage(e, (req.body.data ?? {}) as Record<string, unknown>))
           break
         }
         log.error(`Error saving ${path}:`, e)

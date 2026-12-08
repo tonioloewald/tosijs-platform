@@ -39,6 +39,28 @@ const SIMPLE_URL_CHECK = /^https?:\/\/[^\s]+$/
 /** A cached record is one document (Firestore's limit is 1 MiB). */
 const MAX_RESPONSE_BYTES = 1_000_000
 
+/**
+ * Store a fetched response, or decide to answer it uncached. Under 1 MB of
+ * JSON can still be over 1 MiB as a document (a short number is 8 bytes
+ * stored), so a response too big to cache is answered uncached rather than
+ * refused (#5052); any other failure to store fails the request. Only the
+ * URL's host is logged.
+ */
+export async function cacheOrSkip(
+  save: () => Promise<unknown>,
+  host: string,
+  warn: (line: string) => void = (line) => log.warn(line)
+): Promise<'cached' | 'uncached' | 'failed'> {
+  try {
+    await save()
+    return 'cached'
+  } catch (e) {
+    if (!isDocumentTooLarge(e)) return 'failed'
+    warn(`cachedQuery: a response from ${host} is too large to cache; answered uncached`)
+    return 'uncached'
+  }
+}
+
 export interface CachedRecord extends FirestoreDoc {
   url: string
   data: unknown
@@ -147,16 +169,10 @@ export const handleCachedQuery: Handler = async (req, res) => {
     return
   }
   doc.timestamp = timestamp()
-  try {
-    await setRecord<CachedRecord>('cached-record', doc, docId)
-  } catch (e) {
-    // Under 1 MB of JSON can still be over 1 MiB as a document (a short
-    // number is 8 bytes stored): answered uncached rather than refused (#5052).
-    if (!isDocumentTooLarge(e)) {
-      res.status(502).json({ message: 'Fetched the resource, but could not cache it.' })
-      return
-    }
-    log.warn(`cachedQuery: a response from ${new URL(url).host} is too large to cache; answered uncached`)
+  const stored = await cacheOrSkip(() => setRecord<CachedRecord>('cached-record', doc, docId), new URL(url).host)
+  if (stored === 'failed') {
+    res.status(502).json({ message: 'Fetched the resource, but could not cache it.' })
+    return
   }
 
   compressResponse(req, res, () => {
