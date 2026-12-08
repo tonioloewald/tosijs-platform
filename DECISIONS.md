@@ -1019,11 +1019,11 @@ Board: #4840.
   their addresses, and handing over authority means handing over a credential. Role documents stay
   writable only by the owner (D4); no app can create, change or delete one. D33's refusal stands:
   a person holding a role can't approve a pairing.
-- **So the person -< sign-in link carries authority, and is guarded like a role.** Adding a sign-in
-  to a person who holds a role gives that sign-in the role. Person and sign-in records are written
-  only by the platform's sign-in paths, never through `/doc` or by an app, and adding a sign-in to a
-  person who holds a role needs what a move needs (below): one of their sign-ins proven within the
-  last few minutes, the new one proven, and a record.
+- **A sign-in holds nothing; it is a way to act as its person.** The person holds the roles, so
+  whoever adds a sign-in to a person can act as them, roles and all. Person and sign-in records are
+  therefore written only by the platform's sign-in paths, never through `/doc` or by an app, and
+  adding a sign-in to a person who holds a role needs what a move needs (below): one of their
+  sign-ins proven within the last few minutes, the new one proven, and a record.
 - **What a person owns is for the rules to say, not the platform.** Whether a post belongs to its
   author or to the site, or a library to a household, is a manifest's call: its `account`
   declaration, its access rules, its procedures. The platform has no opinion, and removes only
@@ -1037,11 +1037,12 @@ Board: #4840.
   and the sessions-ended record is kept, as now. An app never deletes a sign-in on its own. #4982's
   role check becomes this general rule. Ending every session (`end-all`) is a security action, so it
   covers all of a person's sign-ins.
-- **A sign-in stays with its person; moving one is suspect.** A sign-in has no person until it
-  first needs one (its first row, entitlement, claim or role). So a person, signed in, can add a new
-  sign-in by proving it (an email code, or a pairing approved from their own device) without moving
-  anything. Removing one is allowed while another remains. Moving a sign-in that already has a
-  person moves whatever it opens, so the platform treats a move as an attack until shown otherwise:
+- **A sign-in stays with its person; moving one is suspect.** A sign-in has no person record until
+  its person first holds something (a row, an entitlement, a claim or a role). So a person, signed
+  in, can add a new sign-in by proving it (an email code, or a pairing approved from their own
+  device) without moving anything. Removing one is allowed while another remains. Moving a sign-in
+  that already has a person lets whoever holds it act as someone else, so the platform treats a
+  move as an attack until shown otherwise:
   - never automatic: no joining by a matching email address, or by anything else;
   - refused when either person holds a role: authority changes only through role documents;
   - only with the sign-in proven within the last few minutes, while the person receiving it is
@@ -1062,21 +1063,21 @@ Board: #4840.
   for old persons and fail only for new ones. It is cheap now:
   loewald.com has no app records, and the podcast host has few. A breaking change for hosts, with a
   migration script: 0.9.0.
-- **Open, with defaults** (owner to confirm):
+- **Also decided** (owner, 2026-12-08, as proposed):
   - fresh person ids, with a migration (above);
   - an invitation (a role document naming a contact, as today) is accepted by the first sign-in
     that proves the address: the role document then names that sign-in's person, made if need be,
     and from then on the role goes with the person, not the address. Today any sign-in proving the
     address gets the role, on every request;
-  - a person is made when a sign-in first needs one (above);
+  - a person record is made when the person first holds something (above);
   - "an app", for holdings, is one installed manifest, and the account token and each purchase
     claim belong to one;
   - dev identities on the local host are persons, so tests exercise the model; rooms guests are
     not (they hold nothing).
 - **Lands in:** this repo (the person and sign-in records and their lookup, role documents naming
-  persons, the claim ceremony, role resolution, account deletion,
-  entitlements, purchase claims, the account token, `end-all` across a person's sign-ins, the
-  manifest's `account` field, BETA.md §5d). An app's rows change only by the migration; an app whose
+  persons, the claim ceremony, role resolution, account deletion, entitlements, purchase claims,
+  the account token, `end-all` across a person's sign-ins, the manifest's `account` field, BETA.md
+  §5d). An app's rows change only by the migration; an app whose
   procedures compare a row to the caller's uid moves to the person id.
 
 Board: #5007, #4982, #4975, #4449.
