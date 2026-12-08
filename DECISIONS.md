@@ -1024,11 +1024,31 @@ Board: #4840.
   their addresses, and handing over authority means handing over a credential. Role documents stay
   writable only by the owner (D4); no app can create, change or delete one. D33's refusal stands:
   a person holding a role can't approve a pairing.
-- **A sign-in holds nothing; it is a way to act as its person.** The person holds the roles, so
-  whoever adds a sign-in to a person can act as them, roles and all. Person and sign-in records are
-  therefore written only by the platform's sign-in paths, never through `/doc` or by an app, and
-  adding a sign-in to a person who holds a role needs what a move needs (below): one of their
-  sign-ins proven within the last few minutes, the new one proven, and a record.
+- **A sign-in holds nothing; it is a way to act as its person.** Whoever adds a sign-in to a
+  person can act as them, so person and sign-in records are written only by the platform's
+  sign-in paths, never through `/doc` or by an app, and adding a sign-in to a person who holds a
+  role needs what a move needs (below): one of their sign-ins proven within the last few minutes,
+  the new one proven, and a record.
+- **A strong role is used only from sign-ins its person has authorised for it.** Part of each
+  role's definition is whether a weak sign-in (any of the person's sign-ins not authorised for
+  authority) may exercise it, and **the default is no** (owner, 2026-12-08). The owner's case: a
+  forgotten throwaway address attached for listening, then taken over, must not reach the site.
+  - **Adding a sign-in gives it the person's holdings,** and the roles that allow weak sign-ins,
+    never the strong ones;
+  - **authorising a sign-in for authority is a deliberate act:** a passkey (or, the first time,
+    the strongest sign-in the person has), fresh, recorded. Withdrawing it is one step;
+  - **the platform's roles:** author and editor allow weak sign-ins, so signing in by email link
+    is still useful for writing; owner, configurator, developer and admin don't (admin reaches all
+    the data). A host can make any role stricter, and loosen admin, never owner, configurator or
+    developer. A new role, a host's or an app's, is strong until it says otherwise;
+  - **a purchase sign-in is never authorised:** a signed purchase record proves a purchase, not
+    who is presenting it, and a copied one works until it lapses. So a purchase attaches to the
+    person's usual self and carries their holdings, and no strong role. Refusing to attach it to a
+    person who holds a role would repeat the original mistake the other way round (owner: "I
+    wouldn't be allowed to create an account ... associated with my usual email address");
+  - levels still apply on top: an authorised sign-in must also be strong enough for the role;
+  - this is not sign-in -< role: the grant is one, on the person, so a handover still moves it
+    between persons, and losing a sign-in never loses the role (another is authorised).
 - **Roles and acts can need a level of sign-in.** The person holds the role; a request acts with
   it only when the way it signed in is strong enough, so an inbox or a text message alone never
   administers a host. A level can be required by a role (every use of it), by a platform act
@@ -1105,7 +1125,10 @@ Board: #4840.
   - "an app", for holdings, is one installed manifest, and the account token and each purchase
     claim belong to one;
   - dev identities on the local host are persons, so tests exercise the model; rooms guests are
-    not (they hold nothing).
+    not (they hold nothing);
+  - a person may be anonymous, and Firebase's anonymous sign-in, which proves nothing but a
+    device, is not a way into a person (D33: an app keeps its data on the device until a real
+    sign-in or a purchase). Owner: "Agreed on personhood."
 - **Open, with defaults** (sign-in levels; owner to confirm):
   - assigning or removing roles and handing a host over need **passkey**, fresh. So each host's
     owner registers a passkey before giving anyone a role;
@@ -1117,13 +1140,8 @@ Board: #4840.
     operator's path (D16), which proves datastore access;
   - D33's refusal to let a role holder approve a pairing may be relaxed once levels exist, since a
     paired session would carry no role that needs a level;
-  - Firebase's anonymous sign-in proves nothing but a device, so it is not a way into a person (D33:
-    an app keeps its data on the device until a real sign-in or a purchase). An anonymous person is
-    one with no identifying details, not one nobody proved anything for;
-  - a purchase sign-in never reaches a person who holds a role: a signed purchase record proves a
-    purchase, not who is presenting it, and a copied one works until it lapses. Claiming a purchase
-    for a role holder grants its entitlement but adds no way in. A purchase the host has recorded
-    revoked (a refund, from the store's notifications) signs no one in.
+  - a purchase the host has recorded revoked (a refund, from the store's notifications) signs no
+    one in.
 - **Lands in:** this repo (the person and sign-in records and their lookup, role documents naming
   persons, the claim ceremony, role resolution and sign-in levels, account deletion, entitlements,
   purchase claims,
