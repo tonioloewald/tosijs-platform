@@ -74,6 +74,7 @@ import {
   keyOf,
   normaliseCode,
   redeemPairing,
+  forgetAccountPairings,
   type By,
 } from './pairing'
 import { fail, noStore } from './errors'
@@ -365,6 +366,9 @@ function signinPairing(deps: SigninDeps) {
       const uid = await person(req, res)
       if (!uid) return
       await provider.endSessions(uid)
+      // An approved pairing not yet redeemed is a session waiting to be taken:
+      // it ends too (0.8.0 review F2).
+      await forgetAccountPairings(deps.store, uid)
       log.info('signin: every session of an account was ended')
       res.status(200).json({ ended: true })
       return

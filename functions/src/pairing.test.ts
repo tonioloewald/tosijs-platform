@@ -204,6 +204,15 @@ describe('POST /signin: pairing', () => {
 })
 
 describe('POST /signin: end-all', () => {
+  test('an approved pairing not yet redeemed ends with the sessions (0.8.0 review F2)', async () => {
+    const h = harness()
+    const { key, redeem } = (await h.call({ action: 'pair' })).body as Record<string, string>
+    await h.call({ action: 'approve', key }, ada)
+    expect((await h.call({ action: 'end-all' }, ada)).body).toEqual({ ended: true })
+    expect((await h.call({ action: 'redeem', key, redeem })).status).toBe(404)
+    expect(h.minted).toEqual([])
+  })
+
   test("ends every session of the caller's own account; a person only", async () => {
     const h = harness()
     expect((await h.call({ action: 'end-all' }, ada)).body).toEqual({ ended: true })
