@@ -220,7 +220,7 @@ describe("a deploy never takes over another codebase's function (0.6.0 review B1
   const existing = [
     { id: 'doc', codebase: 'default' }, // the app's, or another host's
     { id: 'docs', codebase: 'sync' }, // this host's own, from an earlier deploy
-    { id: 'feed', codebase: 'longtime-listener' }, // the app's, a name we never deploy
+    { id: 'feed', codebase: 'consumer-app' }, // the app's, a name we never deploy
   ]
 
   test('names each same-named function another codebase owns', () => {
