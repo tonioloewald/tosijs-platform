@@ -44,6 +44,9 @@ time, carry the entry with the code.
 | [D29](#d29) | Search for agents: `/.well-known/search` is a core feature, returning exactly what an anonymous listing returns | this repo (mechanism) + each extension (its searchable collections) |
 | [D30](#d30) | A stored procedure runs with the capabilities its manifest declares and a configurator approved; the caller is an input, not a source of authority (amends UNIVERSAL-ENDPOINT §2.1 for procedures) | this repo |
 | [D31](#d31) | Avoid shared hosts: a production host has a project of its own, or is its project's only backend; a shared host (low-risk or development only) runs as its own service account | this repo |
+| [D32](#d32) | Link previews: a manifest names a page route and the stored procedure that describes it, and the platform writes the tags | this repo |
+| [D33](#d33) | A signed-in device signs in another by QR code (pairing), and a person can end every session | this repo |
+| [D34](#d34) | A person is not a sign-in: sign-ins are a person's ways in, and what a person has (authority on the host, each app's records) are separate holdings, removed separately | this repo |
 
 ---
 
@@ -978,3 +981,74 @@ their account.** *(2026-12-07, owner, given in the podcast app's session and rel
   and `endSessions`, BETA.md §5d). The app's pages and screens are the app's.
 
 Board: #4840.
+
+## D34
+**A person is not a sign-in: a sign-in is one of a person's ways in, and what a person has
+(authority on the host, each app's records) are separate holdings, each removed on its own.**
+*(2026-12-08, owner)*
+
+- **The mistake it corrects:** the platform took the Firebase uid to be the person and their
+  account at once. A site owner who also used the podcast app couldn't delete their library (403):
+  deleting it meant deleting the sign-in that carried the host's configurator role. 0.8.0 patched
+  that case (#4982: a role holder's records go, the sign-in stays), on top of the mistake. Deleting
+  the library still ends every session of the owner's sign-in, and deletion decides by asking
+  whether the uid holds a role, an exception every new thing hung on a uid would need again.
+  Google's accounts and IAM make the same mistake. That is why handing a Cloud project to someone
+  else drags a person's addresses and data along or forces a shared login (owner: "it shows the
+  seams in their design").
+- **The words** (after Taligent's taxonomy, the owner's choice):
+  - a **person** is the human. The platform keeps a record of one, under an id the platform makes,
+    never a sign-in's.
+  - a **sign-in** is a way a person proves who they are: a Firebase user (a Google sign-in, an email
+    link), or a dev or guest identity on other hosts. It is one person's, and a person has as many
+    as they like.
+  - **holdings** are the things associated with a person: authority on the host (roles), each app's
+    records, entitlements, purchase claims, the account token.
+  - **"account" is not a platform entity.** It survives as an app's word for that app's holdings for
+    a person (what App Review means by deleting an account), and as the manifest's `account` key,
+    which declares that a collection's rows belong to people.
+- **Nothing is one-to-one except a sign-in and its person.** A person may hold authority and no app
+  records (a WordPress admin who never writes a post), app records and no authority (nearly
+  everyone), or both, and none implies another. Two people never share a sign-in: that is the
+  shared login this exists to avoid.
+- **Rows belong to a person.** The field a manifest's `account` names holds a person id. Rules
+  (#4449) compare it to the caller's person, which a request finds from its sign-in (one lookup,
+  cached briefly, as session ends are). A procedure sees the caller's person beside the sign-in.
+- **Authority stays on role documents, and names sign-ins (or verified contacts), not persons.** No
+  app can create, change or delete it. It names sign-ins so that adding a sign-in to a person never
+  widens their authority: an email link attached to the owner does not become a way to take the
+  site. D33's refusal to let a role holder approve a pairing reads as a sign-in a role document
+  names.
+- **An app removes its own holdings; it never deletes a person.** An app's "delete my account"
+  removes that app's holdings for the person: its rows, entitlements and account token, with
+  purchase claims released (keeping their refund memory). It touches no other app's records, no
+  authority and no session. The person and their sign-ins go only when they hold nothing else; then
+  their sessions end and the sessions-ended record is kept, as now. #4982's role check becomes this
+  general rule. Ending every session (`end-all`) is a security action, so it covers all of a
+  person's sign-ins.
+- **Adding a sign-in to a person** needs both at once: the person signed in, then the new method
+  proven (an email code, or a pairing approved from their own device). Removing one is allowed
+  while another remains.
+- **Two persons who turn out to be one** (the owner's two libraries): moving sign-ins between
+  persons is a record edit. If both have rows, the rows move to the person who stays, the same scan
+  deletion makes, with a rule per collection for collisions. Adding sign-ins ships first; joining
+  two persons who both have data comes later.
+- **Handing a host over moves authority only.** The role document comes to name the new owner's
+  sign-in, approved by the current owner and recorded, with the operator's recovery path (D16) when
+  the old owner can't be reached. No person, data, password or address changes hands, and nobody
+  else's holdings are touched.
+- **A purchase made before any sign-in** (#4975) makes a person with no sign-in, holding the claim.
+  A sign-in is added later.
+- **Migration:** each existing uid becomes a person with that one sign-in, under a fresh id, and the
+  rows naming the uid are rewritten. Reusing the uid as the person id would let code that still
+  compares against a uid pass for old persons and fail only for new ones. It is cheap now:
+  loewald.com has no app records, and the podcast host has few. A breaking change for hosts, with a
+  migration script: 0.9.0.
+- **Open, with defaults** (owner to confirm): authority names sign-ins, not persons (above); fresh
+  person ids with a migration (above).
+- **Lands in:** this repo (the person and sign-in records and their lookup, account deletion,
+  entitlements, purchase claims, the account token, `end-all` across a person's sign-ins, the
+  manifest's `account` field, BETA.md §5d). An app's rows change only by the migration; an app whose
+  procedures compare a row to the caller's uid moves to the person id.
+
+Board: #5007, #4982, #4975, #4449.
