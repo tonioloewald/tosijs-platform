@@ -1036,8 +1036,12 @@ Board: #4840.
   1. **paired:** a session another device handed over (D33);
   2. **basic:** one thing proven: an inbox (Firebase's email link or password, which its token
      doesn't tell apart, or the platform's emailed code) or a phone (a text message);
-  3. **provider:** an identity provider (Google, Apple, Microsoft, GitHub), or a basic sign-in with
-     a text message as its second factor;
+  3. **provider:** an identity provider (Google, Apple, Microsoft, GitHub), a basic sign-in with a
+     text message as its second factor, or an App Store purchase the platform verified (owner: "it's
+     either coming from Apple or Google who aren't exactly incompetent"). A purchase is a sign-in:
+     the platform makes a sign-in for it, and the same purchase on another device (a restore)
+     reaches the same person. No App Attest for iOS (owner: "Apple pretty much has its ecosystem
+     locked down"). A Google Play purchase's level is decided when Play Billing is built;
   4. **two-factor:** a second factor that isn't a text message (an authenticator app);
   5. **passkey:** a passkey the platform verified itself. It is the one level a relayed sign-in page
      can't use. Firebase can't see a passkey, so the platform runs that step.
@@ -1078,8 +1082,8 @@ Board: #4840.
   person, approved by the current owner and recorded; the old owner is removed or stays as a second
   owner. The operator's recovery path (D16) finishes it when the old owner can't be reached. No
   sign-in, data, password or address changes hands, and nobody else's holdings are touched.
-- **A purchase made before any sign-in** (#4975) makes a person with no sign-in, holding the claim.
-  A sign-in is added later.
+- **A purchase made before any sign-in** (#4975) makes a person whose one sign-in is the purchase,
+  holding the claim. Other sign-ins (an email) are added later.
 - **Migration:** each existing uid with holdings becomes a person with that one sign-in, under a
   fresh id; the rows naming the uid are rewritten, and each role document's sign-ins become their
   persons. Reusing the uid as the person id would let code that still compares against a uid pass
@@ -1107,7 +1111,11 @@ Board: #4840.
     at the best level they have, later ones by passkey. Lost passkeys are recovered by the
     operator's path (D16), which proves datastore access;
   - D33's refusal to let a role holder approve a pairing may be relaxed once levels exist, since a
-    paired session would carry no role that needs a level.
+    paired session would carry no role that needs a level;
+  - a purchase sign-in never reaches a person who holds a role: a signed purchase record proves a
+    purchase, not who is presenting it, and a copied one works until it lapses. Claiming a purchase
+    for a role holder grants its entitlement but adds no way in. A purchase the host has recorded
+    revoked (a refund, from the store's notifications) signs no one in.
 - **Lands in:** this repo (the person and sign-in records and their lookup, role documents naming
   persons, the claim ceremony, role resolution and sign-in levels, account deletion, entitlements,
   purchase claims,
