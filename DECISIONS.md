@@ -1024,6 +1024,22 @@ Board: #4840.
   therefore written only by the platform's sign-in paths, never through `/doc` or by an app, and
   adding a sign-in to a person who holds a role needs what a move needs (below): one of their
   sign-ins proven within the last few minutes, the new one proven, and a record.
+- **Some roles need a level of sign-in.** The person holds the role; a request acts with it only
+  when the way it signed in is strong enough, so an inbox alone never administers a host. This is
+  the one thing binding roles to sign-ins half gets right (an admin grant on a work account with a
+  second factor; owner: "kind of, but not really"), without scattering a person's grants across
+  their addresses. The level comes from the verified token, coarse and ordered:
+  1. **email:** proof of an inbox (Firebase's email link or password, which its token doesn't tell
+     apart, and the platform's emailed code);
+  2. **provider:** an identity provider (Google, Apple, Microsoft, GitHub), with protections of its
+     own;
+  3. **second factor:** one Firebase saw (`sign_in_second_factor`).
+
+  Separately, **fresh** means signed in within the last few minutes, for the acts that change
+  authority. A custom token the platform mints records how it was earned in a claim of its own, as
+  `tosijs_minted_at` does, since Firebase calls every one `custom`; a paired session ranks lowest. A
+  role the request can't act with is withheld, not lost, and the platform says which and why, so an
+  app can ask for the stronger sign-in.
 - **What a person owns is for the rules to say, not the platform.** Whether a post belongs to its
   author or to the site, or a library to a household, is a manifest's call: its `account`
   declaration, its access rules, its procedures. The platform has no opinion, and removes only
@@ -1074,8 +1090,16 @@ Board: #4840.
     claim belong to one;
   - dev identities on the local host are persons, so tests exercise the model; rooms guests are
     not (they hold nothing).
+- **Open, with defaults** (sign-in levels; owner to confirm):
+  - owner, configurator and developer need **provider** or better (each can change rules, roles or
+    the code a host serves); every other role, any level. A host can raise a role's level in its
+    own configuration, never lower it below the platform's;
+  - changing roles, handing a host over and adding a sign-in to a role holder need **fresh**;
+  - D33's refusal to let a role holder approve a pairing may be relaxed once levels exist, since a
+    paired session would carry no role that needs a level.
 - **Lands in:** this repo (the person and sign-in records and their lookup, role documents naming
-  persons, the claim ceremony, role resolution, account deletion, entitlements, purchase claims,
+  persons, the claim ceremony, role resolution and sign-in levels, account deletion, entitlements,
+  purchase claims,
   the account token, `end-all` across a person's sign-ins, the manifest's `account` field, BETA.md
   §5d). An app's rows change only by the migration; an app whose
   procedures compare a row to the caller's uid moves to the person id.
