@@ -86,7 +86,9 @@ loewald.com. Verified against a real deployed host by seven acceptance scripts
   sets `EMAIL_SENDER` (only `test` so far). Pairing (D33): `{action:"pair"}` → QR link,
   code and a `redeem` secret; a signed-in device `inspect`s and `approve`s; the new one
   polls `redeem` for a `{customToken}`. `{action:"end-all"}` ends every session.
-  Needs `SIGNIN_PAIR_PAGE`.
+  Needs `SIGNIN_PAIR_PAGE`. `{action:"delete-account", confirm:true}` deletes the
+  account and its rows (collections that declare `account`, entitlements), releasing
+  purchase claims; a person with no role on the host only.
 - `/run/<ns:name>` — call an installed stored procedure (D30): `POST` its input as JSON, get
   what it returned. A procedure is ajs in a manifest's `procedures`, run with only the
   capabilities it declares (`appstore`, `entitlement`), installed only when its own tests

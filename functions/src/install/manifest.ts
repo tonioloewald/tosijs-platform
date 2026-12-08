@@ -220,6 +220,13 @@ export interface InstalledCollection {
   blob?: { maxBytes: number; contentTypes?: string[] }
   cacheLatencySeconds?: number
   /**
+   * The field that names a row's account, by uid (#4982). Rows whose field is
+   * an account's uid are deleted with that account (`delete-account`, an App
+   * Store requirement). Declared, never guessed: a field that merely records
+   * who created a shared row must not take the row with it.
+   */
+  account?: string
+  /**
    * Endpoint-managed provenance the caller may never send.
    *
    * `version.bumpOn` names the fields whose change increments a `revisions`
@@ -687,6 +694,14 @@ export function validateManifest(
       // "composite constraint needing an index", which misread it: nothing
       // here asks for the COMBINATION to be unique. The refusal kept `post`
       // (unique title AND unique path) from being expressible as data (D19).
+    }
+
+    if (c.account !== undefined) {
+      if (typeof c.account !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(c.account)) {
+        fail(`${where}.account: the name of the field that holds the row's account uid, e.g. "owner"`)
+      } else if (c.blob !== undefined) {
+        fail(`${where}.account: a storage area's files are not deleted with an account yet; declare it on a collection`)
+      }
     }
 
     // Refused rather than coerced, like the envelope flags: `immutable: "yes"`

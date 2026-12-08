@@ -45,7 +45,7 @@ export function platformStatement(cap: Record<string, unknown>): string {
       `only from a payload an appstore capability verified in the same run: the account, product, expiry and ` +
       `environment come from what Apple signed, and the procedure chooses only which entitlement and whether ` +
       `to grant or revoke. It can also give a purchase made before sign-in to the signed-in caller, first claim ` +
-      `winning. No role may write that collection directly.`
+      `winning. No role may write that collection directly. An account's rows are deleted with the account.`
     )
   }
   if (kind in SUPERSEDED_CAPABILITY_KINDS) return `Grants nothing. ${SUPERSEDED_CAPABILITY_KINDS[kind]}.`

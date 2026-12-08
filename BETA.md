@@ -290,6 +290,10 @@ Rules worth knowing before you write one:
   - **The schema may require a derived field.** The caller's content is
     checked with the derived fields not required (their types still are),
     and the whole schema is checked again on what the derive filled.
+- **`account` names the field that holds a row's account uid** (`"account":
+  "owner"`), so the rows go when that account is deleted (`delete-account`,
+  §5d). Declared, never guessed: a field that only records who created a shared
+  row must not take the row with it. Not on storage areas yet.
 - **Which rows a role sees is a `visible` rule** on its `read` or `list`:
   `{"field": "tags", "op": "includes", "value": "public"}`, combined with
   `all`/`any`. Put `"principal": "uid"` in place of `value` to compare a row to
@@ -832,6 +836,30 @@ await post({ action: 'approve', key })   // → { approved: true }; or { code: "
 - **Sign out everywhere:** `{ action: "end-all" }`, signed in as a person, ends
   every session of the account at once, this device's included (every request
   checks revocation). Ending one device alone is not built yet.
+
+### Delete an account from inside the app
+
+App Review (5.1.1(v)) requires that an app which creates accounts lets people
+delete them from inside it. `POST /signin { action: "delete-account", confirm:
+true }`, with the person's ID token, answers `{ deleted: true }`:
+
+1. every session of the account ends, so no other device writes meanwhile;
+2. its rows go: in every installed collection that declares `account`, and in
+   every entitlement capability's collection. Its account token and approved
+   pairings go too;
+3. its **purchase claims are released, not deleted:** each keeps what it knows
+   of refunds, so a refunded purchase claimed again by a new account is not
+   granted, and the store's later notifications for it find no account;
+4. the account itself is deleted. No recent sign-in is needed.
+
+- **A person, holding no role on the host:** an agent's token is refused, and so
+  is an account with a role (owner, configurator…), which must give it up first
+  so a host can't lose its owner this way.
+- **`confirm: true`** is required: it can't be undone.
+- **Finishing a partial run:** if it stops partway (500), sign in again and
+  delete again. What is gone stays gone.
+- **What it doesn't cover:** rows in collections that don't declare `account`,
+  and files in storage areas.
 
 ---
 

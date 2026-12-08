@@ -225,6 +225,20 @@ export async function redeemPairing(
   return outcome
 }
 
+/** An account's approved pairings and its count of wrong codes, deleted with it (#4982). */
+export async function forgetAccountPairings(store: Pick<DataStore, 'query' | 'delete'>, uid: string): Promise<number> {
+  // `~`: no order. The default (`_created`) leaves out documents without that
+  // field, which these never have: the query would find nothing.
+  const rows = await store.query(PAIRING_COLLECTION, { equals: { field: 'uid', value: uid }, orderBy: '~', limit: 100 })
+  for (const row of rows) {
+    await store.delete(row.path)
+    const codeHash = (row.data as { codeHash?: unknown }).codeHash
+    if (typeof codeHash === 'string') await store.delete(`${PAIRING_CODE_COLLECTION}/${codeHash}`)
+  }
+  await store.delete(triesPath(uid))
+  return rows.length
+}
+
 /** Remove a spent pairing and its code (best effort: the sweep finishes what this doesn't). */
 export async function forgetPairing(deps: PairingDeps, key: string): Promise<void> {
   const path = pairingPath(key)

@@ -111,6 +111,16 @@ export const firebaseIdentity: IdentityProvider = {
   // Immediate, not within the hour: every request's verifyIdToken checks revocation.
   endSessions: (uid) => firebaseAdmin().auth().revokeRefreshTokens(uid),
 
+  // #4982: the Admin SDK needs no recent sign-in (the page's own accounts:delete does).
+  async deleteUser(uid) {
+    await firebaseAdmin()
+      .auth()
+      .deleteUser(uid)
+      .catch((e) => {
+        if ((e as { code?: string }).code !== 'auth/user-not-found') throw e
+      })
+  },
+
   /** The Firebase web config for this project, from the Firebase Management API. */
   async webConfig() {
     if (cachedConfig) return cachedConfig

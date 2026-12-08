@@ -18,6 +18,12 @@
   (a feed that didn't answer, a failed run) is cached for 30 seconds, not five
   minutes, and preview's own instances load the procedure engine as they start
   (#4960: the first preview of a cold instance took 4.3 s of its 6).
+- **Delete an account from inside the app (#4982; App Review 5.1.1(v)).**
+  `POST /signin { action: "delete-account", confirm: true }` ends every
+  session, deletes the account's rows in installed collections that declare
+  the new `account` field and in entitlement collections, its account token
+  and approved pairings, releases its purchase claims (keeping their refund
+  memory), and deletes the account. A person holding no role on the host only.
 - **Pairing: sign in another device by QR code (D33).** `POST /signin`
   gains `pair`, `inspect`, `approve` and `redeem` (three minutes, single use,
   a `redeem` secret only the requesting page holds, wrong codes limited per

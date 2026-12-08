@@ -47,6 +47,8 @@ export interface IdentityProvider {
   tokenFor?(uid: string): Promise<string>
   /** End every session of the account at once (D33 end-all). Optional. */
   endSessions?(uid: string): Promise<void>
+  /** Delete the account itself (#4982). Optional. Resolves when it is already gone. */
+  deleteUser?(uid: string): Promise<void>
 }
 
 const unconfigured = (): Promise<never> => Promise.reject(new Error('no identity provider is installed'))

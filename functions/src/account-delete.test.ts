@@ -1,0 +1,165 @@
+/**
+ * Deleting an account (#4982): what goes, what is released, what stays, and
+ * who may ask.
+ *
+ * Run: cd functions && bun test src/account-delete.test.ts
+ */
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore - bun:test types intermittently available
+import { describe, test, expect } from 'bun:test'
+import type { HttpRequest, HttpResponse } from './http'
+import type { IdentityProvider } from './identity'
+import { MemoryStore } from './collections/store'
+import { accountCollections, deleteAccountData } from './account-delete'
+import { signinHandler } from './signin'
+import { validateManifest } from './install/manifest'
+
+const REVOKED = { pro: { revokedAt: '2026-12-01T00:00:00.000Z', asOf: '2026-12-01T00:00:00.000Z' } }
+
+async function host() {
+  const store = new MemoryStore()
+  const put = (path: string, data: Record<string, unknown>) => store.set(path, data)
+  await put('grant/shop', { name: 'shop', activeVersion: '1.0.0', status: 'active', capabilities: { 'shop:entitlements': { kind: 'entitlement', collection: 'shop:entitlement', names: ['pro'] } } })
+  await put('manifest/shop@1.0.0', { name: 'shop', version: '1.0.0', collections: { 'shop:library': { account: 'owner' }, 'shop:public': {} } })
+  // A revoked grant's rows still exist, so they still go.
+  await put('grant/old', { name: 'old', activeVersion: '2.0.0', status: 'revoked', capabilities: {} })
+  await put('manifest/old@2.0.0', { name: 'old', version: '2.0.0', collections: { 'old:notes': { account: 'by' } } })
+  await put('shop:library/a1', { owner: 'uid-a', title: 'x' })
+  await put('shop:library/a2', { owner: 'uid-a', title: 'y' })
+  await put('shop:library/b1', { owner: 'uid-b', title: 'z' })
+  // Not declared: a field naming a uid is not enough.
+  await put('shop:public/p1', { owner: 'uid-a' })
+  await put('shop:entitlement/uid-a_pro', { uid: 'uid-a', entitlement: 'pro' })
+  await put('shop:entitlement/uid-b_pro', { uid: 'uid-b', entitlement: 'pro' })
+  await put('old:notes/n1', { by: 'uid-a' })
+  await put('system:account/uid-a', { token: 'tok-a' })
+  await put('system:account-token/tok-a', { uid: 'uid-a' })
+  await put('system:account/uid-b', { token: 'tok-b' })
+  await put('system:account-token/tok-b', { uid: 'uid-b' })
+  await put('system:purchase-claim/appstore-production-1', { uid: 'uid-a', at: '2026-11-01T00:00:00.000Z', revoked: REVOKED })
+  await put('system:purchase-claim/appstore-production-2', { uid: 'uid-b', at: '2026-11-01T00:00:00.000Z' })
+  await put('system:pairing/pp', { uid: 'uid-a', codeHash: 'ch', status: 'approved', expiresAt: '2099-01-01T00:00:00.000Z' })
+  await put('system:pairing-code/ch', { pairing: 'system:pairing/pp' })
+  return store
+}
+
+const exists = async (store: MemoryStore, path: string) => (await store.get(path)).exists
+
+describe('deleting an account’s data', () => {
+  test('the collections that hold accounts: declared ones and entitlement collections, nothing else', async () => {
+    const found = await accountCollections(await host())
+    expect(found).toEqual(
+      expect.arrayContaining([
+        { collection: 'shop:library', field: 'owner' },
+        { collection: 'shop:entitlement', field: 'uid' },
+        { collection: 'old:notes', field: 'by' },
+      ])
+    )
+    expect(found.map((f) => f.collection)).not.toContain('shop:public')
+  })
+
+  test("its rows go; another account's stay; an undeclared field is left alone", async () => {
+    const store = await host()
+    await deleteAccountData(store, 'uid-a')
+    for (const gone of ['shop:library/a1', 'shop:library/a2', 'shop:entitlement/uid-a_pro', 'old:notes/n1', 'system:account/uid-a', 'system:account-token/tok-a', 'system:pairing/pp', 'system:pairing-code/ch']) {
+      expect(await exists(store, gone)).toBe(false)
+    }
+    for (const kept of ['shop:library/b1', 'shop:entitlement/uid-b_pro', 'shop:public/p1', 'system:account/uid-b', 'system:account-token/tok-b', 'system:purchase-claim/appstore-production-2']) {
+      expect(await exists(store, kept)).toBe(true)
+    }
+  })
+
+  test('a purchase claim is released, keeping what it knows of refunds', async () => {
+    const store = await host()
+    await deleteAccountData(store, 'uid-a')
+    const claim = (await store.get('system:purchase-claim/appstore-production-1')).data
+    expect(claim.uid).toBeUndefined()
+    expect(claim.at).toBeUndefined()
+    expect(claim.revoked).toEqual(REVOKED)
+    expect(typeof claim.releasedAt).toBe('string')
+    expect((await store.get('system:purchase-claim/appstore-production-2')).data.uid).toBe('uid-b')
+  })
+
+  test('safe to run again', async () => {
+    const store = await host()
+    await deleteAccountData(store, 'uid-a')
+    expect(await deleteAccountData(store, 'uid-a')).toBe(0)
+  })
+})
+
+describe('declaring it', () => {
+  const m = (collection: Record<string, unknown>) => ({ manifest: 1, name: 'shop', version: '1.0.0', collections: { 'shop:library': { schema: { type: 'object' }, access: [], ...collection } } })
+  test('a field name on a collection; not on a storage area yet', () => {
+    expect(validateManifest(m({ account: 'owner' }) as never, ['author'] as never).map(String).join()).not.toContain('account')
+    expect(validateManifest(m({ account: 'not a field' }) as never, ['author'] as never).map(String).join()).toContain('.account:')
+    expect(validateManifest(m({ account: 'owner', blob: { maxBytes: 1000 } }) as never, ['author'] as never).map(String).join()).toContain('storage area')
+  })
+})
+
+type Sent = { status: number; body: Record<string, unknown> }
+type Caller = { uid?: string; roles?: string[]; token?: boolean }
+
+async function harness() {
+  const store = await host()
+  const calls: string[] = []
+  const provider = {
+    verifyIdToken: async () => ({ uid: 'x' }),
+    customClaims: async () => ({}),
+    setCustomClaims: async () => undefined,
+    webConfig: async () => ({}),
+    endSessions: async (uid: string) => void calls.push(`end ${uid}`),
+    deleteUser: async (uid: string) => void calls.push(`delete ${uid}`),
+  } as IdentityProvider
+  const handler = signinHandler({
+    store,
+    sender: () => null,
+    identity: () => provider,
+    roles: async (req) => {
+      const c = (req as unknown as { caller: Caller }).caller
+      return { name: '', contacts: [], roles: c.roles ?? [], userIds: c.uid ? [c.uid] : [], ...(c.uid ? { principal: { uid: c.uid } } : {}), ...(c.token ? { token: {} } : {}) } as never
+    },
+  })
+  const call = (body: Record<string, unknown>, caller: Caller = {}): Promise<Sent> =>
+    new Promise((resolve) => {
+      const sent: Sent = { status: 200, body: {} }
+      const res = {
+        set: () => res,
+        status(code: number) {
+          sent.status = code
+          return res
+        },
+        json(b: Record<string, unknown>) {
+          sent.body = b
+          resolve(sent)
+          return res
+        },
+      }
+      const req = { method: 'POST', body, query: {}, headers: {}, ip: '198.51.100.173', caller }
+      void handler(req as unknown as HttpRequest, res as unknown as HttpResponse)
+    })
+  return { store, calls, call }
+}
+
+describe('POST /signin { action: "delete-account" }', () => {
+  test('ends the sessions, deletes the data, then the account; answers deleted', async () => {
+    const h = await harness()
+    const r = await h.call({ action: 'delete-account', confirm: true }, { uid: 'uid-a' })
+    expect(r).toEqual({ status: 200, body: { deleted: true } })
+    expect(h.calls).toEqual(['end uid-a', 'delete uid-a'])
+    expect(await exists(h.store, 'shop:library/a1')).toBe(false)
+    expect(await exists(h.store, 'shop:library/b1')).toBe(true)
+  })
+
+  test('a person, signed in, holding no role here, who says confirm: true', async () => {
+    const h = await harness()
+    expect((await h.call({ action: 'delete-account', confirm: true })).status).toBe(401)
+    expect((await h.call({ action: 'delete-account', confirm: true }, { uid: 'uid-a', token: true })).status).toBe(403)
+    const owner = await h.call({ action: 'delete-account', confirm: true }, { uid: 'uid-a', roles: ['owner'] })
+    expect(owner.status).toBe(403)
+    expect(String(owner.body.message)).toContain('owner')
+    expect((await h.call({ action: 'delete-account' }, { uid: 'uid-a' })).status).toBe(400)
+    expect((await h.call({ action: 'delete-account', confirm: 'yes' }, { uid: 'uid-a' })).status).toBe(400)
+    expect(h.calls).toEqual([])
+    expect(await exists(h.store, 'shop:library/a1')).toBe(true)
+  })
+})

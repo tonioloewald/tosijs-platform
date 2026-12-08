@@ -215,6 +215,7 @@ export function summarize(manifest: unknown): ManifestSummary {
     if (c?.immutable) notes.push('immutable: documents cannot be changed or deleted')
     if (c?.envelope?.seq) notes.push('sequenced')
     if (Array.isArray(c?.unique) && c.unique.length) notes.push(`unique: ${c.unique.join(', ')}`)
+    if (typeof c?.account === 'string') notes.push(`deleted with an account: the rows whose ${c.account} is its uid`)
     return {
       name,
       kind: (c?.blob ? 'storage area' : 'collection') as 'collection' | 'storage area',

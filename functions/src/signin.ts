@@ -45,6 +45,16 @@
  *   token into a whole session on the account.
  * - `end-all` ends every session of the caller's account at once, its own
  *   included (each request checks revocation).
+ *
+ * Deleting an account (#4982, App Review 5.1.1(v)):
+ *
+ *   POST /signin { action: "delete-account", confirm: true }  → { deleted: true }   (signed in)
+ *
+ * It ends every session first (so no other device writes meanwhile), deletes
+ * and releases the platform's records of the account (account-delete.ts), then
+ * deletes the account itself. A person only, holding no role on the host: an
+ * owner can't lock themselves out this way. If it fails partway, signing in
+ * again and deleting again finishes it.
  */
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'crypto'
 import type { Handler } from './http'
@@ -53,6 +63,7 @@ import { emailSender, type EmailSender } from './email'
 import { identity, type IdentityProvider } from './identity'
 import { getUserRoles, optionsResponse, overRateLimit } from './utilities'
 import type { UserRoles } from './collections/roles'
+import { deleteAccountData } from './account-delete'
 import {
   PAIRING_TTL_MS,
   approvePairing,
@@ -180,8 +191,8 @@ export interface SigninDeps extends CodeDeps {
   pairPage?: string | null
   /** Who is calling: approving a pairing and ending sessions take a signed-in person. */
   roles?: (req: Parameters<Handler>[0]) => Promise<UserRoles>
-  /** Pairing reads and deletes too (its sweep and its cleanup). */
-  store: Pick<DataStore, 'transaction' | 'query' | 'delete'>
+  /** Pairing and account deletion read and delete too. */
+  store: Pick<DataStore, 'transaction' | 'query' | 'delete' | 'get'>
 }
 
 const EMAIL_ACTIONS = ['send', 'verify']
@@ -195,12 +206,12 @@ export function signinHandler(deps: SigninDeps): Handler {
     noStore(res)
     if (optionsResponse(req, res, ['OPTIONS', 'POST'])) return
     const { action, email: rawEmail, code } = (req.body ?? {}) as Record<string, unknown>
-    if (PAIRING_ACTIONS.includes(action as string) || action === 'end-all') {
+    if (PAIRING_ACTIONS.includes(action as string) || action === 'end-all' || action === 'delete-account') {
       await pairing(req, res, action as string)
       return
     }
     if (!EMAIL_ACTIONS.includes(action as string)) {
-      fail(res, 400, 'bad-request', 'action: "send", "verify", "pair", "inspect", "approve", "redeem" or "end-all"')
+      fail(res, 400, 'bad-request', 'action: "send", "verify", "pair", "inspect", "approve", "redeem", "end-all" or "delete-account"')
       return
     }
     const sender = deps.sender()
@@ -281,8 +292,8 @@ export function signinHandler(deps: SigninDeps): Handler {
 /** The pairing actions and end-all (D33). */
 function signinPairing(deps: SigninDeps) {
   const roles = deps.roles ?? getUserRoles
-  /** The signed-in PERSON's uid, or the answer already sent. */
-  const person = async (req: Parameters<Handler>[0], res: Parameters<Handler>[1]): Promise<string | null> => {
+  /** The signed-in PERSON's uid (and roles), or the answer already sent. */
+  const personWith = async (req: Parameters<Handler>[0], res: Parameters<Handler>[1]): Promise<{ uid: string; roles: string[] } | null> => {
     const who = await roles(req)
     const uid = who.principal?.uid
     if (!uid) {
@@ -290,11 +301,13 @@ function signinPairing(deps: SigninDeps) {
       return null
     }
     if (who.token) {
-      fail(res, 403, 'forbidden', "an agent's token cannot approve a sign-in or end sessions; sign in as yourself")
+      fail(res, 403, 'forbidden', "an agent's token cannot approve a sign-in, end sessions or delete an account; sign in as yourself")
       return null
     }
-    return uid
+    return { uid, roles: [...who.roles] }
   }
+  const person = async (req: Parameters<Handler>[0], res: Parameters<Handler>[1]): Promise<string | null> =>
+    (await personWith(req, res))?.uid ?? null
   const byOf = (body: Record<string, unknown>): By | null => {
     const key = keyOf(body.key)
     if (key) return { key }
@@ -312,6 +325,37 @@ function signinPairing(deps: SigninDeps) {
   return async (req: Parameters<Handler>[0], res: Parameters<Handler>[1], action: string): Promise<void> => {
     const provider = deps.identity()
     const body = (req.body ?? {}) as Record<string, unknown>
+
+    if (action === 'delete-account') {
+      if (!provider.deleteUser || !provider.endSessions) {
+        fail(res, 404, 'not-found', "deleting an account is not set up on this host (its identity provider can't)")
+        return
+      }
+      if (body.confirm !== true) {
+        fail(res, 400, 'bad-request', 'confirm: true. Deleting an account cannot be undone')
+        return
+      }
+      const me = await personWith(req, res)
+      if (!me) return
+      const held = me.roles.filter((r) => r !== 'public')
+      if (held.length) {
+        fail(res, 403, 'forbidden', `this account holds ${held.join(', ')} on this host; give those up before deleting it`)
+        return
+      }
+      await provider.endSessions(me.uid)
+      let rows: number
+      try {
+        rows = await deleteAccountData(deps.store, me.uid)
+      } catch (e) {
+        log.error(`signin: deleting account ${me.uid} stopped partway (${e instanceof Error ? e.message : typeof e})`)
+        fail(res, 500, 'internal', 'part of the account was deleted; sign in again and delete it again to finish')
+        return
+      }
+      await provider.deleteUser(me.uid)
+      log.info(`signin: account ${me.uid} deleted (${rows} rows)`)
+      res.status(200).json({ deleted: true })
+      return
+    }
 
     if (action === 'end-all') {
       if (!provider.endSessions) {
