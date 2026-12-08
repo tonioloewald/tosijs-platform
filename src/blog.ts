@@ -16,8 +16,10 @@ import {
   UNPUBLISHED_DATE,
 } from '../functions/shared/post'
 import {
+  copiedLinkMessage,
   formatBlogDate,
   resolvePostPath,
+  shareableLink,
   computeProofNotes,
   inferResolutions,
   nextWatermark,
@@ -365,7 +367,8 @@ export const { blog } = tosi({
         })
       }
     },
-    async editPost(post?: BlogPost) {
+    /** `draft`: a post kept in this browser, maybe with unsaved changes, so it has no link until it is saved. */
+    async editPost(post?: BlogPost, { draft = false }: { draft?: boolean } = {}) {
       post = tosiValue(post)
       // @ts-ignore-error
       // `...emptyPost` FIRST, always. Every field the editor binds or assigns
@@ -398,7 +401,14 @@ export const { blog } = tosi({
             author: app.user.name.valueOf(),
             title: 'untitled blog post',
           }
-      document.body.append(xinPostEditor({ post: blog.editorPost }))
+      const editor = xinPostEditor({ post: blog.editorPost }) as XinPostEditor
+      // A stored post opened to edit already has a link; a new post or a
+      // draft gets one when it is saved (savePost).
+      editor.savedLink =
+        post && !draft && (post as { _path?: unknown })._path
+          ? blog.linkFromRef(post as unknown as BlogRef)
+          : ''
+      document.body.append(editor)
     },
   },
 })
@@ -691,7 +701,8 @@ export class XinBlog extends Component {
             blog.editPost(
               draft._path
                 ? { ...draft, _path: currentPostPath(draft._path) }
-                : draft
+                : draft,
+              { draft: true }
             )
           },
         },
@@ -975,6 +986,8 @@ export class XinPostEditor extends Component<PostEditorParts> {
   // The resolved doc path, remembered across re-saves within this editor session
   // (a generated `_path` cannot be written back onto the editorPost proxy).
   #path = ''
+  /** The saved post's link (`linkFromRef`), or '' until it has been saved: what Copy Link copies. */
+  savedLink = ''
 
   #editorExtended = false
   // editor text captured when a proofread diff opens: the pre-proofread text (so
@@ -1344,6 +1357,7 @@ export class XinPostEditor extends Component<PostEditorParts> {
       const link = blog.linkFromRef(savedPost as unknown as BlogRef)
       if (link && !link.includes('/undefined') && !link.includes('NaN')) {
         window.history.pushState({ path: link }, '', link)
+        this.savedLink = link
       }
     } catch (e) {
       console.error('failed to set post url', e)
@@ -1569,6 +1583,23 @@ export class XinPostEditor extends Component<PostEditorParts> {
     return title ? `# ${title}\n\n${body}` : body
   }
 
+  /** The saved post's link, absolute, on the clipboard: for sending a post (published or not) out for feedback. */
+  copyLink = async () => {
+    const link = shareableLink(this.savedLink, window.location.origin)
+    if (!link) return
+    try {
+      await navigator.clipboard.writeText(link)
+      postNotification({
+        type: 'success',
+        message: copiedLinkMessage(tosiValue(blog.editorPost.date)),
+        duration: 4,
+      })
+    } catch (e) {
+      console.error('clipboard write failed', e)
+      postNotification({ type: 'error', message: `Copy failed: ${link}` })
+    }
+  }
+
   copyAsMarkdown = async () => {
     try {
       await navigator.clipboard.writeText(this.fullPostMarkdown())
@@ -1600,6 +1631,13 @@ export class XinPostEditor extends Component<PostEditorParts> {
           caption: 'Copy as Markdown',
           icon: 'copy',
           action: this.copyAsMarkdown,
+        },
+        {
+          caption: 'Copy Link',
+          icon: 'link',
+          // Only once saved: before that there is nothing at the link.
+          enabled: () => shareableLink(this.savedLink, window.location.origin) !== '',
+          action: this.copyLink,
         },
         {
           caption: 'Save',

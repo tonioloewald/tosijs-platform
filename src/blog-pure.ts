@@ -202,3 +202,28 @@ export function nextWatermark(
 export function watermarkOfListing(rows: ReadonlyArray<{ _modified?: unknown }>, limit: number): string | undefined {
   return rows.length < limit ? newestEdit(rows) || undefined : undefined
 }
+
+/**
+ * A saved post's link as someone else can open it: `link` (a `linkFromRef`
+ * path) made absolute on `origin`, or '' when it isn't a real one yet (no
+ * slug, no date: `/undefined`, `NaN`).
+ */
+export function shareableLink(link: string, origin: string): string {
+  if (!link || link.includes('/undefined') || link.includes('NaN')) return ''
+  try {
+    return new URL(link, origin).href
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * What "Copy Link" says it did. An unpublished post (no date) is readable by
+ * its link but listed nowhere, which is what makes it useful for feedback, and
+ * worth saying.
+ */
+export function copiedLinkMessage(date: unknown): string {
+  return typeof date === 'string' && date !== ''
+    ? 'Link copied'
+    : "Link copied. This post is unpublished: it isn't listed, but anyone with the link can read it."
+}

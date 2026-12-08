@@ -12,6 +12,8 @@
  */
 import { describe, test, expect } from 'bun:test'
 import {
+  copiedLinkMessage,
+  shareableLink,
   formatBlogDate,
   slugify,
   resolvePostPath,
@@ -229,5 +231,17 @@ describe('the drafts refresh watermark (0.4.0 review C2)', () => {
     expect(watermarkOfListing(rows(2, 6, 4), 2000)).toBe(T(6))
     expect(watermarkOfListing(rows(2, 6, 4), 3)).toBeUndefined()
     expect(watermarkOfListing([], 2000)).toBeUndefined()
+  })
+})
+
+describe('Copy Link: a saved post\'s link, absolute', () => {
+  test('a real link becomes absolute on the site; an unsaved one is nothing', () => {
+    expect(shareableLink('/blog/2026/12/8/copy-link', 'https://loewald.com')).toBe('https://loewald.com/blog/2026/12/8/copy-link')
+    for (const unsaved of ['', '/blog/2026/12/8/undefined', '/blog/NaN/NaN/NaN/draft']) expect(shareableLink(unsaved, 'https://loewald.com')).toBe('')
+  })
+
+  test('an unpublished post says who can read it', () => {
+    expect(copiedLinkMessage('2026-12-08T10:00:00.000Z')).toBe('Link copied')
+    for (const unpublished of ['', undefined, null]) expect(copiedLinkMessage(unpublished)).toContain('anyone with the link can read it')
   })
 })
