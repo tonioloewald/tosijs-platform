@@ -997,8 +997,13 @@ Board: #4840.
   else drags a person's addresses and data along or forces a shared login (owner: "it shows the
   seams in their design").
 - **The words** (after Taligent's taxonomy, the owner's choice):
-  - a **person** is the human. The platform keeps a record of one, under an id the platform makes,
-    never a sign-in's.
+  - a **person** is the platform's record that some sign-ins and some holdings go together: a level
+    of indirection between a sign-in and an "account", under an id the platform makes, never a
+    sign-in's. It may be anonymous (owner: "A person can be anonymous or merely a level of
+    indirection between a sign in and an 'account'"). It needs no name, address or other personal
+    detail, and holds none itself: a person made by a purchase has none at all. Whatever
+    identifies someone lives in their sign-ins and in apps' records, so deleting those leaves
+    nothing about them behind.
   - a **sign-in** is a way a person proves who they are: a Firebase user (a Google sign-in, an email
     link), or a dev or guest identity on other hosts. It is one person's, and a person has as many
     as they like.
@@ -1112,6 +1117,9 @@ Board: #4840.
     operator's path (D16), which proves datastore access;
   - D33's refusal to let a role holder approve a pairing may be relaxed once levels exist, since a
     paired session would carry no role that needs a level;
+  - Firebase's anonymous sign-in proves nothing but a device, so it is not a way into a person (D33:
+    an app keeps its data on the device until a real sign-in or a purchase). An anonymous person is
+    one with no identifying details, not one nobody proved anything for;
   - a purchase sign-in never reaches a person who holds a role: a signed purchase record proves a
     purchase, not who is presenting it, and a copied one works until it lapses. Claiming a purchase
     for a role holder grants its entitlement but adds no way in. A purchase the host has recorded
