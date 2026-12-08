@@ -1007,65 +1007,74 @@ Board: #4840.
   - **"account" is not a platform entity.** It survives as an app's word for that app's holdings for
     a person (what App Review means by deleting an account), and as the manifest's `account` key,
     which declares that a collection's rows belong to people.
-- **A person has many sign-ins; a sign-in has one person (person -< sign-in).** Nothing else is
-  one-to-one. A person may hold authority and no app records (a WordPress admin who never writes a
-  post), app records and no authority (nearly everyone), or both, and none implies another. Two
-  people never share a sign-in: that is the shared login this exists to avoid.
+- **A person has many sign-ins; a sign-in has one person (person -< sign-in, one to many).** A
+  person may hold authority and no app records (a WordPress admin who never writes a post), app
+  records and no authority (nearly everyone), or both, and none implies another. Two people never
+  share a sign-in: that is the shared login this exists to avoid.
 - **Rows belong to a person.** The field a manifest's `account` names holds a person id. Rules
   (#4449) compare it to the caller's person, which a request finds from its sign-in (one lookup,
   cached briefly, as session ends are). A procedure sees the caller's person beside the sign-in.
-- **Authority stays on role documents, and names sign-ins (or verified contacts), not persons.** No
-  app can create, change or delete it. It names sign-ins so that adding a sign-in to a person never
-  widens their authority: an email link attached to the owner does not become a way to take the
-  site. D33's refusal to let a role holder approve a pairing reads as a sign-in a role document
-  names.
+- **Authority belongs to persons (person -< role).** A role document names persons, never a
+  sign-in. Binding roles to sign-ins is Google Cloud's mistake: a person's grants scatter across
+  their addresses, and handing over authority means handing over a credential. Role documents stay
+  writable only by the owner (D4); no app can create, change or delete one. D33's refusal stands:
+  a person holding a role can't approve a pairing.
+- **So the person -< sign-in link carries authority, and is guarded like a role.** Adding a sign-in
+  to a person who holds a role gives that sign-in the role. Person and sign-in records are written
+  only by the platform's sign-in paths, never through `/doc` or by an app, and adding a sign-in to a
+  person who holds a role needs what a move needs (below): one of their sign-ins proven within the
+  last few minutes, the new one proven, and a record.
 - **What a person owns is for the rules to say, not the platform.** Whether a post belongs to its
   author or to the site, or a library to a household, is a manifest's call: its `account`
   declaration, its access rules, its procedures. The platform has no opinion, and removes only
-  holdings that are declared. Authority over the host comes from role documents and the claim
-  (D16), never from a person record.
+  holdings that are declared. Authority over the host comes only from role documents, made by the
+  claim (D16) or the owner, never from an app.
 - **An app removes its own holdings; it never deletes a person.** An app's "delete my account"
   removes that app's holdings for the person: its rows, entitlements and account token, with
   purchase claims released (keeping their refund memory). It touches no other app's records, no
   authority and no session. The person and their sign-ins go only when they hold nothing else (no
-  role document names one of their sign-ins, and no other app's declared holding remains); then
-  their sessions end and the sessions-ended record is kept, as now. An app never deletes a sign-in
-  on its own. #4982's role check becomes this
-  general rule. Ending every session (`end-all`) is a security action, so it covers all of a
-  person's sign-ins.
+  role document names them, and no other app's declared holding remains); then their sessions end
+  and the sessions-ended record is kept, as now. An app never deletes a sign-in on its own. #4982's
+  role check becomes this general rule. Ending every session (`end-all`) is a security action, so it
+  covers all of a person's sign-ins.
 - **A sign-in stays with its person; moving one is suspect.** A sign-in has no person until it
-  first needs one (its first row, entitlement or claim). So a person, signed in, can add a new
+  first needs one (its first row, entitlement, claim or role). So a person, signed in, can add a new
   sign-in by proving it (an email code, or a pairing approved from their own device) without moving
   anything. Removing one is allowed while another remains. Moving a sign-in that already has a
   person moves whatever it opens, so the platform treats a move as an attack until shown otherwise:
   - never automatic: no joining by a matching email address, or by anything else;
-  - refused for a sign-in a role document names: authority never travels with a sign-in;
+  - refused when either person holds a role: authority changes only through role documents;
   - only with the sign-in proven within the last few minutes, while the person receiving it is
     signed in;
   - its sessions end, and the move is recorded.
 
   Joining two persons who both have data (the owner's two libraries) is a deliberate, recorded
   operation, not built yet. What becomes of their rows is for each app's rules.
-- **Handing a host over moves authority only.** The role document comes to name the new owner's
-  sign-in, approved by the current owner and recorded, with the operator's recovery path (D16) when
-  the old owner can't be reached. No person, data, password or address changes hands, and nobody
-  else's holdings are touched.
+- **Handing a host over moves authority only.** The role document comes to name the new owner, a
+  person, approved by the current owner and recorded; the old owner is removed or stays as a second
+  owner. The operator's recovery path (D16) finishes it when the old owner can't be reached. No
+  sign-in, data, password or address changes hands, and nobody else's holdings are touched.
 - **A purchase made before any sign-in** (#4975) makes a person with no sign-in, holding the claim.
   A sign-in is added later.
 - **Migration:** each existing uid with holdings becomes a person with that one sign-in, under a
-  fresh id, and the rows naming the uid are rewritten. Reusing the uid as the person id would let code that still
-  compares against a uid pass for old persons and fail only for new ones. It is cheap now:
+  fresh id; the rows naming the uid are rewritten, and each role document's sign-ins become their
+  persons. Reusing the uid as the person id would let code that still compares against a uid pass
+  for old persons and fail only for new ones. It is cheap now:
   loewald.com has no app records, and the podcast host has few. A breaking change for hosts, with a
   migration script: 0.9.0.
 - **Open, with defaults** (owner to confirm):
-  - authority names sign-ins, not persons (above);
   - fresh person ids, with a migration (above);
+  - an invitation (a role document naming a contact, as today) is accepted by the first sign-in
+    that proves the address: the role document then names that sign-in's person, made if need be,
+    and from then on the role goes with the person, not the address. Today any sign-in proving the
+    address gets the role, on every request;
   - a person is made when a sign-in first needs one (above);
   - "an app", for holdings, is one installed manifest, and the account token and each purchase
     claim belong to one;
   - dev identities on the local host are persons, so tests exercise the model; rooms guests are
     not (they hold nothing).
-- **Lands in:** this repo (the person and sign-in records and their lookup, account deletion,
+- **Lands in:** this repo (the person and sign-in records and their lookup, role documents naming
+  persons, the claim ceremony, role resolution, account deletion,
   entitlements, purchase claims, the account token, `end-all` across a person's sign-ins, the
   manifest's `account` field, BETA.md §5d). An app's rows change only by the migration; an app whose
   procedures compare a row to the caller's uid moves to the person id.
