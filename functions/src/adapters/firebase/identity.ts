@@ -3,6 +3,7 @@
  * utilities.ts and auth/authorize-endpoint.ts unchanged.
  */
 import { randomBytes } from 'crypto'
+import { MINTED_AT } from '../../sessions-ended'
 import { firebaseAdmin } from './app'
 import type { IdentityProvider, VerifiedIdentity } from '../../identity'
 import { log } from '../../log'
@@ -55,7 +56,7 @@ export async function signInByEmailWith(auth: EmailSignInAuth, email: string, { 
   })
   if (!existing) {
     const user = await auth.createUser({ email, emailVerified: true })
-    return { uid: user.uid, customToken: await auth.createCustomToken(user.uid, { mintedAt: Date.now() }), created: true, tookOver: false }
+    return { uid: user.uid, customToken: await auth.createCustomToken(user.uid, { [MINTED_AT]: Date.now() }), created: true, tookOver: false }
   }
   if (existing.disabled) throw Object.assign(new Error('this account is disabled'), { code: 'auth/user-disabled' })
   const tookOver = !existing.emailVerified
@@ -86,7 +87,7 @@ export async function signInByEmailWith(auth: EmailSignInAuth, email: string, { 
   // `tookOver`: its earlier sessions ended here, and the caller records that,
   // so nothing they left behind (a minted token, an approved pairing) opens it
   // again (0.8.0 re-review FB2).
-  return { uid: existing.uid, customToken: await auth.createCustomToken(existing.uid, { mintedAt: Date.now() }), created: false, tookOver }
+  return { uid: existing.uid, customToken: await auth.createCustomToken(existing.uid, { [MINTED_AT]: Date.now() }), created: false, tookOver }
 }
 
 let cachedConfig: Record<string, unknown> | null = null
@@ -110,7 +111,7 @@ export const firebaseIdentity: IdentityProvider = {
     const user = await firebaseAdmin().auth().getUser(uid)
     if (user.disabled) throw Object.assign(new Error('this account is disabled'), { code: 'auth/user-disabled' })
     // Stamped, so a token minted before the account ends its sessions is refused (sessions-ended.ts).
-    return firebaseAdmin().auth().createCustomToken(uid, { mintedAt: Date.now() })
+    return firebaseAdmin().auth().createCustomToken(uid, { [MINTED_AT]: Date.now() })
   },
 
   // Immediate, not within the hour: every request's verifyIdToken checks revocation.

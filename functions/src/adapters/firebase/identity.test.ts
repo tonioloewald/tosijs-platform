@@ -4,6 +4,7 @@
  */
 import { describe, expect, test } from 'bun:test'
 import { signInByEmailWith, type EmailSignInAuth } from './identity'
+import { MINTED_AT } from '../../sessions-ended'
 
 type User = {
   uid: string
@@ -40,7 +41,10 @@ function stubAuth(user: User | null, reads: User[] = user ? [user] : []) {
     revokeRefreshTokens: async (uid: string) => {
       calls.push(['revokeRefreshTokens', uid])
     },
-    createCustomToken: async (uid: string) => `token-${uid}`,
+    createCustomToken: async (uid: string, claims?: Record<string, unknown>) => {
+      calls.push(['createCustomToken', uid, claims])
+      return `token-${uid}`
+    },
   } as unknown as EmailSignInAuth
   return { auth, calls }
 }
@@ -58,7 +62,8 @@ describe('signInByEmailWith', () => {
   test('a verified account is signed in to, untouched', async () => {
     const { auth, calls } = stubAuth({ uid: 'u1', email: 'ada@example.test', emailVerified: true, providerData: [{ providerId: 'google.com' }] })
     expect((await signInByEmailWith(auth, 'ada@example.test')).uid).toBe('u1')
-    expect(calls.map(([op]) => op)).toEqual(['getUserByEmail'])
+    // Untouched: looked up, and a token minted for it, nothing changed.
+    expect(calls.map(([op]) => op)).toEqual(['getUserByEmail', 'createCustomToken'])
   })
 
   test('a disabled account is refused', async () => {
@@ -100,5 +105,46 @@ describe('signInByEmailWith', () => {
     expect(all.at(-1)).toMatchObject({ disabled: false })
     // Enabled only after both strips.
     expect(all.findIndex((u) => u.disabled === false)).toBe(all.length - 1)
+  })
+})
+
+describe('every token the platform mints carries the minted-at claim (0.8.0 re-review R2)', () => {
+  const minted = (calls: Array<[string, ...unknown[]]>) =>
+    calls.filter(([op]) => op === 'createCustomToken').map(([, , claims]) => (claims as Record<string, unknown> | undefined)?.[MINTED_AT])
+
+  test('a new account, a verified one, and a takeover: each token is stamped with when it was minted', async () => {
+    const before = Date.now()
+    for (const [user, reads] of [
+      [null, []],
+      [{ uid: 'u1', emailVerified: true, disabled: false, providerData: [] }, []],
+      [{ uid: 'u2', emailVerified: false, disabled: false, providerData: [] }, [{ uid: 'u2', providerData: [] }]],
+    ] as const) {
+      const { auth, calls } = stubAuth(user as never, reads as never)
+      await signInByEmailWith(auth, 'ada@example.test', { note: () => undefined })
+      const stamps = minted(calls)
+      expect(stamps).toHaveLength(1)
+      expect(typeof stamps[0]).toBe('number')
+      expect(stamps[0] as number).toBeGreaterThanOrEqual(before)
+    }
+  })
+
+  test('no call mints a token without it, anywhere in the source (a new mint site fails this)', async () => {
+    const { readFileSync, readdirSync, statSync } = await import('fs')
+    const { join } = await import('path')
+    const root = join(import.meta.dir, '..', '..')
+    const files: string[] = []
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const path = join(dir, name)
+        if (statSync(path).isDirectory()) walk(path)
+        else if (name.endsWith('.ts') && !name.endsWith('.test.ts')) files.push(path)
+      }
+    }
+    walk(root)
+    const sites = files.flatMap((f) =>
+      (readFileSync(f, 'utf8').match(/createCustomToken\([^)]*\)/g) ?? []).map((call) => [f.slice(root.length), call])
+    )
+    expect(sites.length).toBeGreaterThanOrEqual(3)
+    for (const [file, call] of sites) expect([file, call.includes('[MINTED_AT]')]).toEqual([file, true])
   })
 })

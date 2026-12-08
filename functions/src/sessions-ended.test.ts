@@ -11,13 +11,13 @@ import { identity, setIdentityProvider, type IdentityProvider } from './identity
 import { getUserRoles, type AuthenticatedRequest } from './utilities'
 import { setDataStoreProvider, type DataStoreProvider } from './datastore'
 import { MemoryStore } from './collections/store'
-import { forgetSessionsEnded, mintedBeforeEnd, recordSessionsEnded, sessionsEndedAt } from './sessions-ended'
+import { MINTED_AT, forgetSessionsEnded, mintedBeforeEnd, recordSessionsEnded, sessionsEndedAt } from './sessions-ended'
 
 describe('a token minted before its account ended its sessions', () => {
   test('is refused; one minted after, or not minted by the platform, is judged by revocation alone', () => {
-    expect(mintedBeforeEnd({ mintedAt: 1_000 }, 2_000)).toBe(true)
-    expect(mintedBeforeEnd({ mintedAt: 3_000 }, 2_000)).toBe(false)
-    expect(mintedBeforeEnd({ mintedAt: 1_000 }, null)).toBe(false)
+    expect(mintedBeforeEnd({ [MINTED_AT]: 1_000 }, 2_000)).toBe(true)
+    expect(mintedBeforeEnd({ [MINTED_AT]: 3_000 }, 2_000)).toBe(false)
+    expect(mintedBeforeEnd({ [MINTED_AT]: 1_000 }, null)).toBe(false)
     expect(mintedBeforeEnd({}, 2_000)).toBe(false)
   })
 
@@ -30,14 +30,14 @@ describe('a token minted before its account ended its sessions', () => {
     const previous = setDataStoreProvider({ store, storeFor: () => store, computedBackend: () => ({}) } as unknown as DataStoreProvider)
     const who = async () => (await getUserRoles({ headers: { authorization: 'Bearer t' } } as unknown as AuthenticatedRequest)).principal?.uid ?? null
     try {
-      claims = { mintedAt: 1_000 }
+      claims = { [MINTED_AT]: 1_000 }
       expect(await who()).toBe('ada')
       await recordSessionsEnded(store, 'ada', 2_000)
       expect(await sessionsEndedAt(store, 'ada')).toBe(2_000)
       // The token minted at 1 000 (a pairing an attacker took, say) no longer signs anyone in...
       expect(await who()).toBeNull()
       // ...one minted after the end does, and so does a sign-in the platform didn't mint.
-      claims = { mintedAt: 3_000 }
+      claims = { [MINTED_AT]: 3_000 }
       expect(await who()).toBe('ada')
       claims = {}
       expect(await who()).toBe('ada')

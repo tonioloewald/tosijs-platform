@@ -854,6 +854,11 @@ export function validateManifest(
           if (typeof r?.role !== 'string' || !knownRoles.includes(r.role)) {
             fail(`${rw}.role: "${String(r?.role)}" is not a role this host defines`)
           }
+          // Refused, never ignored (0.8.0 re-review m3, the class F4 closed):
+          // a `visible` beside `use: "ALL"` installed as "anyone may use it".
+          for (const key of Object.keys(r ?? {})) {
+            if (key !== 'role' && key !== 'use') fail(`${rw}.${key}: not a field of a capability's access rule (role, use); a condition goes inside use`)
+          }
           const use = r?.use
           if (use === undefined) {
             // Silence here would mean "declared a rule, granted nothing",
@@ -867,6 +872,9 @@ export function validateManifest(
             return
           }
           const g = use as Record<string, unknown>
+          for (const key of Object.keys(g)) {
+            if (key !== 'visible' && key !== 'project') fail(`${rw}.use.${key}: not a field of use (visible, project); refused rather than ignored`)
+          }
           if (g.visible !== undefined) {
             problems.push(...validateVisibility(g.visible, `${rw}.use.visible`))
           }

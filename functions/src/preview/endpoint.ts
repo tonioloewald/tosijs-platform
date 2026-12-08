@@ -200,7 +200,7 @@ export function previewHandler(deps: PreviewDeps): Handler {
         503,
         'internal',
         raw?.trim()
-          ? `SITE_HOST is set but invalid: link previews need the plain host name of the site (like example.com), not ${JSON.stringify(raw.slice(0, 80))}`
+          ? 'SITE_HOST is set but invalid: link previews need the plain host name of the site, like example.com'
           : 'link previews need SITE_HOST: the host name of the site whose page they write into'
       )
       return
@@ -238,6 +238,11 @@ export function previewHandler(deps: PreviewDeps): Handler {
     if (written) send(written, PREVIEW_CACHE)
     else send(html, passing ? BRIEF_CACHE : PLAIN_CACHE)
   }
+}
+
+// Set but unusable is said once, as the instance starts, in the log, where only the host's owner reads it.
+if (process.env.SITE_HOST?.trim() && !siteOriginFrom(process.env.SITE_HOST)) {
+  log.error(`preview: SITE_HOST is set but invalid (${JSON.stringify(process.env.SITE_HOST.slice(0, 80))}): it needs a plain host name`)
 }
 
 export const handlePreview: Handler = previewHandler({

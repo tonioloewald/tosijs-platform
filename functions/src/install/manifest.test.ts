@@ -803,3 +803,15 @@ describe('a field the host does not know is refused, never ignored (0.8.0 review
     }
   })
 })
+
+test("a capability's access rule takes role and use, and use takes visible and project: anything else is refused (0.8.0 re-review m3)", () => {
+  const withRule = (rule: unknown) => ({
+    manifest: 1, name: 'shop', version: '1.0.0', collections: {},
+    capabilities: { 'shop:feeds': { kind: 'outbound', accept: ['rss'], maxBytes: 1000, perHostPerMinute: 10, access: [rule] } },
+  })
+  const problems = (m: unknown) => validateManifest(m, opts).map(String).join('\n')
+  expect(problems(withRule({ role: 'public', use: 'ALL' }))).not.toContain('access[0]')
+  // The condition beside use, not in it: installed as "anyone may use it".
+  expect(problems(withRule({ role: 'public', use: 'ALL', visible: { field: 'host', op: 'eq', value: 'x' } }))).toContain('access[0].visible: not a field')
+  expect(problems(withRule({ role: 'public', use: { visble: {} } }))).toContain('access[0].use.visble: not a field of use')
+})

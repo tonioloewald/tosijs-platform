@@ -13,6 +13,7 @@
  * which extracts the blog into `tosijs-blog`.
  */
 import { diffLines, diffBlocks } from 'tosijs-ui/diff'
+import { isPublished } from '../functions/shared/post'
 
 // A post's `date` can arrive as a boxed proxy scalar (an object — truthy even
 // when the underlying string is empty) or a raw string. Coerce to a primitive,
@@ -223,7 +224,8 @@ export function shareableLink(link: string, origin: string): string {
  * worth saying.
  */
 export function copiedLinkMessage(date: unknown): string {
-  return typeof date === 'string' && date !== ''
+  // The same rule the server lists posts by: a blank date is unpublished (re-review n1).
+  return isPublished({ date })
     ? 'Link copied'
     : "Link copied. This post is unpublished: it isn't listed, but anyone with the link can read it."
 }

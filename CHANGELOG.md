@@ -100,11 +100,12 @@ npm package; a host is fixed by deploying.
   approved pairing not yet redeemed). A person's sign-in only: an agent's token
   can't approve or end sessions, and an account holding a role on the host
   can't approve a pairing (the role would go with the session). Every token the
-  platform mints carries `mintedAt`, and `end-all` records when it ran, so a
-  token minted, or a pairing approved, before it can't start a session
-  afterwards. Proving an email address that sits unverified on an account ends
-  its earlier sessions the same way. Off unless the host sets
-  `SIGNIN_PAIR_PAGE`.
+  platform mints carries a `tosijs_minted_at` claim, and `end-all` records when
+  it ran, so a token minted, or a pairing approved, before it can't start a
+  session afterwards; another instance may honour an older token for up to 10
+  seconds. Proving an email address that sits unverified on an account ends its
+  earlier sessions the same way. The record is per host. Off unless the host
+  sets `SIGNIN_PAIR_PAGE`.
 - **Delete an account from inside the app (#4982; App Review 5.1.1(v)).**
   `POST /signin { action: "delete-account", confirm: true }` ends every
   session, deletes the account's rows in installed collections that declare

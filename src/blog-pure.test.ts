@@ -242,6 +242,6 @@ describe('Copy Link: a saved post\'s link, absolute', () => {
 
   test('an unpublished post says who can read it', () => {
     expect(copiedLinkMessage('2026-12-08T10:00:00.000Z')).toBe('Link copied')
-    for (const unpublished of ['', undefined, null]) expect(copiedLinkMessage(unpublished)).toContain('anyone with the link can read it')
+    for (const unpublished of ['', '   ', undefined, null]) expect(copiedLinkMessage(unpublished)).toContain('anyone with the link can read it')
   })
 })

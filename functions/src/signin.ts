@@ -66,7 +66,7 @@ import { identity, type IdentityProvider } from './identity'
 import { getUserRoles, optionsResponse, overRateLimit } from './utilities'
 import type { UserRoles } from './collections/roles'
 import { deleteAccountData } from './account-delete'
-import { recordSessionsEnded } from './sessions-ended'
+import { MINTED_AT, SESSIONS_ENDED_COLLECTION, recordSessionsEnded } from './sessions-ended'
 import {
   PAIRING_TTL_MS,
   approvePairing,
@@ -205,6 +205,8 @@ export interface SigninDeps extends CodeDeps {
   pairPageProblem?: string | null
   /** Who is calling: approving a pairing and ending sessions take a signed-in person. */
   roles?: (req: Parameters<Handler>[0]) => Promise<UserRoles>
+  /** The caller's verified token claims (MINTED_AT, auth_time), or null; approving a pairing reads them. */
+  claimsOf?: (req: Parameters<Handler>[0]) => Promise<Record<string, unknown> | null>
   /** Pairing and account deletion read and delete too; end-all records when sessions ended. */
   store: Pick<DataStore, 'transaction' | 'query' | 'delete' | 'get' | 'set'>
 }
@@ -311,6 +313,34 @@ export function signinHandler(deps: SigninDeps): Handler {
 /** The pairing actions and end-all (D33). */
 function signinPairing(deps: SigninDeps) {
   const roles = deps.roles ?? getUserRoles
+  const claimsOf =
+    deps.claimsOf ??
+    (async (req: Parameters<Handler>[0]) => {
+      const bearer = /^Bearer (.+)$/.exec(String(req.headers.authorization ?? ''))?.[1]
+      if (!bearer) return null
+      try {
+        return (await deps.identity().verifyIdToken(bearer)) as unknown as Record<string, unknown>
+      } catch {
+        return null
+      }
+    })
+  /**
+   * Did this caller's session begin before the account's sessions last ended?
+   * Read FRESH, never through role resolution's 10 s cache: a token from before
+   * end-all, on an instance that hadn't heard, must not approve a pairing that
+   * then outlives the end (0.8.0 re-review R1). By its MINTED_AT if the platform
+   * minted it, else by when it signed in (auth_time, whole seconds).
+   */
+  const sessionPredatesEnd = async (req: Parameters<Handler>[0], uid: string): Promise<boolean> => {
+    const ended = await deps.store.get(`${SESSIONS_ENDED_COLLECTION}/${uid}`)
+    const endedAt = ended.exists && typeof ended.data.at === 'number' ? ended.data.at : null
+    if (endedAt === null) return false
+    const claims = (await claimsOf(req)) ?? {}
+    const minted = claims[MINTED_AT]
+    if (typeof minted === 'number') return minted <= endedAt
+    const authTime = claims.auth_time
+    return typeof authTime === 'number' && (authTime + 1) * 1000 <= endedAt
+  }
   /** The signed-in PERSON's uid (and roles), or the answer already sent. */
   const personWith = async (req: Parameters<Handler>[0], res: Parameters<Handler>[1]): Promise<{ uid: string; roles: string[] } | null> => {
     const who = await roles(req)
@@ -359,10 +389,11 @@ function signinPairing(deps: SigninDeps) {
       // What gives a role stays (its role document, and the sign-in it names),
       // so a host never loses its owner this way; everything else goes.
       const keepsRoles = me.roles.some((r) => r !== 'public')
-      // Recorded first, and kept after the account is gone: exchanging a custom
-      // token for a deleted uid would make the account again (sessions-ended.ts).
-      await recordSessionsEnded(deps.store, me.uid, (deps.now ?? Date.now)())
+      // Revoked, then recorded (as end-all does), and the record is kept after
+      // the account is gone: exchanging a custom token for a deleted uid would
+      // make the account again (sessions-ended.ts).
       await provider.endSessions(me.uid)
+      await recordSessionsEnded(deps.store, me.uid, (deps.now ?? Date.now)())
       let rows: number
       try {
         rows = await deleteAccountData(deps.store, me.uid)
@@ -389,10 +420,11 @@ function signinPairing(deps: SigninDeps) {
       }
       const uid = await person(req, res)
       if (!uid) return
-      // Before the revocation: a token minted, or a pairing approved, before now
-      // can't start a session after it (0.8.0 review M2, F2; redeem checks it).
-      await recordSessionsEnded(deps.store, uid, (deps.now ?? Date.now)())
+      // Revoke, THEN record, as of after the revocation: anything approved or
+      // minted while it ran is older than the end (0.8.0 re-review R1; redeem
+      // and approval check it).
       await provider.endSessions(uid)
+      await recordSessionsEnded(deps.store, uid, (deps.now ?? Date.now)())
       log.info('signin: every session of an account was ended')
       res.status(200).json({ ended: true })
       return
@@ -431,6 +463,10 @@ function signinPairing(deps: SigninDeps) {
         return
       }
       const uid = me.uid
+      if (await sessionPredatesEnd(req, uid)) {
+        fail(res, 401, 'unauthenticated', "this session ended (signed out everywhere, or the account's address was proven again): sign in again")
+        return
+      }
       if (action === 'inspect') {
         const seen = await inspectPairing(deps, by, uid)
         if (typeof seen === 'string') return refused(res, seen)

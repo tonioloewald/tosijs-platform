@@ -845,9 +845,17 @@ await post({ action: 'approve', key })   // → { approved: true }; or { code: "
 - **Sign out everywhere:** `{ action: "end-all" }`, signed in as a person, ends
   every session of the account at once, this device's included (every request
   checks revocation), and any approved pairing not yet redeemed. Tokens the
-  platform mints (pairing, an emailed code) carry `mintedAt`, and `end-all`
-  records when it ran, so a token minted before it can't start a session after
-  it. Ending one device alone is not built yet.
+  platform mints (pairing, an emailed code) carry a `tosijs_minted_at` claim,
+  and `end-all` records when it ran, so a token minted, or a pairing approved,
+  before it can't start a session after it. Proving an email address that sits
+  unverified on an account ends its earlier sessions the same way.
+  - **What's left:** another instance may honour a token from before the end
+    for up to 10 seconds (role resolution caches the record); pairing approval
+    and redeem read it fresh, so that can't become a lasting session.
+  - **Per host:** the record is this host's. A second host in the same project
+    keeps its own, so ending sessions on one doesn't reach the other's minted
+    tokens (D31 keeps production hosts to one per project).
+  - Ending one device alone is not built yet.
 
 ### Delete an account from inside the app
 
@@ -874,6 +882,9 @@ true }`, with the person's ID token, answers `{ deleted: true }`:
   delete again. What is gone stays gone.
 - **What it doesn't cover:** rows in collections that don't declare `account`,
   and files in storage areas.
+- **What it keeps:** a record of when the account's sessions ended
+  (`system:sessions-ended/<uid>`: the uid and a time, nothing else), so a sign-in
+  token minted before the deletion can't recreate the account.
 
 ---
 

@@ -419,6 +419,8 @@ describe('GET /play: the site page with its preview', () => {
     const r = await call(site({ siteHost: 'https://site.example/blog' }).handler, { query: episode })
     expect(r.status).toBe(503)
     expect(JSON.stringify(r.body)).toContain('set but invalid')
+    // ...without telling an anonymous caller what it is (re-review n4).
+    expect(JSON.stringify(r.body)).not.toContain('site.example/blog')
   })
 
   test('without SITE_HOST there is no page to write into', async () => {

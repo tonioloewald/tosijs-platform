@@ -36,14 +36,14 @@ describe('codes and devices', () => {
 type Sent = { status: number; headers: Record<string, string>; body: Record<string, unknown> }
 
 /** A caller: signed in as `uid` (with an agent `token` when set), or anonymous. */
-type Caller = { uid?: string; token?: boolean; ua?: string; ip?: string; roles?: string[] }
+type Caller = { uid?: string; token?: boolean; ua?: string; ip?: string; roles?: string[]; claims?: Record<string, unknown> }
 
 // Each harness its own client address (198.18.0.0/15, the benchmarking block,
 // which no other test uses): the pairing limit is counted per address,
 // process-wide.
 let harnesses = 0
 
-function harness({ pairPage = 'https://app.example/pair' as string | null, mints = true, takeover = false } = {}) {
+function harness({ pairPage = 'https://app.example/pair' as string | null, mints = true, takeover = false, endGate = null as Promise<void> | null } = {}) {
   const ip = `198.18.0.${10 + (harnesses++ % 200)}`
   const store = new MemoryStore()
   const ended: string[] = []
@@ -54,7 +54,10 @@ function harness({ pairPage = 'https://app.example/pair' as string | null, mints
     customClaims: async () => ({}),
     setCustomClaims: async () => undefined,
     webConfig: async () => ({}),
-    endSessions: async (uid: string) => void ended.push(uid),
+    endSessions: async (uid: string) => {
+      ended.push(uid)
+      if (endGate) await endGate
+    },
     // An emailed code proves the address of uid-ada's account; with `takeover`, that account was unverified.
     signInByEmail: async () => ({ uid: 'uid-ada', customToken: 'token-by-email', created: false, tookOver: takeover }),
     ...(mints
@@ -74,6 +77,7 @@ function harness({ pairPage = 'https://app.example/pair' as string | null, mints
     identity: () => provider,
     pairPage,
     now: () => clock,
+    claimsOf: async (req) => (req as unknown as { caller: Caller }).caller.claims ?? {},
     roles: async (req) => {
       const c = (req as unknown as { caller: Caller }).caller
       return { name: '', contacts: [], roles: c.roles ?? [], userIds: c.uid ? [c.uid] : [], ...(c.uid ? { principal: { uid: c.uid } } : {}), ...(c.token ? { token: {} } : {}) } as never
@@ -240,15 +244,15 @@ describe('a takeover ends what the earlier holder left (0.8.0 re-review FB2)', (
   })
 
   test('the end is recorded as of before the sign-in: older tokens refused, the new holder\'s kept', async () => {
-    const { mintedBeforeEnd } = await import('./sessions-ended')
+    const { mintedBeforeEnd, MINTED_AT } = await import('./sessions-ended')
     const h = harness({ takeover: true })
     await h.call({ action: 'send', email: 'ada@example.test' })
     const before = h.now()
     await h.call({ action: 'verify', email: 'ada@example.test', code: h.lastCode() })
     const at = (await h.store.get('system:sessions-ended/uid-ada')).data.at as number
     expect(at).toBe(before)
-    expect(mintedBeforeEnd({ mintedAt: before - 1 }, at)).toBe(true)
-    expect(mintedBeforeEnd({ mintedAt: before }, at)).toBe(false)
+    expect(mintedBeforeEnd({ [MINTED_AT]: before - 1 }, at)).toBe(true)
+    expect(mintedBeforeEnd({ [MINTED_AT]: before }, at)).toBe(false)
   })
 
   test('no takeover, no end recorded: a verified account signing in keeps its sessions', async () => {
@@ -256,6 +260,50 @@ describe('a takeover ends what the earlier holder left (0.8.0 re-review FB2)', (
     await h.call({ action: 'send', email: 'ada@example.test' })
     await h.call({ action: 'verify', email: 'ada@example.test', code: h.lastCode() })
     expect((await h.store.get('system:sessions-ended/uid-ada')).exists).toBe(false)
+  })
+})
+
+describe('end-all cannot be outlived (0.8.0 re-review R1)', () => {
+  test('a token from before the end, on an instance whose cache hasn\'t heard, cannot approve a pairing', async () => {
+    const { MINTED_AT, forgetSessionsEnded, sessionsEndedAt } = await import('./sessions-ended')
+    forgetSessionsEnded()
+    const h = harness()
+    const { key, redeem } = (await h.call({ action: 'pair' })).body as Record<string, string>
+    // This instance has read "never ended" and cached it...
+    expect(await sessionsEndedAt(h.store, 'uid-ada')).toBeNull()
+    // ...then another instance ran end-all.
+    await h.store.set('system:sessions-ended/uid-ada', { at: h.now() })
+    const stale = { uid: 'uid-ada', claims: { [MINTED_AT]: h.now() - 60_000 } }
+    expect((await h.call({ action: 'approve', key }, stale)).status).toBe(401)
+    expect((await h.call({ action: 'redeem', key, redeem })).status).toBe(202)
+    forgetSessionsEnded()
+  })
+
+  test('a session with no stamp, approving while end-all revokes, gets nothing redeemable', async () => {
+    let open: () => void = () => undefined
+    const gate = new Promise<void>((resolve) => (open = resolve))
+    const h = harness({ endGate: gate })
+    const { key, redeem } = (await h.call({ action: 'pair' })).body as Record<string, string>
+    const signedInEarlier = { uid: 'uid-ada', claims: { auth_time: Math.floor(h.now() / 1000) - 3600 } }
+    const ending = h.call({ action: 'end-all' }, ada)
+    await new Promise((r) => setTimeout(r, 10))
+    // Mid-revocation: the old session approves...
+    expect((await h.call({ action: 'approve', key }, signedInEarlier)).body).toEqual({ approved: true })
+    h.tick(5)
+    open()
+    expect((await ending).body).toEqual({ ended: true })
+    // ...but the end is recorded after the revocation, so that approval is older.
+    expect((await h.call({ action: 'redeem', key, redeem })).status).toBe(410)
+  })
+
+  test('a session that began after the end approves as usual', async () => {
+    const { MINTED_AT } = await import('./sessions-ended')
+    const h = harness()
+    await h.call({ action: 'end-all' }, ada)
+    h.tick(2_000)
+    const { key } = (await h.call({ action: 'pair' })).body as Record<string, string>
+    expect((await h.call({ action: 'approve', key }, { uid: 'uid-ada', claims: { [MINTED_AT]: h.now() } })).body).toEqual({ approved: true })
+    expect((await h.call({ action: 'inspect', key }, { uid: 'uid-ada', claims: { auth_time: Math.floor(h.now() / 1000) } })).status).toBe(410)
   })
 })
 
