@@ -421,3 +421,75 @@ describe('GET /play: the site page with its preview', () => {
     expect(JSON.stringify(r.body)).toContain('SITE_HOST')
   })
 })
+
+describe('a hostile feed costs linear time and keeps nothing alive (0.8.0 review B1, F3)', () => {
+  const FULL = 12_000_000 // FEED_READ_MAX_BYTES
+  const wrap = (items: string) => `<?xml version="1.0"?><rss><channel><title>Show</title>${items}</channel></rss>`
+  /** The shapes that were quadratic, each about `n` bytes. */
+  const shapes: Record<string, (n: number) => string> = {
+    'a run of < in a title': (n) => wrap(`<item><guid>g</guid><title>${'<'.repeat(n)}</title></item>`),
+    'a run of < in CDATA': (n) => wrap(`<item><guid>g</guid><title><![CDATA[${'<'.repeat(n)}]]></title></item>`),
+    'unclosed start tags': (n) => wrap(`<item><guid>g</guid><title>${'<x '.repeat(Math.floor(n / 3))}</title></item>`),
+    'unclosed comments, one close at the end': (n) =>
+      wrap(Array.from({ length: Math.floor(n / 40) }, (_, i) => `<item><guid>g${i}</guid><!-- open `).join('') + ' -->'),
+  }
+  const time = (xml: string) => {
+    let best = Infinity
+    for (let i = 0; i < 3; i++) {
+      const t0 = performance.now()
+      parseFeed(xml, 'rss')
+      best = Math.min(best, performance.now() - t0)
+    }
+    return best
+  }
+
+  for (const [name, make] of Object.entries(shapes)) {
+    test(`${name}: full size in well under the preview's 6 s, and twice the input under three times the time`, () => {
+      expect(time(make(FULL))).toBeLessThan(2_000)
+      const small = time(make(1_000_000))
+      const large = time(make(2_000_000))
+      // Below a few milliseconds the clock is noise, not scaling.
+      if (large > 5) expect(large).toBeLessThan(small * 3)
+    }, 30_000)
+  }
+
+  test('the tag pattern itself is linear, without the length cap (each guard holds on its own)', () => {
+    // A max this large lifts textOf's cap, so only the pattern decides.
+    for (const s of ['<'.repeat(40_000), `<![CDATA[${'<'.repeat(40_000)}]]>`]) {
+      const t0 = performance.now()
+      textOf(s, 100_000)
+      expect(performance.now() - t0).toBeLessThan(100)
+    }
+  })
+
+  test('the old shape that took seconds now takes milliseconds', () => {
+    // 40K `<` in a title took about 1.5 s with /<[^>]*>/ (B1's measurement).
+    expect(time(shapes['a run of < in a title'](40_000))).toBeLessThan(100)
+  })
+
+  test('a cached feed keeps its titles, not the text they came from (runs under Node, whose strings showed it)', async () => {
+    const { mkdtempSync, writeFileSync } = await import('fs')
+    const { join } = await import('path')
+    const { tmpdir } = await import('os')
+    const { execFileSync } = await import('child_process')
+    const dir = mkdtempSync(join(tmpdir(), 'feed-heap-'))
+    const js = new Bun.Transpiler({ loader: 'ts' }).transformSync(await Bun.file(new URL('./feed.ts', import.meta.url)).text())
+    writeFileSync(join(dir, 'feed.mjs'), js)
+    writeFileSync(
+      join(dir, 'probe.mjs'),
+      `import { parseFeed } from './feed.mjs'
+const items = []
+for (let i = 0; i < 10000; i++) items.push('<item><guid>https://example.com/episodes/' + i + '-' + 'x'.repeat(40) + '</guid><title>Episode ' + i + '</title><description>' + 'y'.repeat(1000) + '</description></item>')
+global.gc(); const before = process.memoryUsage().heapUsed
+let feed = parseFeed('<rss><channel><title>Show</title>' + items.join('') + '</channel></rss>', 'rss')
+items.length = 0
+global.gc(); global.gc()
+const kept = process.memoryUsage().heapUsed - before
+console.log(JSON.stringify({ items: feed.items.size, keptMB: kept / 1e6 }))`
+    )
+    const out = JSON.parse(execFileSync('node', ['--expose-gc', join(dir, 'probe.mjs')], { encoding: 'utf8' }).trim())
+    expect(out.items).toBe(10000) // FEED_MAX_ITEMS
+    // The text was about 11 MB; 10,000 short ids and titles are about 2 MB with their map.
+    expect(out.keptMB).toBeLessThan(4)
+  }, 60_000)
+})

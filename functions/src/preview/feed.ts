@@ -20,7 +20,14 @@
  *   an episode's notes cannot end an item early or forge a title.
  * - **Text is text:** tags are stripped, whitespace collapsed, and lengths
  *   capped. Escaping for HTML is the writer's job (head.ts), never this one's.
- * - **Linear time** in the feed's size: every search moves forward.
+ * - **Linear time** in the feed's size, on any input: every search stays
+ *   inside the range it was asked about (`within`), the tag-stripping pattern
+ *   cannot backtrack, and text and tags are capped before they are processed.
+ *   A hostile feed once took minutes on one instance (0.8.0 review B1); a test
+ *   pins the worst shapes at full size.
+ * - **Nothing kept points into the feed:** every string the cache keeps is a
+ *   copy, so a cached feed holds its titles, not the megabytes they came from
+ *   (0.8.0 review F3).
  */
 
 export interface FeedEntry {
@@ -59,7 +66,24 @@ const decodeEntities = (s: string, named: Record<string, string>): string =>
     return named[ref] ?? whole
   })
 
-const stripTags = (s: string): string => s.replace(/<[^>]*>/g, ' ')
+/** Tags out. `[^<>]`, not `[^>]`: a run of `<` with no `>` must not backtrack (B1). */
+const stripTags = (s: string): string => s.replace(/<[^<>]*>/g, ' ')
+
+/** Where `needle` first occurs in [from, end) of `text`, or -1. Never looks past `end` (B1). */
+function within(text: string, needle: string, from: number, end: number): number {
+  if (from >= end) return -1
+  const i = text.slice(from, end).indexOf(needle)
+  return i === -1 ? -1 : from + i
+}
+
+/**
+ * A string of its own. V8 keeps a substring as a pointer into its parent, so a
+ * guid that needed no decoding would keep the whole feed alive in the cache (F3).
+ */
+const own = (s: string): string => (s ? Buffer.from(s, 'utf8').toString('utf8') : s)
+
+/** A start tag longer than this is not one: nothing a preview reads needs more. */
+const TAG_MAX = 8192
 
 /** Collapse whitespace, drop control characters, cap the length. */
 export function clean(s: string, max: number): string {
@@ -72,7 +96,10 @@ export function clean(s: string, max: number): string {
  * The text of an element's inner markup: CDATA taken as HTML (publishers put
  * HTML there), everything else as XML text, tags stripped.
  */
-export function textOf(inner: string, max = TITLE_MAX): string {
+export function textOf(raw: string, max = TITLE_MAX): string {
+  // What can yield `max` characters of text, and no more: markup beyond it is
+  // never read, however long the element (B1).
+  const inner = raw.length > max * 16 ? raw.slice(0, max * 16) : raw
   let out = ''
   let pos = 0
   while (pos < inner.length) {
@@ -98,16 +125,17 @@ function findTag(text: string, name: string, from: number, end: number, closing 
   const needle = closing ? `</${name}` : `<${name}`
   let pos = from
   while (pos < end) {
-    const lt = text.indexOf('<', pos)
-    if (lt === -1 || lt >= end) return -1
+    const lt = within(text, '<', pos, end)
+    if (lt === -1) return -1
     if (text.startsWith('<!--', lt)) {
-      const close = text.indexOf('-->', lt + 4)
+      // An unclosed comment ends the range, not the feed: never scanned past `end`.
+      const close = within(text, '-->', lt + 4, end)
       if (close === -1) return -1
       pos = close + 3
       continue
     }
     if (text.startsWith('<![CDATA[', lt)) {
-      const close = text.indexOf(']]>', lt + 9)
+      const close = within(text, ']]>', lt + 9, end)
       if (close === -1) return -1
       pos = close + 3
       continue
@@ -133,13 +161,13 @@ interface Element {
 function element(text: string, name: string, from = 0, end = text.length): Element | null {
   const start = findTag(text, name, from, end)
   if (start === -1) return null
-  const tagEnd = text.indexOf('>', start)
-  if (tagEnd === -1 || tagEnd >= end) return null
+  const tagEnd = within(text, '>', start, Math.min(end, start + TAG_MAX))
+  if (tagEnd === -1) return null
   const tag = text.slice(start, tagEnd + 1)
   if (tag.endsWith('/>')) return { tag, inner: '', end: tagEnd + 1 }
   const close = findTag(text, name, tagEnd + 1, end, true)
   if (close === -1) return { tag, inner: text.slice(tagEnd + 1, end), end }
-  const closeEnd = text.indexOf('>', close)
+  const closeEnd = within(text, '>', close, end)
   return { tag, inner: text.slice(tagEnd + 1, close), end: closeEnd === -1 ? end : closeEnd + 1 }
 }
 
@@ -203,7 +231,7 @@ export function parseFeed(text: string, format: 'rss' | 'atom', maxItems = FEED_
     const url = rssImage ? element(rssImage.inner, 'url') : null
     showImage = itunesImage(text, root, headerEnd) ?? (url ? imageUrl(textOf(url.inner, URL_MAX)) : null)
   }
-  const show: FeedEntry = { title: ownTitle(text, root, headerEnd), image: showImage }
+  const show: FeedEntry = { title: own(ownTitle(text, root, headerEnd)), image: showImage && own(showImage) }
 
   const items = new Map<string, FeedEntry>()
   let pos = headerEnd
@@ -216,7 +244,8 @@ export function parseFeed(text: string, format: 'rss' | 'atom', maxItems = FEED_
     const key = id ? textOf(id.inner, ID_MAX) : ''
     if (key && !items.has(key)) {
       const title = element(text, 'title', start, end)
-      items.set(key, { title: title ? textOf(title.inner) : '', image: itunesImage(text, start, end) })
+      const image = itunesImage(text, start, end)
+      items.set(own(key), { title: title ? own(textOf(title.inner)) : '', image: image && own(image) })
     }
     pos = close === -1 ? text.length : close + itemTag.length + 2
   }
