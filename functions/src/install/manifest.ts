@@ -357,6 +357,11 @@ export interface Manifest {
 
 const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/
 
+/** Every top-level field a manifest may have (`functions` is refused with its own message). */
+export const MANIFEST_KEYS = ['manifest', 'name', 'version', 'description', 'collections', 'capabilities', 'procedures', 'previews', 'usesRoles']
+/** Every field a collection may have. */
+export const COLLECTION_KEYS = ['schema', 'access', 'unique', 'tagFields', 'derive', 'immutable', 'blob', 'cacheLatencySeconds', 'account', 'envelope']
+
 /** Walk every nested object in a schema. */
 function* walk(node: unknown): Generator<Record<string, unknown>> {
   if (node === null || typeof node !== 'object') return
@@ -646,6 +651,14 @@ export function validateManifest(
     }
   }
 
+  // Refused, never ignored (0.8.0 review F4): a misspelled `previews` installs
+  // a manifest that never previews, and the owner approves it believing it does.
+  for (const key of Object.keys(m)) {
+    if (!MANIFEST_KEYS.includes(key) && key !== 'functions') {
+      fail(`"${key}" is not a manifest field (${MANIFEST_KEYS.join(', ')}); refused rather than ignored`)
+    }
+  }
+
   const collections = m.collections
   if (collections === null || typeof collections !== 'object') {
     fail('"collections" must be an object')
@@ -668,6 +681,14 @@ export function validateManifest(
       continue
     }
     const c = raw as Record<string, unknown>
+
+    // A misspelled `account` would install, and account deletion would then
+    // never remove those rows (0.8.0 review F4): refused, never ignored.
+    for (const key of Object.keys(c)) {
+      if (!COLLECTION_KEYS.includes(key)) {
+        fail(`${where}.${key}: not a collection field (${COLLECTION_KEYS.join(', ')}); refused rather than ignored`)
+      }
+    }
 
     if (c.blob !== undefined) {
       for (const problem of blobLimitsProblems(c.blob, `${where}.blob`)) fail(problem)

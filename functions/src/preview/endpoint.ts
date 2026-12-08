@@ -194,7 +194,15 @@ export function previewHandler(deps: PreviewDeps): Handler {
     const origin = siteOriginFrom(deps.siteHost())
     if (!origin) {
       noStore(res)
-      fail(res, 503, 'internal', 'link previews need SITE_HOST: the host name of the site whose page they write into')
+      const raw = deps.siteHost()
+      fail(
+        res,
+        503,
+        'internal',
+        raw?.trim()
+          ? `SITE_HOST is set but invalid: link previews need the plain host name of the site (like example.com), not ${JSON.stringify(raw.slice(0, 80))}`
+          : 'link previews need SITE_HOST: the host name of the site whose page they write into'
+      )
       return
     }
     let html: string

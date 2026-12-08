@@ -241,3 +241,13 @@ describe('the sign-in link (SIGNIN_LINK_PAGE)', () => {
     }
   })
 })
+
+describe('a page setting that is set but unusable says so (0.8.0 review F4)', () => {
+  test('unset reads as unset; malformed reads as set but invalid, never as unset', async () => {
+    const { pageSettingProblem } = await import('./signin')
+    expect(pageSettingProblem('SIGNIN_PAIR_PAGE', undefined)).toBe('no SIGNIN_PAIR_PAGE')
+    expect(pageSettingProblem('SIGNIN_PAIR_PAGE', 'https://app.example/pair')).toBeNull()
+    expect(pageSettingProblem('SIGNIN_PAIR_PAGE', 'http://app.example/pair')).toContain('set but invalid')
+    expect(pageSettingProblem('SIGNIN_LINK_PAGE', 'https://app.example/code?x=1')).toContain('set but invalid')
+  })
+})

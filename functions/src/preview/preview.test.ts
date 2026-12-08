@@ -415,6 +415,12 @@ describe('GET /play: the site page with its preview', () => {
     expect(fetched).toEqual(['https://site.example/?__preview=page'])
   })
 
+  test('a SITE_HOST that is set but not a host name says so, rather than reading as unset (0.8.0 review F4)', async () => {
+    const r = await call(site({ siteHost: 'https://site.example/blog' }).handler, { query: episode })
+    expect(r.status).toBe(503)
+    expect(JSON.stringify(r.body)).toContain('set but invalid')
+  })
+
   test('without SITE_HOST there is no page to write into', async () => {
     const r = await call(site({ siteHost: '' }).handler, { query: episode })
     expect(r.status).toBe(503)

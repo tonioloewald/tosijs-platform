@@ -13,6 +13,10 @@ import { MemoryStore } from './collections/store'
 import { accountCollections, deleteAccountData } from './account-delete'
 import { signinHandler } from './signin'
 import { validateManifest } from './install/manifest'
+import { unenforcedKeywords } from 'tosijs-schema'
+import { ROLES } from './collections/roles'
+
+const opts = { unenforced: (s: Record<string, unknown>) => unenforcedKeywords(s as never) as string[], knownRoles: Object.values(ROLES) }
 
 const REVOKED = { pro: { revokedAt: '2026-12-01T00:00:00.000Z', asOf: '2026-12-01T00:00:00.000Z' } }
 
@@ -90,9 +94,9 @@ describe('deleting an account’s data', () => {
 describe('declaring it', () => {
   const m = (collection: Record<string, unknown>) => ({ manifest: 1, name: 'shop', version: '1.0.0', collections: { 'shop:library': { schema: { type: 'object' }, access: [], ...collection } } })
   test('a field name on a collection; not on a storage area yet', () => {
-    expect(validateManifest(m({ account: 'owner' }) as never, ['author'] as never).map(String).join()).not.toContain('account')
-    expect(validateManifest(m({ account: 'not a field' }) as never, ['author'] as never).map(String).join()).toContain('.account:')
-    expect(validateManifest(m({ account: 'owner', blob: { maxBytes: 1000 } }) as never, ['author'] as never).map(String).join()).toContain('storage area')
+    expect(validateManifest(m({ account: 'owner' }), opts).map(String).join()).not.toContain('account')
+    expect(validateManifest(m({ account: 'not a field' }), opts).map(String).join()).toContain('.account:')
+    expect(validateManifest(m({ account: 'owner', blob: { maxBytes: 1000 } }), opts).map(String).join()).toContain('storage area')
   })
 })
 

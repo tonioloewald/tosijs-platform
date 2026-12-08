@@ -783,3 +783,23 @@ describe('a grant is closed at every level: rule, grant, node, leaf (0.5.0 revie
     }
   })
 })
+
+describe('a field the host does not know is refused, never ignored (0.8.0 review F4)', () => {
+  const base = { manifest: 1, name: 'shop', version: '1.0.0', collections: { 'shop:library': { schema: { type: 'object' }, access: [] } } }
+  const problems = (m: unknown) => validateManifest(m, opts).map(String).join('\n')
+  test('a misspelled collection field: acount would have installed, and deletion would never remove those rows', () => {
+    const p = problems({ ...base, collections: { 'shop:library': { schema: { type: 'object' }, access: [], acount: 'owner' } } })
+    expect(p).toContain('shop:library')
+    expect(p).toContain('acount: not a collection field')
+  })
+  test('a misspelled top-level field: preview for previews', () => {
+    expect(problems({ ...base, preview: { '/play': { procedure: 'shop:p' } } })).toContain('"preview" is not a manifest field')
+  })
+  test('what installs today still installs: the blog and the asset manager', async () => {
+    const { readFileSync } = await import('fs')
+    for (const f of ['../manifests/blog.json', '../extensions/assets/manifest.json']) {
+      const m = JSON.parse(readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8'))
+      expect(problems(m)).not.toContain('refused rather than ignored')
+    }
+  })
+})

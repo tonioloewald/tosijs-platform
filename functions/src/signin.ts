@@ -104,6 +104,15 @@ export function signinLinkPage(raw: string | undefined): string | null {
   }
 }
 
+/**
+ * A page setting's state, said plainly (0.8.0 review F4): unset, or set but
+ * not a page this host will use, which used to read as unset.
+ */
+export function pageSettingProblem(name: string, raw: string | undefined): string | null {
+  if (!raw?.trim()) return `no ${name}`
+  return signinLinkPage(raw) ? null : `${name} is set but invalid (it needs an https URL with a dotted host, and no query or fragment)`
+}
+
 /** The link the email carries for `code`, on `page`. */
 export const signinLink = (page: string, email: string, code: string): string =>
   `${page}#email=${encodeURIComponent(email)}&code=${code}`
@@ -190,6 +199,8 @@ export interface SigninDeps extends CodeDeps {
   linkPage?: string | null
   /** The page a pairing QR opens (SIGNIN_PAIR_PAGE); pairing is off without it (D33). */
   pairPage?: string | null
+  /** Why there is no pair page, when there isn't (pageSettingProblem). */
+  pairPageProblem?: string | null
   /** Who is calling: approving a pairing and ending sessions take a signed-in person. */
   roles?: (req: Parameters<Handler>[0]) => Promise<UserRoles>
   /** Pairing and account deletion read and delete too. */
@@ -375,7 +386,7 @@ function signinPairing(deps: SigninDeps) {
     }
 
     if (!deps.pairPage || !provider.tokenFor) {
-      fail(res, 404, 'not-found', `signing in by pairing is not set up on this host (${!deps.pairPage ? 'no SIGNIN_PAIR_PAGE' : 'its identity provider cannot mint tokens'})`)
+      fail(res, 404, 'not-found', `signing in by pairing is not set up on this host (${!deps.pairPage ? (deps.pairPageProblem ?? 'no SIGNIN_PAIR_PAGE') : 'its identity provider cannot mint tokens'})`)
       return
     }
 
@@ -446,4 +457,11 @@ export const handleSignin: Handler = signinHandler({
   appName: process.env.SIGNIN_APP_NAME?.trim() || undefined,
   linkPage: signinLinkPage(process.env.SIGNIN_LINK_PAGE),
   pairPage: signinLinkPage(process.env.SIGNIN_PAIR_PAGE),
+  pairPageProblem: pageSettingProblem('SIGNIN_PAIR_PAGE', process.env.SIGNIN_PAIR_PAGE),
 })
+
+// Set but unusable is said once, as the instance starts: it used to be silent.
+for (const name of ['SIGNIN_LINK_PAGE', 'SIGNIN_PAIR_PAGE']) {
+  const problem = process.env[name]?.trim() ? pageSettingProblem(name, process.env[name]) : null
+  if (problem) log.error(`signin: ${problem}`)
+}
