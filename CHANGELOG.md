@@ -41,6 +41,13 @@
 
 ### Security
 
+- **An install link alone shows nothing of what it would install.** Until a
+  configurator signs in, the approval page shows only the library's name,
+  version and confirmation code; the details (code, collections,
+  capabilities) come from a new configurator-only `details` action, and the
+  review pack now needs a configurator's ID token too. Links get forwarded,
+  synced and unfurled, and a closed-source app's manifest is its backend logic.
+
 - **A `/feed` rewrite to `outbound` stays same-origin (#4893).** Hosting
   replaces a function's headers with its own, and the site-wide rule sends
   `Access-Control-Allow-Origin: *`, so a `/feed` rewrite would have been

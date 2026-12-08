@@ -77,6 +77,35 @@ export function proposalPage(proposal: Proposal | null, state: ProposalState | '
   }
 
   const s = summarize(proposal.manifest)
+  return `${head(`Install ${s.name}`)}
+<main>
+  <h1>A command line is asking to install a library on this host</h1>
+  <p class="label">${escape(s.name)} <span class="kind">${escape(s.version)}</span></p>
+  <p class="warn"><strong>Check this code matches your terminal:</strong>
+     <span class="code">${escape(proposal.code)}</span><br>
+     If you did not just propose this install yourself, do not approve it.</p>
+  <div id="details"><p class="muted">Sign in as this host's configurator to read what it would install (its code,
+     collections and capabilities) and to copy the review pack. Until then this page shows only its name.</p></div>
+  <label for="reason"><strong>Why</strong> <span class="muted">(optional): your notes, or a second reviewer's verdict. Kept in this host's install log with your decision.</span></label>
+  <textarea id="reason" rows="4" maxlength="${REASON_MAX_CHARS}" style="width:100%;font:inherit;margin:.5rem 0 1rem;padding:.5rem;border-radius:.5rem;border:1px solid var(--line);background:transparent;color:var(--fg)"></textarea>
+  <div class="row">
+    <button class="primary" id="review" disabled>Sign in to review</button>
+    <button class="primary" id="install" hidden>Install</button>
+    <button id="deny">Deny</button>
+  </div>
+  <div id="status" class="muted">Loading sign-in…</div>
+</main>
+${pageScript(requestId)}`
+}
+
+/**
+ * What a proposal would install, for a signed-in configurator only (the
+ * `details` action): its description, its stored code first, its link
+ * previews, collections and capabilities, and the review pack's button. Every
+ * value is escaped here, as the whole page was before; the page inserts it.
+ */
+export function proposalDetails(proposal: Proposal): string {
+  const s = summarize(proposal.manifest)
   const collections = s.collections.length
     ? s.collections
         .map(
@@ -125,14 +154,7 @@ export function proposalPage(proposal: Proposal | null, state: ProposalState | '
         .join('')}</ul></section>`
     : ''
 
-  return `${head(`Install ${s.name}`)}
-<main>
-  <h1>A command line is asking to install a library on this host</h1>
-  <p class="label">${escape(s.name)} <span class="kind">${escape(s.version)}</span></p>
-  <p class="warn"><strong>Check this code matches your terminal:</strong>
-     <span class="code">${escape(proposal.code)}</span><br>
-     If you did not just propose this install yourself, do not approve it.</p>
-  ${s.description ? `<p>${escape(s.description)}</p>` : ''}
+  return `${s.description ? `<p>${escape(s.description)}</p>` : ''}
   ${s.procedures.length ? `<p><strong>It installs code:</strong> ${s.procedures.map((p) => `<code>${escape(p.name)}</code>`).join(', ')}. <a href="#code">Read it first</a>: stored code is the part to check most carefully.</p>` : ''}
   ${procedures}
   ${previews}
@@ -143,18 +165,11 @@ export function proposalPage(proposal: Proposal | null, state: ProposalState | '
   <section><h2>A second opinion</h2>
   <p class="muted">Everything above, the platform's rules and reference links, as one document to paste into another
      LLM or send to a reviewer. It holds nothing of this host's but the manifest.</p>
-  <div class="row"><button id="copy-review">Copy review pack</button>
-  <a id="review-link" href="/install?action=review&amp;request=${escape(encodeURIComponent(requestId))}">Open it as text</a></div></section>
-  <label for="reason"><strong>Why</strong> <span class="muted">(optional): your notes, or a second reviewer's verdict. Kept in this host's install log with your decision.</span></label>
-  <textarea id="reason" rows="4" maxlength="${REASON_MAX_CHARS}" style="width:100%;font:inherit;margin:.5rem 0 1rem;padding:.5rem;border-radius:.5rem;border:1px solid var(--line);background:transparent;color:var(--fg)"></textarea>
-  <div class="row">
-    <button class="primary" id="review" disabled>Sign in to review</button>
-    <button class="primary" id="install" hidden>Install</button>
-    <button id="deny">Deny</button>
-  </div>
-  <div id="status" class="muted">Loading sign-in…</div>
-</main>
-<script type="module">
+  <div class="row"><button id="copy-review">Copy review pack</button></div>
+  <textarea id="review-text" readonly hidden rows="8" style="width:100%;font:inherit"></textarea></section>`
+}
+
+const pageScript = (requestId: string): string => `<script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js'
 import { getAuth, GoogleAuthProvider, signInWithPopup }
   from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js'
@@ -164,23 +179,10 @@ const status = document.getElementById('status')
 const review = document.getElementById('review')
 const install = document.getElementById('install')
 const deny = document.getElementById('deny')
-// Text only, always: nothing from the host or the manifest is set as HTML.
+// Text only: nothing from the host or the manifest is set as HTML, except the
+// details fragment, which the host renders escaped exactly as it rendered this
+// page, and which only a configurator's sign-in fetches.
 const say = (...lines) => { status.replaceChildren(...lines.map((l) => Object.assign(document.createElement('p'), { textContent: l }))) }
-
-// The review pack, copied as text (#4921). Wired before sign-in loads: it needs none.
-const copyReview = document.getElementById('copy-review')
-copyReview.onclick = async () => {
-  try {
-    const text = await fetch('/install?action=review&request=' + encodeURIComponent(REQUEST)).then((r) => {
-      if (!r.ok) throw new Error('the request is no longer pending')
-      return r.text()
-    })
-    await navigator.clipboard.writeText(text)
-    copyReview.textContent = 'Copied'
-  } catch (e) {
-    copyReview.textContent = 'Could not copy: ' + (e && e.message ? e.message : 'try the link')
-  }
-}
 
 const config = await fetch('/authorize?action=config').then(r => r.json())
 const auth = getAuth(initializeApp(config))
@@ -195,6 +197,27 @@ const call = (action, data, authed) => fetch('/install?action=' + action, {
   body: JSON.stringify(data),
 }).then(async (r) => ({ ok: r.ok, status: r.status, body: await r.json().catch(() => ({})) }))
 
+// The review pack, copied as text (#4921): a configurator's sign-in fetches it.
+function wireReviewPack() {
+  const copyReview = document.getElementById('copy-review')
+  if (!copyReview) return
+  copyReview.onclick = async () => {
+    let text
+    try {
+      text = await fetch('/install?action=review&request=' + encodeURIComponent(REQUEST), { headers: { Authorization: 'Bearer ' + idToken } }).then((r) => {
+        if (!r.ok) throw new Error(r.status === 403 ? 'not a configurator' : 'the request is no longer pending')
+        return r.text()
+      })
+      await navigator.clipboard.writeText(text)
+      copyReview.textContent = 'Copied'
+    } catch (e) {
+      // No clipboard (or no permission): the text, to select by hand.
+      if (text) { const area = document.getElementById('review-text'); area.value = text; area.hidden = false; copyReview.textContent = 'Select the text below' }
+      else copyReview.textContent = 'Could not copy: ' + (e && e.message ? e.message : e)
+    }
+  }
+}
+
 const describe = (b) => {
   if (b.status === 'needs-approval') return ['This upgrade adds or changes: ' + (b.added || []).map((c) => c.name).join(', ') + ' (a "procedure" is stored code, shown above). Installing approves them.']
   if (b.status === 'unchanged') return ['This exact version is already installed. Installing changes nothing.']
@@ -208,6 +231,12 @@ review.onclick = async () => {
     say('Signing in…')
     const cred = await signInWithPopup(auth, new GoogleAuthProvider())
     idToken = await cred.user.getIdToken()
+    say('Loading what it would install…')
+    const d = await call('details', { requestId: REQUEST }, true)
+    if (d.status === 403) { say('This account is not the host\\'s configurator, so it cannot read or install this.'); review.disabled = false; return }
+    if (!d.ok) { say('This request is no longer pending: ' + (d.body.message || d.status)); return }
+    document.getElementById('details').innerHTML = d.body.html
+    wireReviewPack()
     say('Checking what this would do…')
     const r = await call('preview', { requestId: REQUEST }, true)
     if (r.status === 403) { say('This account is not the host\\'s configurator, so it cannot install.'); review.disabled = false; return }
@@ -243,4 +272,3 @@ deny.onclick = async () => {
   say('Denied. Nothing was installed.')
 }
 </script>`
-}

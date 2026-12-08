@@ -152,6 +152,10 @@ describe('the approval page with a hostile manifest (0.4.0 review T11)', () => {
       capabilities: { [evil]: { kind: evil } },
       procedures: { [evil]: { source: evil, capabilities: [evil], invoke: [{ role: evil }], tests: [] } },
     })
+    const { proposalDetails } = await import('./proposal-page')
+    const details = proposalDetails(p)
+    expect(details).not.toContain('<script')
+    expect(details).not.toContain('<img')
     const html = proposalPage(p, 'pending', evil)
     // The page's own module script is the only script; the payload never opens one.
     expect(html.match(/<script/g)?.length).toBe(1)
@@ -165,7 +169,7 @@ describe('the approval page with a hostile manifest (0.4.0 review T11)', () => {
 
 describe('the approval page shows stored code whole (0.7.0 review M3)', () => {
   test("each procedure's name, what it holds, who may call it, its fuel, and its source", async () => {
-    const { proposalPage } = await import('./proposal-page')
+    const { proposalDetails } = await import('./proposal-page')
     const source = "function notification({ input, caller }) {\n  let n = appstoreNotification({ signedPayload: input.signedPayload })\n  return { seen: true }\n}"
     const p = ok({
       manifest: 1,
@@ -175,7 +179,7 @@ describe('the approval page shows stored code whole (0.7.0 review M3)', () => {
       capabilities: { 'shop:verifier': { kind: 'appstore' } },
       procedures: { 'shop:appstore-notification': { source, capabilities: ['shop:verifier'], invoke: [{ role: 'public' }], fuel: 1500, tests: [{}, {}] } },
     })
-    const html = proposalPage(p, 'pending', 'req-1')
+    const html = proposalDetails(p)
     const { sourceHash } = await import('../procedures/declaration')
     // `holds:` names the capability, which is not part of the procedure's name (0.7.0 re-review m6).
     for (const expected of ['shop:appstore-notification', 'Code it installs', 'holds: <code>shop:verifier</code>', 'may be called by: public', 'fuel per run: 1500', '2 test(s)', `source sha256: <code>${sourceHash(source)}</code>`, 'appstoreNotification({ signedPayload: input.signedPayload })']) {
@@ -208,14 +212,13 @@ describe("the proposer explains, and a review pack goes to another reviewer (#49
   }
 
   test("the page shows the proposer's words, escaped and labelled, beside the platform's statement", async () => {
-    const { proposalPage } = await import('./proposal-page')
-    const html = proposalPage(ok(manifest), 'pending', 'req-1')
+    const { proposalDetails } = await import('./proposal-page')
+    const html = proposalDetails(ok(manifest))
     expect(html).toContain("the proposer's words, not checked")
     expect(html).toContain('What this host lets it do: Lets a procedure that declares it verify what the App Store signed')
     expect(html).toContain('Never fetched: hosts patreon.com')
     expect(html).not.toContain('<script>alert(1)')
     expect(html).toContain('id="copy-review"')
-    expect(html).toContain('/install?action=review&amp;request=req-1')
   })
 
   test("the pack: every piece of the proposer's text in a fence it cannot close, the platform's rules, references, no code", async () => {
@@ -259,8 +262,8 @@ describe('GET /install lists each grant, procedures included (#4913)', () => {
 
 describe('stored code comes first on the approval page', () => {
   test('a line at the top links to the procedures, which come before collections and capabilities', async () => {
-    const { proposalPage } = await import('./proposal-page')
-    const html = proposalPage(
+    const { proposalDetails } = await import('./proposal-page')
+    const html = proposalDetails(
       ok({
         manifest: 1,
         name: 'shop',
@@ -268,9 +271,7 @@ describe('stored code comes first on the approval page', () => {
         collections: { 'shop:entitlement': { schema: { type: 'object' }, access: [{ role: 'public', read: 'ALL' }] } },
         capabilities: { 'shop:verifier': { kind: 'appstore' } },
         procedures: { 'shop:notify': { source: 'function f({ input, caller }) { return { ok: true } }', capabilities: [], invoke: [{ role: 'public' }], tests: [{}] } },
-      }),
-      'pending',
-      'req-1'
+      })
     )
     const link = html.indexOf('href="#code"')
     const code = html.indexOf('id="code"')
@@ -327,9 +328,9 @@ describe('link previews on the approval page and in the review pack (D32)', () =
     previews: { '/play': { procedure: 'shop:preview', description: 'Episode cards' } },
   }
   test('each route, the procedure that describes it, the platform\'s part, and the proposer\'s words', async () => {
-    const { proposalPage } = await import('./proposal-page')
+    const { proposalDetails } = await import('./proposal-page')
     const { reviewPack } = await import('./review-pack')
-    const html = proposalPage(ok(m), 'pending', 'req-1')
+    const html = proposalDetails(ok(m))
     expect(html).toContain('<h2>Link previews</h2>')
     expect(html).toContain('<code>/play</code> — described by <code>shop:preview</code>')
     expect(html).toContain('escapes every tag')
@@ -338,5 +339,39 @@ describe('link previews on the approval page and in the review pack (D32)', () =
     expect(pack).toContain('## Link previews')
     expect(pack).toContain('- Described by: shop:preview')
     expect(pack).toContain('a feed meant for subscribers')
+  })
+})
+
+describe('the link alone shows nothing of what it would install', () => {
+  const m = {
+    manifest: 1,
+    name: 'shop',
+    version: '1.0.0',
+    description: 'A secret plan',
+    collections: { 'shop:entitlement': { schema: { type: 'object' }, access: [{ role: 'public', read: 'ALL' }] } },
+    capabilities: { 'shop:verifier': { kind: 'appstore', bundleId: 'com.example.secret', environments: ['Sandbox'] } },
+    procedures: { 'shop:notify': { source: 'function f({ input, caller }) { let secretLogic = 1; return {} }', capabilities: [], invoke: [{ role: 'public' }], tests: [{}] } },
+  }
+  test('before sign-in: the name, the version and the code, and nothing it installs', async () => {
+    const { proposalPage, proposalDetails } = await import('./proposal-page')
+    const html = proposalPage(ok(m), 'pending', 'req-1')
+    expect(html).toContain('shop')
+    expect(html).toContain(ok(m).code)
+    for (const secret of ['A secret plan', 'shop:entitlement', 'com.example.secret', 'secretLogic', 'shop:notify', 'Copy review pack']) {
+      expect([secret, html.includes(secret)]).toEqual([secret, false])
+    }
+    // ...and the details carry all of it, for the configurator who signs in.
+    const details = proposalDetails(ok(m))
+    for (const shown of ['A secret plan', 'shop:entitlement', 'com.example.secret', 'secretLogic', 'shop:notify', 'Copy review pack']) expect(details).toContain(shown)
+  })
+
+  test('the details and the review pack answer only a configurator (wiring)', async () => {
+    const { readFileSync } = await import('fs')
+    const src = readFileSync(new URL('./endpoint.ts', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+    const review = src.slice(src.indexOf("action === 'review'"))
+    expect(review.slice(0, review.indexOf('readProposal('))).toContain('userRoles.roles.includes(ROLES.configurator)')
+    const gate = src.indexOf("if (!userRoles.roles.includes(ROLES.configurator)) {", src.indexOf("approve: false"))
+    expect(gate).toBeGreaterThan(0)
+    expect(src.indexOf("if (action === 'details') {")).toBeGreaterThan(gate)
   })
 })

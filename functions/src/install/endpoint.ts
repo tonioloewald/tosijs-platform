@@ -35,7 +35,7 @@ import { unenforcedKeywords } from 'tosijs-schema'
 import { denialLogEntry, denied, proposalState, reasonOf, type Proposal } from './proposal'
 import { approveProposal, proposeManifest, type InstallResult, type ProposalStore } from './proposal-handler'
 import { storeSweepable } from '../sweep'
-import { proposalPage } from './proposal-page'
+import { proposalDetails, proposalPage } from './proposal-page'
 
 import {
   optionsResponse,
@@ -297,8 +297,13 @@ async function handleProposal(
   }
 
   // The review pack (#4921): the manifest and the platform's rules as Markdown,
-  // for another reviewer. Only while the proposal is pending.
+  // for another reviewer. Only while the proposal is pending, and only for a
+  // configurator: the link alone shows nothing of what it would install.
   if (req.method === 'GET' && action === 'review') {
+    if (!userRoles.roles.includes(ROLES.configurator)) {
+      fail(response, 403, 'forbidden', 'reading an install request requires the `configurator` role')
+      return true
+    }
     const proposal = await readProposal(requestId)
     if (!proposal || proposalState(proposal, Date.now()) !== 'pending') {
       fail(response, 404, 'not-found', 'no pending install request with that id')
@@ -318,7 +323,7 @@ async function handleProposal(
     return true
   }
 
-  if (req.method !== 'POST' || !['propose', 'preview', 'approve'].includes(action)) return false
+  if (req.method !== 'POST' || !['propose', 'preview', 'approve', 'details'].includes(action)) return false
 
   if (action === 'propose') {
     // No credentials: a proposal is inert until a configurator approves it.
@@ -398,6 +403,14 @@ async function handleProposal(
   const answer = (r: InstallResult) => {
     if (r.error) fail(response, r.httpStatus, r.error as never, r.message ?? '', r.extra ?? {})
     else response.status(200).json(r.body)
+  }
+
+  if (action === 'details') {
+    // What it would install, for the configurator who signed in (the page
+    // shows only its name until then).
+    noStore(response)
+    response.status(200).json({ html: proposalDetails(proposal) })
+    return true
   }
 
   if (action === 'preview') {

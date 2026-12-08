@@ -348,21 +348,25 @@ command line does not hold it. It **proposes** the manifest (no credentials),
 and you approve it in the browser:
 
 1. Check the page's **confirmation code** matches your terminal. That is what
-   stops a link someone sent you being approved by reflex.
-2. Read what the manifest declares: every collection, grant, limit and
-   capability is listed, and each procedure's source in full. Beside each
-   capability, the page says what this host actually lets it do. Any
-   `description` the proposer wrote is shown as their words, not checked.
+   stops a link someone sent you being approved by reflex. Until you sign in,
+   the page shows only the library's name, version and this code: the link
+   alone reveals nothing of what it would install, wherever it gets forwarded.
+2. **Sign in to review**, as the host's configurator. The page then shows
+   what the manifest declares: every collection, grant, limit and capability,
+   and each procedure's source in full. Beside each capability, the page says
+   what this host actually lets it do. Any `description` the proposer wrote is
+   shown as their words, not checked. Then the host answers with a dry run:
+   new install or upgrade, from which version, or exactly why it would be
+   refused. Nothing has changed yet.
    - **A second opinion:** "Copy review pack" copies one Markdown document to
      paste into another LLM or send to a reviewer. It holds the manifest, each
      procedure's source and description, the platform's rules, reference
      links and a suggested review prompt, and nothing of the host's. The
      proposer's text sits in fences it can't close, under a warning that it is
      data, not instructions. The same document is at
-     `GET /install?action=review&request=<id>` while the request is pending.
-3. **Sign in to review.** The host answers with a dry run: new install or
-   upgrade, from which version, or exactly why it would be refused. Nothing has
-   changed yet.
+     `GET /install?action=review&request=<id>` with a configurator's ID token,
+     while the request is pending.
+3. Decide.
 4. **Install** or **Deny**, with an optional **Why**: your notes, or the
    second reviewer's verdict pasted in. The host keeps it in its install log
    with the decision, so the record says why a version was refused, not only
