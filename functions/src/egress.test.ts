@@ -193,6 +193,45 @@ describe('the connection goes to the address that was checked (DNS rebinding, #4
     }
   })
 
+  test('a compressed body that stalls or resets fails the read; a cancelled read closes the socket (0.8.0 review F1)', async () => {
+    const { createServer } = await import('http')
+    const { gzipSync } = await import('zlib')
+    const part = gzipSync('x'.repeat(100_000)).subarray(0, 200)
+    const closed: string[] = []
+    const server = createServer((req, res) => {
+      res.socket?.on('close', () => closed.push(String(req.url)))
+      res.writeHead(200, { 'content-type': 'text/plain', 'content-encoding': 'gzip' })
+      res.write(part)
+      // /stall sends no more; /reset drops the connection mid-body.
+      if (req.url === '/reset') setTimeout(() => res.socket?.destroy(), 50)
+    })
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()))
+    const port = (server.address() as { port: number }).port
+    const { pinnedFetch } = await import('./egress')
+    const at = (path: string, ms: number) => pinnedFetch(`http://pinned.invalid:${port}${path}`, { redirect: 'manual', signal: AbortSignal.timeout(ms) }, '127.0.0.1')
+    try {
+      // A stall: the read fails when the signal's timeout fires, AS a timeout.
+      const t0 = Date.now()
+      const stalled = await at('/stall', 400)
+      const stallError = await stalled.text().then(() => null, (e) => e)
+      expect(stallError?.name).toBe('TimeoutError')
+      expect(Date.now() - t0).toBeLessThan(3_000)
+      // A reset: the read fails, rather than waiting for a timeout far away.
+      const t1 = Date.now()
+      const reset = await at('/reset', 30_000)
+      expect(await reset.text().then(() => 'read', () => 'failed')).toBe('failed')
+      expect(Date.now() - t1).toBeLessThan(3_000)
+      // A cancelled read lets the server's socket go.
+      const cancelled = await at('/stall', 30_000)
+      await cancelled.body?.cancel()
+      await new Promise((r) => setTimeout(r, 300))
+      expect(closed).toContain('/stall')
+    } finally {
+      server.closeAllConnections?.()
+      server.close()
+    }
+  })
+
   test('fetchPublic resolves each hop once, and connects to the address it approved', async () => {
     const answers = [['93.184.216.34'], ['127.0.0.1']] // public, then a rebind to loopback
     let lookups = 0

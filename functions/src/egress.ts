@@ -25,7 +25,7 @@ import { lookup as dnsLookup } from 'dns/promises'
 import { isIP } from 'net'
 import { request as httpRequest, type IncomingMessage } from 'http'
 import { request as httpsRequest } from 'https'
-import { Readable } from 'stream'
+import { PassThrough, Readable, pipeline } from 'stream'
 import { createBrotliDecompress, createGunzip, createInflate } from 'zlib'
 
 type Range = [base: number, bits: number]
@@ -167,13 +167,32 @@ export type PinnedFetch = (url: string, init: { redirect: 'manual'; signal: Abor
 
 const NULL_BODY_STATUS = new Set([101, 204, 205, 304])
 
-/** A response's body, decoded as its Content-Encoding says (gzip, deflate, br), or as is. */
-function decoded(res: IncomingMessage): NodeJS.ReadableStream {
+/**
+ * A response's body, decoded as its Content-Encoding says (gzip, deflate, br),
+ * as a stream that FAILS when the response does (0.8.0 review F1).
+ *
+ * `.pipe()` passed on neither errors nor destruction: a body that reset or
+ * stalled left the decoder open forever, so a read hung past every timeout,
+ * and a cancelled read left the socket open. `pipeline` carries both, either
+ * way. And when the request's signal fires (its timeout), the stream fails
+ * with the signal's reason, not the socket's "aborted", so callers see a
+ * timeout as a timeout.
+ */
+function decoded(res: IncomingMessage, signal: AbortSignal): Readable {
   const encoding = String(res.headers['content-encoding'] ?? '').trim().toLowerCase()
-  if (encoding === 'gzip' || encoding === 'x-gzip') return res.pipe(createGunzip())
-  if (encoding === 'deflate') return res.pipe(createInflate())
-  if (encoding === 'br') return res.pipe(createBrotliDecompress())
-  return res
+  const out =
+    encoding === 'gzip' || encoding === 'x-gzip'
+      ? createGunzip()
+      : encoding === 'deflate'
+        ? createInflate()
+        : encoding === 'br'
+          ? createBrotliDecompress()
+          : new PassThrough()
+  const onAbort = () => out.destroy(signal.reason instanceof Error ? signal.reason : new Error('aborted'))
+  signal.addEventListener('abort', onAbort, { once: true })
+  out.once('close', () => signal.removeEventListener('abort', onAbort))
+  pipeline(res, out, () => undefined)
+  return out
 }
 
 /**
@@ -213,7 +232,7 @@ export const pinnedFetch: PinnedFetch = (url, init, address) =>
           resolve(new Response(null, { status, headers }))
           return
         }
-        const body = Readable.toWeb(decoded(res) as Readable) as unknown as ReadableStream<Uint8Array>
+        const body = Readable.toWeb(decoded(res, init.signal)) as unknown as ReadableStream<Uint8Array>
         resolve(new Response(body, { status, headers }))
       }
     )
