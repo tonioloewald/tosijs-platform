@@ -18,7 +18,9 @@ refused (#5052).
 - **`/doc` and `/docs` answer 413 `too-large`** for such a write, naming the
   limit (and, for a `POST` or `PUT`, the size), and nothing in the request
   lands. A `PATCH`'s refusal never states the merged size, which includes
-  stored fields the writer may not be able to read. The size is what would
+  stored fields the writer may not be able to read. That is not a secrecy
+  promise: as with any size limit, someone who probes can still work the size
+  out from which writes are accepted and which are refused. The size is what would
   be stored, stamps and all, counted by Firestore's storage-size rules: a
   `PATCH` counts the stored document it merges into, and a sequenced commit
   counts its `_seq`.

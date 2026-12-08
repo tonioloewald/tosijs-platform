@@ -136,7 +136,9 @@ export class DocumentTooLarge extends Error {
 export function refusalMessage(e: DocumentTooLarge, body: Record<string, unknown> = {}, revealSize = false): string {
   if (e.field !== undefined) {
     const top = e.field.split(/[.[]/)[0]
-    return top in body
+    // Own fields only: `in` would name `constructor` for an empty body (0.8.1 re-review, n4).
+    const sent = typeof body === 'object' && body !== null && Object.prototype.hasOwnProperty.call(body, top)
+    return sent
       ? `the value of "${e.field}" would be over the ${e.limit}-byte limit for one value`
       : `a value would be over the ${e.limit}-byte limit for one value`
   }
@@ -212,10 +214,12 @@ const SIZE_REFUSAL = new RegExp(
     'maximum allowed size',
     // The emulator: "maximum entity size is 1048576 bytes".
     'maximum entity size',
-    // One value: 'The value of property "p" is longer than 1048487 bytes.' Not
-    // the 1500-byte refusals of a field name or a document id, which say
-    // "is longer than 1500 bytes" and are not a size problem.
-    `value of property .* is longer than ${MAX_VALUE_BYTES} bytes`,
+    // One value: 'The value of property "p" is longer than 1048487 bytes.' The
+    // number alone tells it from the 1500-byte refusals of a field name or a
+    // document id, which are not a size problem. A literal, so matching is
+    // linear: `value of property .* is longer` rescanned the message from
+    // every match, quadratic on a long one (0.8.1 re-review, m1).
+    `is longer than ${MAX_VALUE_BYTES} bytes`,
   ].join('|'),
   'i'
 )

@@ -44,6 +44,9 @@ interface DocResponse {
   json: any
 }
 
+/** A documentation address (RFC 5737) no other suite uses. */
+const OWN_ADDRESS = '198.51.100.60'
+
 async function docRequest(
   method: string,
   path: string,
@@ -53,6 +56,9 @@ async function docRequest(
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     Authorization: `Bearer ${token}`,
+    // This file's own address: rate limits are process-wide, so its requests
+    // must not count against the loopback address other suites share.
+    'X-Forwarded-For': OWN_ADDRESS,
   }
   let url = `${FUNCTIONS_URL}/doc`
   const init: RequestInit = { method, headers }
@@ -153,13 +159,26 @@ describe('Write-path integration (validate / unique / provenance)', () => {
       expect((await docRequest('GET', path, token)).status).toBe(404)
     })
 
+    test('a PATCH that takes a stored post over 1 MiB is 413, and its message states no size', async () => {
+      if (skip()) return
+      const path = `blog:post/${tag}-patch-big`
+      const created = await docRequest('POST', path, token, { title: `${tag} patch`, content: 'x'.repeat(600_000), path: `${tag}-patch-big` })
+      expect(created.status).toBe(200)
+      const patched = await docRequest('PATCH', path, token, { summary: 'y'.repeat(500_000) })
+      expect(patched.status).toBe(413)
+      expect(patched.json.error).toBe('too-large')
+      expect(String(patched.json.message)).not.toMatch(/\d+ bytes, over/)
+      expect((await docRequest('GET', path, token)).json.summary).toBeUndefined()
+      await docRequest('DELETE', path, token)
+    })
+
     test('a /docs commit holding one post over 1 MiB is 413 too-large, naming it, and nothing in it lands', async () => {
       if (skip()) return
       const small = `blog:post/${tag}-batch-small`
       const big = `blog:post/${tag}-batch-big`
       const res = await fetch(`${FUNCTIONS_URL}/docs`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'X-Forwarded-For': OWN_ADDRESS },
         body: JSON.stringify({
           writes: [
             { p: small, data: { title: `${tag} small`, content: 'ok', path: `${tag}-batch-small` } },
@@ -170,6 +189,7 @@ describe('Write-path integration (validate / unique / provenance)', () => {
       expect(res.status).toBe(413)
       const json = (await res.json()) as { error?: string; p?: string }
       expect(json.error).toBe('too-large')
+      expect(json.p).toBe(big)
       expect((await docRequest('GET', small, token)).status).toBe(404)
       expect((await docRequest('GET', big, token)).status).toBe(404)
     })

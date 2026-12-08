@@ -124,6 +124,20 @@ describe('the 1 MiB ceiling', () => {
     expect(refusalMessage(value, {})).not.toContain('"s"')
   })
 
+  test('classifying a long hostile message is linear (0.8.1 re-review, m1)', () => {
+    const message = '3 INVALID_ARGUMENT: ' + 'The value of property "x" '.repeat(7_000)
+    const e = Object.assign(new Error(message), { code: 3 })
+    const started = performance.now()
+    expect(asDocumentTooLarge(e)).toBe(e)
+    expect(performance.now() - started).toBeLessThan(50)
+  })
+
+  test('a field is named only when the caller sent it as an own field (0.8.1 re-review, n4)', () => {
+    const value = tooLarge('c/d', { constructor: 'x'.repeat(MAX_VALUE_BYTES + 1) }) as DocumentTooLarge
+    expect(refusalMessage(value, {})).not.toContain('constructor')
+    expect(refusalMessage(value, { constructor: '' })).toContain('"constructor"')
+  })
+
   test("the emulator's wordings are recognised too", () => {
     for (const message of ['3 INVALID_ARGUMENT: maximum entity size is 1048576 bytes', '3 INVALID_ARGUMENT: The value of property "p" is longer than 1048487 bytes.']) {
       expect(isDocumentTooLarge(asDocumentTooLarge(Object.assign(new Error(message), { code: 3 })))).toBe(true)

@@ -190,7 +190,15 @@ describe('document size (#5052)', () => {
     const { store, commit } = setup({}, { 'note/a': { slug: 'a', body: 'x'.repeat(600_000), _created: NOW } })
     const outcome = await commit([{ p: 'note/a', method: 'PATCH', data: { more: 'y'.repeat(500_000) } }])
     expect(outcome).toMatchObject({ status: 'refused', refusal: { reason: 'too-large' } })
+    // No merged size: it includes stored fields the writer may not read (N3).
+    expect((outcome as { refusal: { message: string } }).refusal.message).not.toMatch(/\d+ bytes, over/)
     expect((await store.get('note/a')).data.more).toBeUndefined()
+  })
+
+  test('a POST or PUT refusal states the size: the whole document is the caller\'s own', async () => {
+    const { commit } = setup()
+    const outcome = await commit([{ p: 'note/a', data: { slug: 'a', body: 'x'.repeat(600_000), more: 'y'.repeat(500_000) } }])
+    expect((outcome as { refusal: { message: string } }).refusal.message).toMatch(/\d+ bytes, over/)
   })
 
   test('one string over 1 MiB less 89 bytes is refused though the document would fit', async () => {

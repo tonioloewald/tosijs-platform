@@ -884,6 +884,19 @@ export function storeConformance(
       )
 
       test(
+        'a JSON map shaped like a Firestore reference is counted in full, not passed off as a few bytes (0.8.1 review, M2)',
+        async () => {
+          const c = fresh('size')
+          const store = await harness.make()
+          const bulk = 'x'.repeat(600_000)
+          const thrown = await store.set(`${c}/spoof`, { meta: { path: 'x', firestore: null, a: bulk, b: bulk } }).catch((e) => e)
+          expect(isDocumentTooLarge(thrown)).toBe(true)
+          expect((await store.get(`${c}/spoof`)).exists).toBe(false)
+        },
+        timeout * 4
+      )
+
+      test(
         'a transaction whose merge takes a document one byte over throws DocumentTooLarge and commits nothing',
         async () => {
           const c = fresh('size')
