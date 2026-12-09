@@ -35,18 +35,24 @@
  *   expired code, a limit it can meet, a field to fix in its own data. A
  *   failure of the platform's own is a bare 500, and a refusal a privilege
  *   causes looks like any other;
- * - no answer, to anyone, names a role or who holds one, says which rule
- *   refused, tells whether an address has an account, names the host's
- *   configuration, or passes on an internal error;
+ * - no answer names a role, says which rule refused, names the host's
+ *   configuration, or passes on an internal error, unless the caller is
+ *   trusted: it holds a role AND signed in at D34's `two-factor` or
+ *   `passkey` (owner, 2026-12-10). That decides only what an error says,
+ *   never what a role may do, and nobody is trusted until the platform can
+ *   see sign-in levels (#5030);
+ * - no answer, even to a trusted caller, says who holds a role or whether
+ *   an address has an account;
  * - a collection may relax the first point explicitly, for its own
  *   validation problems (not built yet).
  *
  * Which rule, role or failure it was goes to the server's log. D35's status
  * says how much of this is built. Not yet: `/doc`, `/docs`, `/blob` and `/esm`
  * still answer a privileged caller 403 where others get 404 (`denyOpaquely`,
- * `rejectionStatus` below; #5069), and an unsigned caller's failures still
- * differ (#5064, #5065). `answer-doors.test.ts` reads every answer site and
- * lists each one still open with the card that closes it (#5070).
+ * `rejectionStatus` below); #5069 puts them behind the one trusted check. An
+ * unsigned caller's failures still differ (#5064, #5065).
+ * `answer-doors.test.ts` reads every answer site and lists each one still
+ * open with the card that closes it (#5070).
  */
 
 import type { Response } from 'express'

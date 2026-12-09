@@ -47,7 +47,7 @@ time, carry the entry with the code.
 | [D32](#d32) | Link previews: a manifest names a page route and the stored procedure that describes it, and the platform writes the tags | this repo |
 | [D33](#d33) | A signed-in device signs in another by QR code (pairing), and a person can end every session | this repo |
 | [D34](#d34) | A person is not a sign-in: sign-ins are a person's ways in, and what a person has (authority on the host, each app's records) are separate holdings, removed separately | this repo |
-| [D35](#d35) | A failed request tells an unsigned caller as little as possible: one answer whatever went wrong, and never roles, configuration or internal errors to anyone | this repo |
+| [D35](#d35) | A failed request tells an unsigned caller as little as possible: one answer whatever went wrong. Only a trusted caller (a role holder signed in with 2FA or better) is told roles, rules, configuration or internal errors | this repo |
 
 ---
 
@@ -1092,7 +1092,8 @@ Board: #4840.
   can't act with is withheld, not lost. The answer names only the level needed
   (`requires: {level}`), so an app can ask for the stronger sign-in; never the role.
 - **Answers never expose the rules:** D35. A refusal a privilege causes looks like any other
-  refusal, and no answer names a role or says which account holds one.
+  refusal, and no answer says which account holds a role. Only a trusted caller (a role holder
+  signed in at `two-factor` or better) is told which role or rule it was.
 - **What a person owns is for the rules to say, not the platform.** Whether a post belongs to its
   author or to the site, or a library to a household, is a manifest's call: its `account`
   declaration, its access rules, its procedures. The platform has no opinion, and removes only
@@ -1173,8 +1174,8 @@ Board: #5007, #4982, #4975, #4449.
 
 ## D35
 **A failed request tells an untrusted caller as little as possible: one answer per endpoint,
-whatever went wrong. No answer, to anyone, names roles, configuration or internal errors.**
-*(2026-12-09, owner)*
+whatever went wrong. Only a trusted caller is told roles, rules, configuration or internal
+errors.** *(2026-12-09, owner; amended 2026-12-10, owner: a trusted caller's errors)*
 
 - **The owner's words:** "the key principle is not to expose our security rules to someone who
   is violating them"; "In general an untrusted caller should get as little information about a
@@ -1194,7 +1195,7 @@ whatever went wrong. No answer, to anyone, names roles, configuration or interna
   can meet, a field to fix in its own data. A failure of the platform's own is a bare 500. A
   refusal is the endpoint's ordinary refusal: one a privilege causes looks like any other, since a
   distinct answer would tell a client holding a stolen session which accounts are privileged.
-- **Never in any answer, trusted or not:**
+- **Never in an answer, unless the caller is trusted (below):**
   - a role, or which account holds one;
   - which rule refused;
   - whether an address has an account;
@@ -1202,7 +1203,20 @@ whatever went wrong. No answer, to anyone, names roles, configuration or interna
   - an internal error.
 
   An app's strings are public, and a role named in one points at the privileged account.
-- **The detail goes to the server's log** and the owner's own tools, never the answer.
+- **A trusted caller gets useful errors** (owner, 2026-12-10: "it's fine to give information to a
+  trusted user who is signed in. The problem was always telling random people stuff about our
+  internals and security"). Trusted takes both:
+  - **a role on the host.** A strong sign-in proves who someone is, not that the host trusts them;
+  - **a sign-in at D34's `two-factor` or `passkey`** ("2FA or better"). A text message as the
+    second factor isn't enough, and nor is a Google sign-in alone.
+
+  A trusted caller's error may say which rule refused, which role the request needs, what the
+  host's configuration lacks, and what failed inside. It still never says who holds a role or
+  whether an address has an account: those are about other people. This decides only what an
+  error says, never what a role may do. Nobody is trusted until the platform can see sign-in
+  levels (#5030).
+- **The detail goes to the server's log** and the owner's own tools. An answer carries it only to
+  a trusted caller.
 - **The documentation still describes the rules.** Only the answers to a caller stay quiet.
 - **Relaxing it is explicit, per collection.** A collection's config or manifest may say that an
   unsigned caller sees what a signed-in one would, e.g. a public form's validation problems. The
@@ -1214,7 +1228,8 @@ whatever went wrong. No answer, to anyone, names roles, configuration or interna
   - Done in 0.8.2: in `/signin`, `/run`, `/install`, the token mint and `cachedQuery`, a refusal
     or failure names no role or configuration and passes on no internal error.
   - Not yet, 0.9.0:
-    - the privilege-shaped answers (#5069): `GET /user` returns the caller's roles and its role
+    - the privilege-shaped answers (#5069), each to go behind one trusted check, which says no
+      until #5030 can see sign-in levels: `GET /user` returns the caller's roles and its role
       document's co-holders; `/doc`, `/docs`, `/blob` and `/esm` answer a privileged caller 403
       where others get 404, with the rule's own refusal text; `/hello` returns roles; `/claim`
       answers `granted: 'configurator'`; a role mint succeeds exactly when the role is held;

@@ -528,8 +528,10 @@ Post-authorization errors are *not* opaque, because by then you have already
 proved access: `403 document already exists`, `403 cannot update non-existent
 document`, and `400` with schema details all say what they mean. D35 changes
 some of this in 0.9.0: an unsigned caller will get one answer for every
-failure, and a privileged caller will no longer get a different status (#5064,
-#5069).
+failure (#5064), and a privileged caller will no longer get a different status
+(#5069). The detail comes back only for a trusted caller, a role holder signed
+in with 2FA or better, once the platform can tell how a request signed in
+(#5030).
 
 ### The rest of the request surface
 
