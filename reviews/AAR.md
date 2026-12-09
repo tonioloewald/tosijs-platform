@@ -2,6 +2,28 @@
 
 Newest first. Facts, not analysis (tosijs-coding-practices releasing.md step 10).
 
+## 0.8.2 — 2026-12-09
+
+- Went well: the owner's rule ("not to expose our security rules to someone
+  who is violating them") went from a remark to D35 in one session. Native
+  checked each changed answer against the app before the tag, and the app
+  needed nothing. The review drove the owner's SQL-injection example through
+  `/docs` and found it already holds.
+- Didn't: B1 was mine. Adding an "Unreleased" section replaced the
+  `## 0.8.1` heading instead of adding above it, so 0.8.1's entry read as
+  0.8.2's and went out on the doc site. A version-stamps test and a new
+  release-doctor check (practices f890468) now catch it. The first fix also
+  missed a sibling catch 25 lines below (m1), and the headline claimed a
+  host-wide property that only five endpoints met (M1).
+- Surprised: the dry run takes `-f tag=main` before tagging. Given the tag,
+  it fails before the tag exists and fails "tags ahead of npm" after.
+- Friction: I chained the tag and the real publish onto a dry run without
+  checking its result. The dry run had failed. I cancelled the real run in
+  its build job, before it could stage. Check each step's result before the
+  next one starts.
+- Cycle: pre-tag review BLOCK (B1, docs), cleared by its test and Tier 0, as
+  v17 says, with no model re-review. Deferred: #5069 to #5075.
+
 ## 0.8.1 — 2026-12-09
 
 - Went well: running the store suite against the Firestore emulator, not

@@ -1225,10 +1225,10 @@ whatever went wrong. No answer, to anyone, names roles, configuration or interna
     - the relaxation (#5066).
   - **The stolen-session reasoning isn't met yet.** Until #5069, a client holding a privileged
     account's session learns it is privileged from `GET /user` or from `/doc`'s 403.
-  - **Open, with #5030 and #5069:** D34's `requires: {level}` answer tells a signed-in caller that
-    its person holds something needing a stronger sign-in. Is that the person's own information,
-    and so allowed, or must the answer be the ordinary refusal? Whether `GET /user` may return
-    the caller's own roles, which the blog's admin screens read, is the same question.
+  - **A caller's own information is allowed** (owner, 2026-12-09). `GET /user` keeps returning
+    the caller's own roles, which the blog's admin screens read. Co-holders' `userIds` and
+    `contacts` on a shared role document go (#5069). D34's `requires: {level}` answer, which
+    tells a signed-in caller about its own person, is taken to follow the same rule.
 - **Lands in:** this repo: the first part in 0.8.2, the rest in 0.9.0.
 
 Board: #5061.

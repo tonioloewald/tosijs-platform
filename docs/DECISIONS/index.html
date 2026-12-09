@@ -36,12 +36,12 @@
   <meta property="og:description" content="Numbered, dated architectural decisions: why the platform is shaped the way it is." />
   <meta property="og:url" content="https://service-compris.tosijs.net/DECISIONS/" />
   <meta name="twitter:card" content="summary" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Decisions","description":"Numbered, dated architectural decisions: why the platform is shaped the way it is.","url":"https://service-compris.tosijs.net/DECISIONS/","inLanguage":"en","dateModified":"2026-12-09T08:24:10.882Z","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Decisions","description":"Numbered, dated architectural decisions: why the platform is shaped the way it is.","url":"https://service-compris.tosijs.net/DECISIONS/","inLanguage":"en","dateModified":"2026-12-09T09:24:37.369Z","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
   <link rel="icon" href="../service-compris.png" />
 <script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="no-code"</script>
 </head>
 <body>
-  <tosi-doc-system docs="../docs.json?v=58da34d4d1d3" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
+  <tosi-doc-system docs="../docs.json?v=d58b5be097cd" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
   <article class="doc-content" data-doc="DECISIONS.md">
 <!--{"pin": "bottom", "order": 2, "description": "Numbered, dated architectural decisions: why the platform is shaped the way it is."}-->
 
@@ -1365,10 +1365,10 @@ answers <code>granted: &#39;configurator&#39;</code>; a role mint succeeds exact
 </li>
 <li><strong>The stolen-session reasoning isn&#39;t met yet.</strong> Until #5069, a client holding a privileged
 account&#39;s session learns it is privileged from <code>GET /user</code> or from <code>/doc</code>&#39;s 403.</li>
-<li><strong>Open, with #5030 and #5069:</strong> D34&#39;s <code>requires: {level}</code> answer tells a signed-in caller that
-its person holds something needing a stronger sign-in. Is that the person&#39;s own information,
-and so allowed, or must the answer be the ordinary refusal? Whether <code>GET /user</code> may return
-the caller&#39;s own roles, which the blog&#39;s admin screens read, is the same question.</li>
+<li><strong>A caller&#39;s own information is allowed</strong> (owner, 2026-12-09). <code>GET /user</code> keeps returning
+the caller&#39;s own roles, which the blog&#39;s admin screens read. Co-holders&#39; <code>userIds</code> and
+<code>contacts</code> on a shared role document go (#5069). D34&#39;s <code>requires: {level}</code> answer, which
+tells a signed-in caller about its own person, is taken to follow the same rule.</li>
 </ul>
 </li>
 <li><p><strong>Lands in:</strong> this repo: the first part in 0.8.2, the rest in 0.9.0.</p>
