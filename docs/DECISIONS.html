@@ -36,12 +36,12 @@
   <meta property="og:description" content="Numbered, dated architectural decisions: why the platform is shaped the way it is." />
   <meta property="og:url" content="https://service-compris.tosijs.net/DECISIONS/" />
   <meta name="twitter:card" content="summary" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Decisions","description":"Numbered, dated architectural decisions: why the platform is shaped the way it is.","url":"https://service-compris.tosijs.net/DECISIONS/","inLanguage":"en","dateModified":"2026-12-09T07:26:07.306Z","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Decisions","description":"Numbered, dated architectural decisions: why the platform is shaped the way it is.","url":"https://service-compris.tosijs.net/DECISIONS/","inLanguage":"en","dateModified":"2026-12-09T07:51:51.166Z","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
   <link rel="icon" href="service-compris.png" />
 <script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="no-code"</script>
 </head>
 <body>
-  <tosi-doc-system docs="docs.json?v=c0aed0779114" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
+  <tosi-doc-system docs="docs.json?v=5eb4e5f543e7" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
   <article class="doc-content" data-doc="DECISIONS.md">
 <!--{"pin": "bottom", "order": 2, "description": "Numbered, dated architectural decisions: why the platform is shaped the way it is."}-->
 
@@ -229,6 +229,11 @@ time, carry the entry with the code.</p>
 <tr>
 <td><a href="#d34">D34</a></td>
 <td>A person is not a sign-in: sign-ins are a person&#39;s ways in, and what a person has (authority on the host, each app&#39;s records) are separate holdings, removed separately</td>
+<td>this repo</td>
+</tr>
+<tr>
+<td><a href="#d35">D35</a></td>
+<td>A failed request tells an untrusted caller as little as possible: one answer whatever went wrong, and never roles, configuration or internal errors to anyone</td>
 <td>this repo</td>
 </tr>
 </tbody></table>
@@ -1181,18 +1186,8 @@ own, as <code>tosijs_minted_at</code> does, since Firebase calls every one <code
 can&#39;t act with is withheld, not lost. The answer names only the level needed
 (<code>requires: {level}</code>), so an app can ask for the stronger sign-in; never the role.</p>
 </li>
-<li><p><strong>Answers never expose the rules</strong> (#5061; owner, 2026-12-09: &quot;the key principle is not to
-expose our security rules to someone who is violating them&quot;). No answer, error or success,
-message or field, names a role, says which account holds one, says which rule refused, tells a
-caller whether an address has an account or a thing exists, names the host&#39;s configuration, or
-passes on an internal error. A caller who may not do something gets the endpoint&#39;s one ordinary
-refusal whatever the reason: a refusal a privilege causes looks like any other, since a distinct
-answer would tell a client holding a stolen session which accounts are privileged. A caller who
-is allowed gets the stable code and what it can act on. Which role, rule or failure it was goes
-to the server&#39;s log and the owner&#39;s own tools. An app&#39;s strings are public, and naming a role
-in one points at the privileged account. The documentation still describes the rules: it is the
-answers to a caller that keep quiet. This replaces errors.ts&#39;s earlier policy that refusals
-after authorization are specific.</p>
+<li><p><strong>Answers never expose the rules:</strong> D35. A refusal a privilege causes looks like any other
+refusal, and no answer names a role or says which account holds one.</p>
 </li>
 <li><p><strong>What a person owns is for the rules to say, not the platform.</strong> Whether a post belongs to its
 author or to the site, or a library to a household, is a manifest&#39;s call: its <code>account</code>
@@ -1238,7 +1233,9 @@ fresh id; the rows naming the uid are rewritten, and each role document&#39;s si
 persons. Reusing the uid as the person id would let code that still compares against a uid pass
 for old persons and fail only for new ones. It is cheap now:
 loewald.com has no app records, and the podcast host has few. A breaking change for hosts, with a
-migration script: 0.9.0.</p>
+migration script: 0.9.0. An app&#39;s released binaries need not keep working through it, as long as
+their data migrates (owner, 2026-12-09: &quot;You don&#39;t need to keep everything working as long as we
+can migrate&quot;): the podcast app&#39;s 1.0 went to review on 0.8.0, and 1.1 moves its data.</p>
 </li>
 <li><p><strong>Also decided</strong> (owner, 2026-12-08, as proposed):</p>
 <ul>
@@ -1282,6 +1279,66 @@ procedures compare a row to the caller&#39;s uid moves to the person id.</p>
 </li>
 </ul>
 <p>Board: #5007, #4982, #4975, #4449.</p>
+<hr>
+<h2 id="d35">D35</h2>
+<p><strong>A failed request tells an untrusted caller as little as possible: one answer per endpoint,
+whatever went wrong. No answer, to anyone, names roles, configuration or internal errors.</strong>
+<em>(2026-12-09, owner)</em></p>
+<ul>
+<li><p><strong>The owner&#39;s words:</strong> &quot;the key principle is not to expose our security rules to someone who
+is violating them&quot;; &quot;In general an untrusted caller should get as little information about a
+failed request as possible. They shouldn&#39;t be able to tell if they crashed something or were
+violating access rules or the thing doesn&#39;t exist&quot;; &quot;I think we could explicitly relax this rule
+for some collections.&quot;</p>
+</li>
+<li><p><strong>Untrusted</strong> means an unsigned caller, or any caller whose request the access rules refuse.
+A signed-in caller the rules admit is trusted for that request.</p>
+</li>
+<li><p><strong>An untrusted caller gets one answer per endpoint for every failure.</strong> It is the same status,
+code and message whether the thing is missing, the rules refuse, the input is invalid or the
+platform failed. <code>/doc</code>&#39;s 404 for missing and forbidden alike is the model. A refusal a privilege
+causes looks like any other: a distinct answer would tell a client holding a stolen session which
+accounts are privileged.</p>
+</li>
+<li><p><strong>A trusted caller gets the stable code and what it can act on:</strong> an expired code, a limit it can
+meet, a field to fix in its own data. A failure of the platform&#39;s own is a bare 500.</p>
+</li>
+<li><p><strong>Never in any answer, trusted or not:</strong></p>
+<ul>
+<li>a role, or which account holds one;</li>
+<li>which rule refused;</li>
+<li>whether an address has an account;</li>
+<li>the host&#39;s configuration;</li>
+<li>an internal error.</li>
+</ul>
+<p>An app&#39;s strings are public, and a role named in one points at the privileged account.</p>
+</li>
+<li><p><strong>The detail goes to the server&#39;s log</strong> and the owner&#39;s own tools, never the answer.</p>
+</li>
+<li><p><strong>The documentation still describes the rules.</strong> Only the answers to a caller stay quiet.</p>
+</li>
+<li><p><strong>Relaxing it is explicit, per collection.</strong> A collection&#39;s config or manifest may say that an
+untrusted caller sees what a trusted one would, e.g. a public form&#39;s validation problems. The
+never-list above doesn&#39;t relax. The field&#39;s name and shape come with the work.</p>
+</li>
+<li><p><strong>Rate limits</strong> keep their 429 and <code>Retry-After</code>, so a client can back off, but state no numbers.</p>
+</li>
+<li><p><strong>It replaces</strong> errors.ts&#39;s earlier policy, that refusals after authorization are specific
+because &quot;the information is theirs&quot;.</p>
+</li>
+<li><p><strong>Status:</strong></p>
+<ul>
+<li>Done on main since bec108c: no answer names a role or the host&#39;s configuration, and none passes
+on an internal error from <code>/signin</code>, <code>/run</code>, <code>/install</code>, the token mint or <code>cachedQuery</code>.</li>
+<li>Not yet: the one-answer rule for untrusted callers across the endpoints (<code>/signin</code>&#39;s code
+checks, <code>/doc</code> and <code>/docs</code> validation for public writes, <code>/blob</code>, <code>/outbound</code>, <code>/run</code>), and
+the relaxation.</li>
+</ul>
+</li>
+<li><p><strong>Lands in:</strong> this repo, 0.9.0.</p>
+</li>
+</ul>
+<p>Board: #5061.</p>
 
   </article>
   <nav class="doc-nav" aria-label="Documentation">

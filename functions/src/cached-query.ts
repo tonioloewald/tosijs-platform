@@ -139,7 +139,7 @@ export const handleCachedQuery: Handler = async (req, res) => {
     fetchResponse = await fetchPublic(url)
   } catch (error) {
     // Why goes to the log, never the answer: the egress rules are security
-    // rules, and a fetch error is internal (D34, #5061).
+    // rules, and a fetch error is internal (D35, #5061).
     if (error instanceof EgressRefused) {
       log.info(`cachedQuery: refused ${hostOf(url)}: ${error.message}`)
       fail(res, 400, 'bad-request', "that URL can't be fetched")

@@ -4,7 +4,7 @@
 
 ## Unreleased
 
-**Answers never expose the rules** (D34, #5061). The owner: "the key principle
+**Answers never expose the rules** (D35, #5061). The owner: "the key principle
 is not to expose our security rules to someone who is violating them". A
 caller who may not do something gets the endpoint's one ordinary refusal; no
 answer names a role, says who holds one, names the host's configuration or

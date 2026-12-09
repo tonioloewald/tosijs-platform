@@ -101,7 +101,7 @@ export function runHandler(deps: RunDeps): Handler {
     const approved: ProcedureApproval | undefined = live ? grant.procedures?.[approvalName(name)] : undefined
     // One answer for "not installed" and "not yours to call": a 403 would tell
     // any caller which procedures exist, and naming who may call one would
-    // tell them which roles to go after (D34, #5061). Like /doc's 404.
+    // tell them which roles to go after (D35, #5061). Like /doc's 404.
     const noSuchProcedure = () => fail(res, 404, 'not-found', `no procedure "${name}" is installed here`)
     if (!grant || !approved || approved.kind !== 'procedure') {
       noSuchProcedure()

@@ -56,7 +56,7 @@
  * host keeps what gives the role, its role document and the sign-in it names,
  * and loses everything else (the owner, #4982: "delete everything except the
  * stuff that gives me roles"). The answer is { deleted: true } either way: an
- * answer never says an account holds a role (D34, #5061); the log does.
+ * answer never says an account holds a role (D35, #5061); the log does.
  * If it fails partway, signing in again and deleting again finishes it.
  */
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'crypto'
@@ -221,7 +221,7 @@ const PAIRS_PER_MINUTE = { windowMs: 60_000, maxRequests: 10 }
  * The one refusal for a sign-in that may not approve a pairing, end sessions
  * or delete an account: an agent's token, or (approving) an account holding a
  * role. One answer, so it never tells a client which accounts are privileged
- * (D34, #5061). Which it was goes to the log.
+ * (D35, #5061). Which it was goes to the log.
  */
 export const NOT_THIS_SIGNIN = "this sign-in can't do that: sign in as yourself, on the device you're using"
 
@@ -472,7 +472,7 @@ function signinPairing(deps: SigninDeps) {
       // hand it to whatever screen showed the code, and a phishing site can
       // show a genuine one (0.8.0 review m10; the owner's decision).
       // The same refusal as an agent's token gets: a privilege-shaped answer
-      // would tell a client which accounts hold roles (D34, #5061).
+      // would tell a client which accounts hold roles (D35, #5061).
       const held = me.roles.filter((r) => r !== 'public')
       if (held.length) {
         log.info(`signin: ${action} refused for account ${me.uid}: it holds ${held.join(', ')}`)

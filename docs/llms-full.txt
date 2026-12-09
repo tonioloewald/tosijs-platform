@@ -2828,7 +2828,7 @@ Source: https://service-compris.tosijs.net/STORED_ENDPOINT/
 
 ## Unreleased
 
-**Answers never expose the rules** (D34, #5061). The owner: "the key principle
+**Answers never expose the rules** (D35, #5061). The owner: "the key principle
 is not to expose our security rules to someone who is violating them". A
 caller who may not do something gets the endpoint's one ordinary refusal; no
 answer names a role, says who holds one, names the host's configuration or
@@ -4442,6 +4442,7 @@ time, carry the entry with the code.
 | [D32](#d32) | Link previews: a manifest names a page route and the stored procedure that describes it, and the platform writes the tags | this repo |
 | [D33](#d33) | A signed-in device signs in another by QR code (pairing), and a person can end every session | this repo |
 | [D34](#d34) | A person is not a sign-in: sign-ins are a person's ways in, and what a person has (authority on the host, each app's records) are separate holdings, removed separately | this repo |
+| [D35](#d35) | A failed request tells an untrusted caller as little as possible: one answer whatever went wrong, and never roles, configuration or internal errors to anyone | this repo |
 
 ---
 
@@ -5471,18 +5472,8 @@ Board: #4840.
   own, as `tosijs_minted_at` does, since Firebase calls every one `custom`. A role the request
   can't act with is withheld, not lost. The answer names only the level needed
   (`requires: {level}`), so an app can ask for the stronger sign-in; never the role.
-- **Answers never expose the rules** (#5061; owner, 2026-12-09: "the key principle is not to
-  expose our security rules to someone who is violating them"). No answer, error or success,
-  message or field, names a role, says which account holds one, says which rule refused, tells a
-  caller whether an address has an account or a thing exists, names the host's configuration, or
-  passes on an internal error. A caller who may not do something gets the endpoint's one ordinary
-  refusal whatever the reason: a refusal a privilege causes looks like any other, since a distinct
-  answer would tell a client holding a stolen session which accounts are privileged. A caller who
-  is allowed gets the stable code and what it can act on. Which role, rule or failure it was goes
-  to the server's log and the owner's own tools. An app's strings are public, and naming a role
-  in one points at the privileged account. The documentation still describes the rules: it is the
-  answers to a caller that keep quiet. This replaces errors.ts's earlier policy that refusals
-  after authorization are specific.
+- **Answers never expose the rules:** D35. A refusal a privilege causes looks like any other
+  refusal, and no answer names a role or says which account holds one.
 - **What a person owns is for the rules to say, not the platform.** Whether a post belongs to its
   author or to the site, or a library to a household, is a manifest's call: its `account`
   declaration, its access rules, its procedures. The platform has no opinion, and removes only
@@ -5521,7 +5512,9 @@ Board: #4840.
   persons. Reusing the uid as the person id would let code that still compares against a uid pass
   for old persons and fail only for new ones. It is cheap now:
   loewald.com has no app records, and the podcast host has few. A breaking change for hosts, with a
-  migration script: 0.9.0.
+  migration script: 0.9.0. An app's released binaries need not keep working through it, as long as
+  their data migrates (owner, 2026-12-09: "You don't need to keep everything working as long as we
+  can migrate"): the podcast app's 1.0 went to review on 0.8.0, and 1.1 moves its data.
 - **Also decided** (owner, 2026-12-08, as proposed):
   - fresh person ids, with a migration (above);
   - an invitation (a role document naming a contact, as today) is accepted by the first sign-in
@@ -5557,5 +5550,52 @@ Board: #4840.
   procedures compare a row to the caller's uid moves to the person id.
 
 Board: #5007, #4982, #4975, #4449.
+
+---
+
+## D35
+**A failed request tells an untrusted caller as little as possible: one answer per endpoint,
+whatever went wrong. No answer, to anyone, names roles, configuration or internal errors.**
+*(2026-12-09, owner)*
+
+- **The owner's words:** "the key principle is not to expose our security rules to someone who
+  is violating them"; "In general an untrusted caller should get as little information about a
+  failed request as possible. They shouldn't be able to tell if they crashed something or were
+  violating access rules or the thing doesn't exist"; "I think we could explicitly relax this rule
+  for some collections."
+- **Untrusted** means an unsigned caller, or any caller whose request the access rules refuse.
+  A signed-in caller the rules admit is trusted for that request.
+- **An untrusted caller gets one answer per endpoint for every failure.** It is the same status,
+  code and message whether the thing is missing, the rules refuse, the input is invalid or the
+  platform failed. `/doc`'s 404 for missing and forbidden alike is the model. A refusal a privilege
+  causes looks like any other: a distinct answer would tell a client holding a stolen session which
+  accounts are privileged.
+- **A trusted caller gets the stable code and what it can act on:** an expired code, a limit it can
+  meet, a field to fix in its own data. A failure of the platform's own is a bare 500.
+- **Never in any answer, trusted or not:**
+  - a role, or which account holds one;
+  - which rule refused;
+  - whether an address has an account;
+  - the host's configuration;
+  - an internal error.
+
+  An app's strings are public, and a role named in one points at the privileged account.
+- **The detail goes to the server's log** and the owner's own tools, never the answer.
+- **The documentation still describes the rules.** Only the answers to a caller stay quiet.
+- **Relaxing it is explicit, per collection.** A collection's config or manifest may say that an
+  untrusted caller sees what a trusted one would, e.g. a public form's validation problems. The
+  never-list above doesn't relax. The field's name and shape come with the work.
+- **Rate limits** keep their 429 and `Retry-After`, so a client can back off, but state no numbers.
+- **It replaces** errors.ts's earlier policy, that refusals after authorization are specific
+  because "the information is theirs".
+- **Status:**
+  - Done on main since bec108c: no answer names a role or the host's configuration, and none passes
+    on an internal error from `/signin`, `/run`, `/install`, the token mint or `cachedQuery`.
+  - Not yet: the one-answer rule for untrusted callers across the endpoints (`/signin`'s code
+    checks, `/doc` and `/docs` validation for public writes, `/blob`, `/outbound`, `/run`), and
+    the relaxation.
+- **Lands in:** this repo, 0.9.0.
+
+Board: #5061.
 
 Source: https://service-compris.tosijs.net/DECISIONS/

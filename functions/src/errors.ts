@@ -21,21 +21,26 @@
  * forbidden" would re-create, in the body, exactly the enumeration the 404
  * exists to prevent.
  *
- * ## Answers never expose the rules (D34, #5061)
+ * ## Answers never expose the rules (D35, #5061)
  *
  * The owner, 2026-12-09: "the key principle is not to expose our security
- * rules to someone who is violating them". So:
+ * rules to someone who is violating them", and "an untrusted caller should
+ * get as little information about a failed request as possible". So:
  *
- * - a caller who may not do something gets the endpoint's one ordinary
- *   refusal, whatever the reason. A refusal a privilege causes looks like any
- *   other, never a distinct, privilege-shaped answer;
- * - no answer names a role, says which account holds one, says which rule
- *   refused, tells a caller whether an address has an account or a thing
- *   exists, names the host's configuration, or passes on an internal error;
- * - a caller who is allowed gets the stable code and what it can act on: an
- *   expired code, a limit it can meet, a field to fix in its own data.
+ * - an untrusted caller (unsigned, or refused by the access rules) gets the
+ *   endpoint's one answer for every failure: missing, forbidden, invalid or
+ *   crashed look the same. A refusal a privilege causes looks like any other;
+ * - a trusted caller (signed in, admitted by the rules) gets the stable code
+ *   and what it can act on: an expired code, a limit it can meet, a field to
+ *   fix in its own data. A failure of the platform's own is a bare 500;
+ * - no answer, to anyone, names a role or who holds one, says which rule
+ *   refused, tells whether an address has an account, names the host's
+ *   configuration, or passes on an internal error;
+ * - a collection may relax the first point explicitly, for its own
+ *   validation problems (not built yet).
  *
- * Which rule, role or failure it was goes to the server's log.
+ * Which rule, role or failure it was goes to the server's log. D35's status
+ * says how much of this is built.
  */
 
 import type { Response } from 'express'
