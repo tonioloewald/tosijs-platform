@@ -11,7 +11,7 @@
 - `DELETE` removes the document at `p`
 */
 
-import type { Handler } from './http'
+import type { Handler, HttpRequest } from './http'
 import compression from 'compression'
 
 import { log } from './log'
@@ -43,6 +43,7 @@ import {
   fail,
   notFound,
   noStore,
+  oneAnswerIfUnsigned,
   rejectionStatus,
   type RejectionReason,
 } from './errors'
@@ -218,7 +219,22 @@ export const handleDoc: Handler = async (req, res) => {
     return
   }
   const userRoles = await getUserRoles(req)
+  // D35 (#5064): an unsigned caller's every failure below is the one 404,
+  // whatever it was. A signed-in caller gets what it can act on.
+  oneAnswerIfUnsigned(res, userRoles)
+  try {
+    await answerDoc(req, res, userRoles)
+  } catch (e) {
+    log.error(`/doc ${req.method} failed:`, e)
+    if (!res.headersSent) fail(res, 500, 'internal', 'internal error')
+  }
+}
 
+const answerDoc = async (
+  req: HttpRequest,
+  res: Response,
+  userRoles: UserRoles
+): Promise<void> => {
   const path = req.method.match(/GET|DELETE/) ? req.query.p : req.body.p
 
   if (!path) {
@@ -473,10 +489,12 @@ export const handleDoc: Handler = async (req, res) => {
       }
       if (outcome.status === 'rejected') {
         // One status map for /doc and /docs (errors.ts rejectionStatus). These
-        // refusals come AFTER the access gate, so none is the opaque 404: the
-        // caller already holds write access, and telling them a document exists
-        // (or conflicts) is not a disclosure (review F5). The pipeline's reason
-        // is the stable error code (#20); `schema` carries its details.
+        // refusals come AFTER the access gate, so for a signed-in caller none
+        // is the opaque 404: it already holds write access, and telling it a
+        // document exists (or conflicts) is not a disclosure (review F5). An
+        // unsigned caller gets the one 404 anyway (D35, oneAnswerIfUnsigned).
+        // The pipeline's reason is the stable error code (#20); `schema`
+        // carries its details.
         fail(
           res,
           rejectionStatus(outcome.reason),

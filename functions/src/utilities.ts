@@ -82,6 +82,17 @@ export const DEFAULT_RATE_LIMIT: RateLimitConfig = {
 // Key: IP address, Value: { count, windowStart }
 const rateLimitMap = new Map<string, { count: number; windowStart: number }>()
 
+/**
+ * Forget every client's count. A host started in this process (serveLocal)
+ * starts with empty buckets, as a fresh instance does. One process starts
+ * one host in production, but the tests start host after host, and all their
+ * requests come from 127.0.0.1: without this, one file's requests used up the
+ * next file's minute.
+ */
+export function forgetRateLimits(): void {
+  rateLimitMap.clear()
+}
+
 // Clean up old entries periodically (every 5 minutes)
 const CLEANUP_INTERVAL = 5 * 60 * 1000
 let lastCleanup = Date.now()

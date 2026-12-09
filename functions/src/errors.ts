@@ -49,8 +49,9 @@
  * Which rule, role or failure it was goes to the server's log. D35's status
  * says how much of this is built. Not yet: `/doc`, `/docs`, `/blob` and `/esm`
  * still answer a privileged caller 403 where others get 404 (`denyOpaquely`,
- * `rejectionStatus` below); #5069 puts them behind the one trusted check. An
- * unsigned caller's failures still differ (#5064, #5065).
+ * `rejectionStatus` below); #5069 puts them behind the one trusted check.
+ * `/doc` and `/docs` give an unsigned caller one answer for every failure
+ * (`oneAnswerIfUnsigned` below, #5064); the other endpoints don't yet (#5065).
  * `answer-doors.test.ts` reads every answer site and lists each one still
  * open with the card that closes it (#5070).
  */
@@ -123,6 +124,8 @@ export function fail(
   res.status(status).json({ error, message, ...extra })
 }
 
+const NOT_FOUND: ErrorBody = { error: 'not-found', message: 'not found' }
+
 /**
  * The opaque denial, in the shared shape.
  *
@@ -132,7 +135,46 @@ export function fail(
  */
 export function notFound(res: Response, status = 404): void {
   noStore(res)
-  res.status(status).json({ error: 'not-found', message: 'not found' })
+  res.status(status).json(NOT_FOUND)
+}
+
+/**
+ * An unsigned caller's every failure is one answer (D35, #5064).
+ *
+ * From this call on, a response to a caller with no verified sign-in sends
+ * `notFound`'s 404 for every status of 400 or more, from any branch: the same
+ * status, body and headers whether the input was malformed, the rules
+ * refused, the document was too big or the store failed. Doing it here rather
+ * than at each `fail` covers a branch added later, and a host's own 500 for a
+ * handler that throws.
+ *
+ * - A 429 passes, so a client can still back off (D35).
+ * - A legitimate answer is untouched: a missing document is already this
+ *   404, and a query that finds nothing is a 200.
+ * - A signed-in caller's answers are untouched: it gets what it can act on.
+ *
+ * It works on the response object itself, so it holds for whatever sends:
+ * `fail`, `notFound`, a bare `res.status(500).send(…)`, or Express's own
+ * `json`, which goes through `send`.
+ */
+export function oneAnswerIfUnsigned(res: Response, caller: { principal?: unknown }): void {
+  if (caller.principal) return
+  const send = res.send.bind(res)
+  const json = res.json.bind(res)
+  let answering = false
+  const failing = (): boolean => !answering && res.statusCode >= 400 && res.statusCode !== 429
+  const answer = (): Response => {
+    answering = true
+    try {
+      noStore(res)
+      res.status(404).set('Content-Type', 'application/json; charset=utf-8')
+      return json(NOT_FOUND)
+    } finally {
+      answering = false
+    }
+  }
+  res.send = ((body?: unknown) => (failing() ? answer() : send(body))) as Response['send']
+  res.json = ((body?: unknown) => (failing() ? answer() : json(body))) as Response['json']
 }
 
 /**
@@ -140,7 +182,8 @@ export function notFound(res: Response, status = 404): void {
  *
  * They had drifted: a `unique` or `validate` refusal was 400 from /doc and
  * 403 from a /docs batch (0.2.0 review). These are post-authorization
- * refusals, so none is the opaque 404:
+ * refusals, so for a signed-in caller none is the opaque 404 (an unsigned
+ * caller gets it anyway, `oneAnswerIfUnsigned`):
  *   - the request is malformed or breaks a rule about its content → 400;
  *   - it contradicts what is stored or who is asking → 403;
  *   - it conflicts with an immutable stored document → 409;

@@ -23,9 +23,11 @@
  *              holders and their contacts), or a role list rendered.
  *
  * A site that may do one of these is listed in SANCTIONED with why; the ones
- * D35 still has to close name the card that removes them (#5064, #5065,
- * #5069). Each entry must still match something, so a fixed site takes its
- * entry with it.
+ * D35 still has to close name the card that removes them (#5065, #5069).
+ * Each entry must still match something, so a fixed site takes its entry
+ * with it. A site only a signed-in caller can reach says so, and its file is
+ * one of ONE_ANSWER_DOORS, which give an unsigned caller one answer whatever
+ * failed (#5064).
  *
  * What it can't see: a message built into a variable from something other
  * than a caught error and sent later, or a sentence that describes the rules
@@ -59,7 +61,8 @@ interface Sanction {
 }
 
 /** Cards that remove an entry when they land. */
-const UNTIL_5064 = "until #5064: an unsigned caller's one answer for /doc and /docs"
+/** Reaches a signed-in caller only: the file calls oneAnswerIfUnsigned first (ONE_ANSWER_DOORS). */
+const ONE_ANSWER = "a signed-in caller's only: an unsigned caller's every failure is the one 404 (oneAnswerIfUnsigned, #5064)"
 const UNTIL_5065 = "until #5065: an unsigned caller's one answer for /blob, /outbound and the rest"
 const UNTIL_5069 = 'until #5069: the privilege-shaped answers'
 
@@ -76,10 +79,10 @@ const SANCTIONED: Sanction[] = [
   { file: 'src/outbound.ts', rule: 'error', match: "e.message", why: `an EgressRefused's sentence (the egress check's, or the capability's own rule) reaches the caller (${UNTIL_5065})` },
   { file: 'src/outbound.ts', rule: 'passed', match: 'read.message', why: `readThroughCapability's refusals, including the EgressRefused above and the upstream's status (${UNTIL_5065})` },
   { file: 'src/blob-endpoint.ts', rule: 'passed', match: 'result.message', why: `blob.ts's refusals: forbidden is 'not found' (403 to a privileged caller, ${UNTIL_5069}); the rest reach only a caller the area admits, checked first, and say what to fix in its own upload (${UNTIL_5065})` },
-  { file: 'src/doc.ts', rule: 'passed', match: 'refusal.message', why: `the write pipeline's refusal: what to fix in the caller's own document, which D35 allows a signed-in caller (${UNTIL_5064}; the relaxation is #5066)` },
-  { file: 'src/doc.ts', rule: 'passed', match: 'outcome.message', why: `the write pipeline's refusal, as above (${UNTIL_5064})` },
-  { file: 'src/docs.ts', rule: 'passed', match: 'refusal.message', why: `a batch's write refusal, as /doc's (${UNTIL_5064})` },
-  { file: 'src/docs.ts', rule: 'passed', match: 'checked.message', why: `modifiedAfterQuery's two fixed sentences about the caller's own query parameter (collections/list.ts) (${UNTIL_5064})` },
+  { file: 'src/doc.ts', rule: 'passed', match: 'refusal.message', why: `the write pipeline's refusal: what to fix in the caller's own document, which D35 allows a signed-in caller; an unsigned one gets the one 404 (${ONE_ANSWER}; the relaxation is #5066)` },
+  { file: 'src/doc.ts', rule: 'passed', match: 'outcome.message', why: `the write pipeline's refusal, as above (${ONE_ANSWER})` },
+  { file: 'src/docs.ts', rule: 'passed', match: 'refusal.message', why: `a batch's write refusal, as /doc's (${ONE_ANSWER})` },
+  { file: 'src/docs.ts', rule: 'passed', match: 'checked.message', why: `modifiedAfterQuery's two fixed sentences about the caller's own query parameter (collections/list.ts) (${ONE_ANSWER})` },
 
   // --- Safe: a fixed sentence, or the caller's own information. ---
   { file: 'src/doc.ts', rule: 'held', match: 'opaqueError(userRoles', why: 'userRoles only decides the status and whether the reason shows; it is not in the answer' },
@@ -223,6 +226,13 @@ const ANSWER_HELPERS: Array<{ file: string; name: string; why: string }> = [
   { file: 'src/outbound.ts', name: 'refusal', why: "readThroughCapability's refusal, which /outbound sends as-is" },
 ]
 
+/**
+ * Endpoints whose unsigned callers get one answer for every failure (D35):
+ * each must call `oneAnswerIfUnsigned` before it answers anything but a
+ * preflight or a 429. A sanction citing ONE_ANSWER leans on this.
+ */
+const ONE_ANSWER_DOORS = ['src/doc.ts', 'src/docs.ts']
+
 export function findAnswers(file: string, src: string): Finding[] {
   const kind = classify(src)
   const view = (want: number, from: number, to: number) => {
@@ -321,6 +331,12 @@ describe('answer doors (D35, #5070)', () => {
     }
     expect(sites).toBe(sourceFiles().length + all.length)
     for (const h of ANSWER_HELPERS) expect([h.file, readFileSync(join(ROOT, h.file), 'utf8').includes(`${h.name}(`)]).toEqual([h.file, true])
+  })
+  test("the one-answer doors still give an unsigned caller one answer (#5064)", () => {
+    for (const file of ONE_ANSWER_DOORS) {
+      expect([file, /\boneAnswerIfUnsigned\(res, userRoles\)/.test(readFileSync(join(ROOT, file), 'utf8'))]).toEqual([file, true])
+    }
+    for (const s of SANCTIONED.filter((s) => s.why.includes(ONE_ANSWER))) expect([s.file, ONE_ANSWER_DOORS.includes(s.file)]).toEqual([s.file, true])
   })
 })
 

@@ -27,6 +27,7 @@ import { ENDPOINTS } from '../../kernel'
 import { setDataStoreProvider } from '../../datastore'
 import { setFilesProvider } from '../../files'
 import { identity, setIdentityProvider } from '../../identity'
+import { forgetRateLimits } from '../../utilities'
 import { sqliteDataStore } from '../sqlite/datastore'
 import { directoryFiles } from '../local/files'
 import { devIdentities } from '../local/identity'
@@ -62,6 +63,7 @@ export async function serveLocal(options: LocalHostOptions): Promise<LocalHost> 
   }
 
   mkdirSync(options.dataDir, { recursive: true })
+  forgetRateLimits()
   const data = sqliteDataStore(join(options.dataDir, 'host.db'))
   setDataStoreProvider(data)
   setFilesProvider(directoryFiles(join(options.dataDir, 'files')))

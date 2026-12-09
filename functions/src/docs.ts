@@ -21,7 +21,7 @@
   useful error if a required index is missing
 */
 
-import type { Handler } from './http'
+import type { Handler, HttpRequest } from './http'
 import { log } from './log'
 import compression from 'compression'
 
@@ -48,6 +48,7 @@ import {
   fail,
   notFound,
   noStore,
+  oneAnswerIfUnsigned,
   rejectionStatus,
   type RejectionReason,
 } from './errors'
@@ -230,7 +231,22 @@ export const handleDocs: Handler = async (req, res) => {
   }
 
   const userRoles = await getUserRoles(req)
+  // D35 (#5064): an unsigned caller's every failure below is the one 404,
+  // whatever it was. A signed-in caller gets what it can act on.
+  oneAnswerIfUnsigned(res, userRoles)
+  try {
+    await answerDocs(req, res, userRoles)
+  } catch (e) {
+    log.error(`/docs ${req.method} failed:`, e)
+    if (!res.headersSent) fail(res, 500, 'internal', 'internal error')
+  }
+}
 
+const answerDocs = async (
+  req: HttpRequest,
+  res: Response,
+  userRoles: Awaited<ReturnType<typeof getUserRoles>>
+): Promise<void> => {
   // POST /docs is the ATOMIC multi-document commit (#15). It shares this
   // route because it is the plural-document endpoint; a separate function
   // would need its own invoker binding, which is a documented footgun.
