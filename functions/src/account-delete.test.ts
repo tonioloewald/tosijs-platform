@@ -11,7 +11,7 @@ import type { HttpRequest, HttpResponse } from './http'
 import type { IdentityProvider } from './identity'
 import { MemoryStore } from './collections/store'
 import { accountCollections, deleteAccountData } from './account-delete'
-import { signinHandler } from './signin'
+import { SIGNIN_ONE_ANSWER, signinHandler } from './signin'
 import { validateManifest } from './install/manifest'
 import { unenforcedKeywords } from 'tosijs-schema'
 import { ROLES } from './collections/roles'
@@ -129,11 +129,21 @@ async function harness({ without = [] as Array<'endSessions' | 'deleteUser'> } =
       const sent: Sent = { status: 200, body: {} }
       const res = {
         set: () => res,
+        statusCode: 200,
+        removeHeader(name: string) {
+          delete (sent as { headers?: Record<string, string> }).headers?.[name.toLowerCase()]
+        },
         status(code: number) {
           sent.status = code
+          res.statusCode = code
           return res
         },
         json(b: Record<string, unknown>) {
+          sent.body = b
+          resolve(sent)
+          return res
+        },
+        send(b: Record<string, unknown>) {
           sent.body = b
           resolve(sent)
           return res
@@ -182,7 +192,8 @@ describe('POST /signin { action: "delete-account" }', () => {
 
   test('a person, signed in, who says confirm: true', async () => {
     const h = await harness()
-    expect((await h.call({ action: 'delete-account', confirm: true })).status).toBe(401)
+    // Unsigned: the one answer (D35, #5065).
+    expect(await h.call({ action: 'delete-account', confirm: true })).toMatchObject({ status: SIGNIN_ONE_ANSWER.status, body: SIGNIN_ONE_ANSWER.body })
     expect((await h.call({ action: 'delete-account', confirm: true }, { uid: 'uid-a', token: true })).status).toBe(403)
     expect((await h.call({ action: 'delete-account' }, { uid: 'uid-a' })).status).toBe(400)
     expect((await h.call({ action: 'delete-account', confirm: 'yes' }, { uid: 'uid-a' })).status).toBe(400)

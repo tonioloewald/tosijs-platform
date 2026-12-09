@@ -1,11 +1,14 @@
 /**
  * D35: an unsigned caller's failed request gets the endpoint's one answer,
- * whatever went wrong (#5064). The owner: an untrusted caller "shouldn't be
- * able to tell if they crashed something or were violating access rules or
- * the thing doesn't exist". A signed-in caller still gets what it can act on.
+ * whatever went wrong (#5064, #5065). The owner: an untrusted caller
+ * "shouldn't be able to tell if they crashed something or were violating
+ * access rules or the thing doesn't exist". A signed-in caller still gets
+ * what it can act on.
  *
- * Driven through the Bun host (real endpoints, SQLite, dev identities), so
- * the answers are the bytes a client receives, headers included.
+ * /doc, /docs and /blob are driven through the Bun host (real endpoints,
+ * SQLite, dev identities), so the answers are the bytes a client receives,
+ * headers included. /signin, /outbound, /run and /preview have the same test
+ * in their own files, where their fakes are.
  */
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore - bun:test types intermittently available
@@ -41,6 +44,15 @@ const MANIFEST = {
       schema: { type: 'object', properties: { title: { type: 'string' } } },
       access: [{ role: 'author', read: 'ALL', list: 'ALL', write: 'ALL' }],
     },
+    // A storage area anyone may upload small text files to, and one nobody unsigned may.
+    'd35:drop': {
+      blob: { maxBytes: 1000, contentTypes: ['text/plain'] },
+      access: [{ role: 'public', read: 'ALL', list: 'ALL', write: 'ALL' }],
+    },
+    'd35:vault': {
+      blob: { maxBytes: 1000, contentTypes: ['text/plain'] },
+      access: [{ role: 'author', read: 'ALL', list: 'ALL', write: 'ALL' }],
+    },
   },
 } as unknown as Manifest
 
@@ -61,7 +73,7 @@ const ONE_ANSWER = JSON.stringify({
   cache: 'no-store',
 })
 
-describe('an unsigned caller gets one answer for every failure (D35, #5064)', () => {
+describe('an unsigned caller gets one answer for every failure (D35, #5064, #5065)', () => {
   let dir = ''
   let host: LocalHost
   const fn = (name: string) => `${host.url}/demo-local/us-central1/${name}`
@@ -157,6 +169,30 @@ describe('an unsigned caller gets one answer for every failure (D35, #5064)', ()
       listFailed: await withStoreFailing(['query', 'scan'], async () => seen(await docs('GET', null, undefined, '?p=d35:note'))),
     }
     for (const [what, answer] of Object.entries(answers)) expect(`${what}: ${answer}`).toBe(`${what}: ${ONE_ANSWER}`)
+  })
+
+  test('/blob: a bad path, a refused, oversized or wrong-typed upload and a bad move answer the same bytes (#5065)', async () => {
+    const blob = (method: string, path: string, token: string | null, body?: string | object, type = 'text/plain') =>
+      fetch(`${fn('blob')}/${path}`, {
+        method,
+        headers: { 'Content-Type': typeof body === 'object' ? 'application/json' : type, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        ...(body !== undefined ? { body: typeof body === 'object' ? JSON.stringify(body) : body } : {}),
+      })
+    // Legitimate: an upload anyone may make, read back.
+    expect((await blob('PUT', 'd35:drop/hello.txt', null, 'hello')).status).toBe(200)
+    expect(await (await blob('GET', 'd35:drop/hello.txt', null)).text()).toBe('hello')
+    const answers = {
+      missing: await seen(await blob('GET', 'd35:drop/nobody.txt', null)),
+      noArea: await seen(await blob('GET', '', null)),
+      notAnArea: await seen(await blob('GET', 'd35:note/x.txt', null)),
+      refused: await seen(await blob('PUT', 'd35:vault/x.txt', null, 'secret')),
+      oversized: await seen(await blob('PUT', 'd35:drop/big.txt', null, 'x'.repeat(2000))),
+      wrongType: await seen(await blob('PUT', 'd35:drop/x.zip', null, 'PK', 'application/zip')),
+      badMove: await seen(await blob('POST', '', null, { op: 'move' })),
+    }
+    for (const [what, answer] of Object.entries(answers)) expect(`${what}: ${answer}`).toBe(`${what}: ${ONE_ANSWER}`)
+    // A signed-in caller hears what to fix in its own upload.
+    expect((await blob('PUT', 'd35:drop/x.zip', signedIn, 'PK', 'application/zip')).status).toBe(415)
   })
 
   test('a signed-in caller still gets what it can act on', async () => {

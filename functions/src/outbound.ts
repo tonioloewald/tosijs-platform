@@ -31,7 +31,7 @@
 import type { Handler, HttpResponse } from './http'
 import { dataStore, type DataStore } from './datastore'
 import { checkRateLimit, getUserRoles } from './utilities'
-import { fail, noStore, notFound } from './errors'
+import { fail, noStore, notFound, oneAnswerIfUnsigned } from './errors'
 import { EgressRefused, fetchPublic, HeadRefused, readCappedBytes, type FetchPublicOptions } from './egress'
 import { isOutboundRead, outboundProblems, refusedUrl, type OutboundFormat, type OutboundRead } from './install/outbound-capability'
 import { compileVisibility } from './install/compile'
@@ -204,6 +204,8 @@ export interface OutboundDeps {
   store: Pick<DataStore, 'get'>
   /** Tests point these at stubs; deployed, the system resolver and `fetch`. */
   fetchOptions?: Pick<FetchPublicOptions, 'lookup' | 'fetch'>
+  /** Who is calling; deployed, the host's role resolution. */
+  roles?: (req: Parameters<Handler>[0]) => Promise<UserRoles>
   now?: () => number
 }
 
@@ -222,6 +224,10 @@ export function outboundHandler(deps: OutboundDeps): Handler {
       return
     }
     if (checkRateLimit(req, res)) return
+    const who = await (deps.roles ?? getUserRoles)(req)
+    // D35 (#5065): an unsigned caller's every failure below is the one 404,
+    // whatever it was. A signed-in caller gets what it can act on.
+    oneAnswerIfUnsigned(res, who)
 
     const { capability, url } = req.query
     if (typeof capability !== 'string' || typeof url !== 'string') {
@@ -236,7 +242,6 @@ export function outboundHandler(deps: OutboundDeps): Handler {
       return
     }
     const cap = await installedOutbound(capability, deps.store, now())
-    const who = cap ? await getUserRoles(req) : null
     // Missing and not-for-you look the same, so the answer doesn't say which
     // capabilities a host has.
     if (!cap) {
@@ -250,7 +255,9 @@ export function outboundHandler(deps: OutboundDeps): Handler {
         return
       }
       if (read.status === 429) res.set('Retry-After', '60')
-      fail(res, read.status, read.error as never, read.message)
+      const told = outboundRefusal(read)
+      if (told.message !== read.message) log.info(`outbound: a read through ${capability} was refused (${read.status} ${read.error})`)
+      fail(res, told.status, told.error as never, told.message)
       return
     }
     const charset = charsetOf(read.contentType, read.body)
@@ -261,6 +268,20 @@ export function outboundHandler(deps: OutboundDeps): Handler {
     res.set('Cache-Control', read.anyoneCould ? 'public, max-age=300, s-maxage=900' : 'private, max-age=300')
     res.status(200).send(read.body)
   }
+}
+
+/**
+ * What /outbound tells a signed-in caller about a refused read (D35, #5065).
+ * A 403 is a rule refusing (the capability's host pin, what its declaration
+ * refuses, or the egress check), and a 413 carries the capability's limit:
+ * their own words would say which rule it was, so each is one sentence.
+ * The rest are about the feed or its server, which the caller can act on.
+ * (Unsigned callers get the one 404 for all of them.)
+ */
+export function outboundRefusal(read: { status: number; error: string; message: string }): { status: number; error: string; message: string } {
+  if (read.status === 403) return { status: 403, error: 'refused', message: "that URL can't be read here" }
+  if (read.status === 413) return { status: 413, error: 'too-large', message: 'the feed is too large' }
+  return read
 }
 
 // --- reading through a capability ------------------------------------------

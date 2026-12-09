@@ -24,7 +24,7 @@
 import type { Handler } from '../http'
 import { dataStore, type DataStore } from '../datastore'
 import { getUserRoles, optionsResponse } from '../utilities'
-import { fail, noStore } from '../errors'
+import { fail, noStore, oneAnswerIfUnsigned } from '../errors'
 import { log } from '../log'
 import { parseCollection } from '../collections/namespace'
 import type { UserRoles } from '../collections/roles'
@@ -89,6 +89,11 @@ export function runHandler(deps: RunDeps): Handler {
   return async (req, res) => {
     noStore(res)
     if (optionsResponse(req, res, ['OPTIONS', 'POST'])) return
+    const who = await deps.roles(req)
+    // D35 (#5065): an unsigned caller's every failure below is the one 404,
+    // whatever it was, the procedure's own error included (its words go to
+    // nobody but a signed-in caller). A signed-in caller gets what it can act on.
+    oneAnswerIfUnsigned(res, who)
 
     const name = procedureNameOf(req.path, req.query)
     if (!name) {
@@ -108,7 +113,6 @@ export function runHandler(deps: RunDeps): Handler {
       return
     }
 
-    const who = await deps.roles(req)
     const caller: ProcedureCaller = { uid: who.principal?.uid ?? null, roles: [...who.roles] }
     const holds = new Set<string>(['public', ...caller.roles])
     if (!approved.invoke.some(({ role }) => holds.has(role))) {

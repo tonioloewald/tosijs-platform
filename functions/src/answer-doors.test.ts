@@ -23,11 +23,11 @@
  *              holders and their contacts), or a role list rendered.
  *
  * A site that may do one of these is listed in SANCTIONED with why; the ones
- * D35 still has to close name the card that removes them (#5065, #5069).
+ * D35 still has to close name the card that removes them (#5069).
  * Each entry must still match something, so a fixed site takes its entry
  * with it. A site only a signed-in caller can reach says so, and its file is
  * one of ONE_ANSWER_DOORS, which give an unsigned caller one answer whatever
- * failed (#5064).
+ * failed (#5064, #5065).
  *
  * What it can't see: a message built into a variable from something other
  * than a caught error and sent later, or a sentence that describes the rules
@@ -62,8 +62,7 @@ interface Sanction {
 
 /** Cards that remove an entry when they land. */
 /** Reaches a signed-in caller only: the file calls oneAnswerIfUnsigned first (ONE_ANSWER_DOORS). */
-const ONE_ANSWER = "a signed-in caller's only: an unsigned caller's every failure is the one 404 (oneAnswerIfUnsigned, #5064)"
-const UNTIL_5065 = "until #5065: an unsigned caller's one answer for /blob, /outbound and the rest"
+const ONE_ANSWER = "a signed-in caller's only: an unsigned caller's every failure is the endpoint's one answer (oneAnswerIfUnsigned, #5064, #5065)"
 const UNTIL_5069 = 'until #5069: the privilege-shaped answers'
 
 const SANCTIONED: Sanction[] = [
@@ -74,11 +73,10 @@ const SANCTIONED: Sanction[] = [
   { file: 'src/gen.ts', rule: 'setting', match: 'functions:secrets:set', why: `names the secret and the command that sets it (${UNTIL_5069})` },
   { file: 'src/gen.ts', rule: 'error', match: 'Generation failed: ${detail}', why: `passes the model provider's error on (${UNTIL_5069})` },
   { file: 'src/hello.ts', rule: 'held', match: 'userRoles', why: `returns the caller's whole record and echoes the request's headers (${UNTIL_5069})` },
-  { file: 'src/preview/endpoint.ts', rule: 'setting', match: 'SITE_HOST', why: `names SITE_HOST to anonymous visitors (${UNTIL_5069})` },
   { file: 'src/user.ts', rule: 'held', match: 'userRoles', why: `the caller's own roles stay (D35, the owner's decision); the co-holders' userIds and contacts on a shared role document go (${UNTIL_5069})` },
-  { file: 'src/outbound.ts', rule: 'error', match: "e.message", why: `an EgressRefused's sentence (the egress check's, or the capability's own rule) reaches the caller (${UNTIL_5065})` },
-  { file: 'src/outbound.ts', rule: 'passed', match: 'read.message', why: `readThroughCapability's refusals, including the EgressRefused above and the upstream's status (${UNTIL_5065})` },
-  { file: 'src/blob-endpoint.ts', rule: 'passed', match: 'result.message', why: `blob.ts's refusals: forbidden is 'not found' (403 to a privileged caller, ${UNTIL_5069}); the rest reach only a caller the area admits, checked first, and say what to fix in its own upload (${UNTIL_5065})` },
+  { file: 'src/outbound.ts', rule: 'error', match: "e.message", why: `an EgressRefused's sentence, for a procedure's feedItem; /outbound answers a 403 or a 413 with outboundRefusal's own sentence instead (#5065)` },
+  { file: 'src/outbound.ts', rule: 'passed', match: 'told.message', why: `outboundRefusal's: its own sentence for a rule's refusal, else what the feed or its server did (${ONE_ANSWER})` },
+  { file: 'src/blob-endpoint.ts', rule: 'passed', match: 'result.message', why: `blob.ts's refusals: forbidden is 'not found' (403 to a privileged caller, ${UNTIL_5069}); the rest reach only a caller the area admits, checked first, and say what to fix in its own upload (${ONE_ANSWER})` },
   { file: 'src/doc.ts', rule: 'passed', match: 'refusal.message', why: `the write pipeline's refusal: what to fix in the caller's own document, which D35 allows a signed-in caller; an unsigned one gets the one 404 (${ONE_ANSWER}; the relaxation is #5066)` },
   { file: 'src/doc.ts', rule: 'passed', match: 'outcome.message', why: `the write pipeline's refusal, as above (${ONE_ANSWER})` },
   { file: 'src/docs.ts', rule: 'passed', match: 'refusal.message', why: `a batch's write refusal, as /doc's (${ONE_ANSWER})` },
@@ -231,7 +229,7 @@ const ANSWER_HELPERS: Array<{ file: string; name: string; why: string }> = [
  * each must call `oneAnswerIfUnsigned` before it answers anything but a
  * preflight or a 429. A sanction citing ONE_ANSWER leans on this.
  */
-const ONE_ANSWER_DOORS = ['src/doc.ts', 'src/docs.ts']
+const ONE_ANSWER_DOORS = ['src/doc.ts', 'src/docs.ts', 'src/blob-endpoint.ts', 'src/outbound.ts', 'src/procedures/run-endpoint.ts', 'src/signin.ts']
 
 export function findAnswers(file: string, src: string): Finding[] {
   const kind = classify(src)
@@ -332,9 +330,9 @@ describe('answer doors (D35, #5070)', () => {
     expect(sites).toBe(sourceFiles().length + all.length)
     for (const h of ANSWER_HELPERS) expect([h.file, readFileSync(join(ROOT, h.file), 'utf8').includes(`${h.name}(`)]).toEqual([h.file, true])
   })
-  test("the one-answer doors still give an unsigned caller one answer (#5064)", () => {
+  test("the one-answer doors still give an unsigned caller one answer (#5064, #5065)", () => {
     for (const file of ONE_ANSWER_DOORS) {
-      expect([file, /\boneAnswerIfUnsigned\(res, userRoles\)/.test(readFileSync(join(ROOT, file), 'utf8'))]).toEqual([file, true])
+      expect([file, /\boneAnswerIfUnsigned\((?:res|response), (?:userRoles|who)\b/.test(readFileSync(join(ROOT, file), 'utf8'))]).toEqual([file, true])
     }
     for (const s of SANCTIONED.filter((s) => s.why.includes(ONE_ANSWER))) expect([s.file, ONE_ANSWER_DOORS.includes(s.file)]).toEqual([s.file, true])
   })

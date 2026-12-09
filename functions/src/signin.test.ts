@@ -13,6 +13,7 @@ import {
   MAX_ATTEMPTS,
   MAX_SENDS_PER_HOUR,
   SIGNIN_COLLECTION,
+  SIGNIN_ONE_ANSWER,
 } from './signin'
 import { emailSenderFrom, OUTBOX_COLLECTION, type EmailMessage, type EmailSender } from './email'
 import type { IdentityProvider } from './identity'
@@ -103,8 +104,13 @@ function call(handler: ReturnType<typeof signinHandler>, body: unknown, method =
         sent.headers[name.toLowerCase()] = value
         return res
       },
+      statusCode: 200,
+      removeHeader(name: string) {
+        delete (sent as { headers?: Record<string, string> }).headers?.[name.toLowerCase()]
+      },
       status(code: number) {
         sent.status = code
+        res.statusCode = code
         return res
       },
       json(b: unknown) {
@@ -123,7 +129,13 @@ function call(handler: ReturnType<typeof signinHandler>, body: unknown, method =
   })
 }
 
-function harness({ sender = true, mints = true, disabled = false, linkPage = null as string | null } = {}) {
+/** An unsigned caller's every failure (D35, #5065). */
+const ONE = { status: SIGNIN_ONE_ANSWER.status, body: SIGNIN_ONE_ANSWER.body }
+
+/** Signed in, with no roles: the caller the one-answer rule doesn't cover (D35). */
+const SIGNED_IN = { name: '', contacts: [], roles: [], userIds: ['uid-ada'], principal: { uid: 'uid-ada' } }
+
+function harness({ sender = true, mints = true, disabled = false, linkPage = null as string | null, signedIn: asSignedIn = false } = {}) {
   const store = new MemoryStore()
   const outbox: EmailMessage[] = []
   const signedIn: string[] = []
@@ -143,7 +155,14 @@ function harness({ sender = true, mints = true, disabled = false, linkPage = nul
         }
       : {}),
   } as IdentityProvider
-  const handler = signinHandler({ store, sender: () => (sender ? testSender : null), identity: () => provider, appName: 'Longtime', linkPage })
+  const handler = signinHandler({
+    store,
+    sender: () => (sender ? testSender : null),
+    identity: () => provider,
+    appName: 'Longtime',
+    linkPage,
+    ...(asSignedIn ? { roles: async () => SIGNED_IN as never } : {}),
+  })
   const lastCode = () => /code is (\d{6})/.exec(outbox.at(-1)?.text ?? '')?.[1] ?? ''
   return { handler, outbox, signedIn, lastCode }
 }
@@ -205,16 +224,47 @@ describe('POST /signin', () => {
   test('a disabled account is refused after the code', async () => {
     const { handler, lastCode } = harness({ disabled: true })
     await call(handler, { action: 'send', email: 'ada@example.test' })
-    expect((await call(handler, { action: 'verify', email: 'ada@example.test', code: lastCode() })).status).toBe(403)
+    // Unsigned, so the one answer (D35, #5065); the account's owner learns why by signing in another way.
+    expect(await call(handler, { action: 'verify', email: 'ada@example.test', code: lastCode() })).toMatchObject(ONE)
+  })
+
+  test('an unsigned caller gets one answer for every failure (D35, #5065)', async () => {
+    const { handler, lastCode } = harness()
+    await call(handler, { action: 'send', email: 'ada@example.test' })
+    const good = lastCode()
+    const wrong = good === '000000' ? '111111' : '000000'
+    const answers = {
+      unknownAction: await call(handler, { action: 'nope' }),
+      badEmail: await call(handler, { action: 'send', email: 'not an address' }),
+      malformedCode: await call(handler, { action: 'verify', email: 'ada@example.test', code: '12' }),
+      wrongCode: await call(handler, { action: 'verify', email: 'ada@example.test', code: wrong }),
+      noCodeSent: await call(handler, { action: 'verify', email: 'nobody@example.test', code: good }),
+      pairingOff: await call(handler, { action: 'redeem', key: 'k'.repeat(43), redeem: 'r' }),
+      endAllUnsigned: await call(handler, { action: 'end-all' }),
+      deleteUnsigned: await call(handler, { action: 'delete-account', confirm: true }),
+    }
+    for (const [what, r] of Object.entries(answers)) {
+      expect([what, r.status, r.body, r.headers['retry-after'] ?? null]).toEqual([what, ONE.status, ONE.body, null])
+    }
+    // The right code still works once, and a used one is the one answer too.
+    expect((await call(handler, { action: 'verify', email: 'ada@example.test', code: good })).status).toBe(200)
+    expect(await call(handler, { action: 'verify', email: 'ada@example.test', code: good })).toMatchObject(ONE)
+  })
+
+  test('a signed-in caller still hears what went wrong', async () => {
+    const { handler } = harness({ signedIn: true })
+    const r = await call(handler, { action: 'verify', email: 'ada@example.test', code: '12' })
+    expect([r.status, r.body]).toEqual([400, { error: 'bad-request', message: 'code: the six digits from the email' }])
   })
 
   test('off unless set up: no sender, or an identity provider that cannot mint tokens', async () => {
     for (const setup of [{ sender: false }, { mints: false }]) {
       const { handler, outbox } = harness(setup)
-      const r = await call(handler, { action: 'send', email: 'ada@example.test' })
-      expect(r.status).toBe(404)
-      // Off, and not why: the reason names the host's configuration (#5061).
-      expect((r.body as { message: string }).message).toBe('email sign-in is not available on this host')
+      // Unsigned: the one answer (D35, #5065).
+      expect(await call(handler, { action: 'send', email: 'ada@example.test' })).toMatchObject(ONE)
+      // Signed in: off, and not why: the reason names the host's configuration (#5061).
+      const r = await call(harness({ ...setup, signedIn: true }).handler, { action: 'send', email: 'ada@example.test' })
+      expect([r.status, r.body]).toEqual([404, { error: 'not-found', message: 'email sign-in is not available on this host' }])
       expect(outbox).toEqual([])
     }
   })

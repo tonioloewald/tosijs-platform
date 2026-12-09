@@ -392,7 +392,7 @@ describe('GET /play: the site page with its preview', () => {
   test('its own page read, sent back here by a rewrite, is refused at once and reads nothing', async () => {
     const { handler, fetched } = site()
     const r = await call(handler, { path: '/', query: { __preview: 'page' } })
-    expect(r.status).toBe(508)
+    expect([r.status, r.body]).toEqual(CANT_SHOW)
     expect(fetched).toEqual([])
   })
 
@@ -411,24 +411,24 @@ describe('GET /play: the site page with its preview', () => {
         },
       } as never,
     })
-    expect((await call(handler, { query: episode })).status).toBe(502)
+    const r = await call(handler, { query: episode })
+    expect([r.status, r.body]).toEqual(CANT_SHOW)
     expect(fetched).toEqual(['https://site.example/?__preview=page'])
   })
 
-  test('a SITE_HOST that is set but not a host name says so, rather than reading as unset (0.8.0 review F4)', async () => {
-    const r = await call(site({ siteHost: 'https://site.example/blog' }).handler, { query: episode })
-    expect(r.status).toBe(503)
-    expect(JSON.stringify(r.body)).toContain('set but invalid')
-    // ...without telling an anonymous caller what it is (re-review n4).
-    expect(JSON.stringify(r.body)).not.toContain('site.example/blog')
-  })
-
-  test('without SITE_HOST there is no page to write into', async () => {
-    const r = await call(site({ siteHost: '' }).handler, { query: episode })
-    expect(r.status).toBe(503)
-    expect(JSON.stringify(r.body)).toContain('SITE_HOST')
+  // D35 (#5065): its callers are unsigned, so a missing or invalid SITE_HOST,
+  // a rewrite loop and an unreadable page are one answer; the log says which
+  // (0.8.0 review F4's "set but invalid" is now a log line).
+  test('a SITE_HOST that is set but not a host name, or none at all: the one answer', async () => {
+    for (const siteHost of ['https://site.example/blog', '']) {
+      const r = await call(site({ siteHost }).handler, { query: episode })
+      expect([siteHost, r.status, r.body, r.headers['retry-after']]).toEqual([siteHost, ...CANT_SHOW, '30'])
+    }
   })
 })
+
+/** The preview function's one answer when it has no page to show (D35, #5065). */
+const CANT_SHOW = [503, { error: 'internal', message: "this page can't be shown right now" }]
 
 describe('a hostile feed costs linear time and keeps nothing alive (0.8.0 review B1, F3)', () => {
   const FULL = 12_000_000 // FEED_READ_MAX_BYTES

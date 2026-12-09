@@ -176,6 +176,17 @@ export function previewHandler(deps: PreviewDeps): Handler {
     return { preview: previewOf(out.result), passing: reasons.some((r) => r === 'unreachable' || r === 'limited') }
   }
 
+  /**
+   * The one answer when there is no page to show (D35, #5065). Its callers are
+   * crawlers and link unfurlers, unsigned: whether SITE_HOST is missing, a
+   * rewrite sends / here, or the site's page can't be read goes to the log.
+   */
+  const cantShow = (res: Parameters<Handler>[1]): void => {
+    noStore(res)
+    res.set('Retry-After', '30')
+    fail(res, 503, 'internal', "this page can't be shown right now")
+  }
+
   return async (req, res) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       // A page, not an API: no CORS. The deploy check knows it by this answer.
@@ -187,22 +198,18 @@ export function previewHandler(deps: PreviewDeps): Handler {
     // Our own page read, sent here by the site's rewrites: answering it with a
     // read would read again, forever.
     if ((req.query as Record<string, unknown> | undefined)?.[PAGE_MARKER] !== undefined) {
-      noStore(res)
-      fail(res, 508, 'refused', "the site sends / to the preview function, so it has no page to read: / must serve the site's static index.html")
+      log.error("preview: the site sends / to the preview function, so it has no page to read: / must serve the site's static index.html")
+      cantShow(res)
       return
     }
     const origin = siteOriginFrom(deps.siteHost())
     if (!origin) {
-      noStore(res)
-      const raw = deps.siteHost()
-      fail(
-        res,
-        503,
-        'internal',
-        raw?.trim()
-          ? 'SITE_HOST is set but invalid: link previews need the plain host name of the site, like example.com'
-          : 'link previews need SITE_HOST: the host name of the site whose page they write into'
+      log.error(
+        deps.siteHost()?.trim()
+          ? 'preview: SITE_HOST is set but invalid: link previews need the plain host name of the site, like example.com'
+          : 'preview: link previews need SITE_HOST, the host name of the site whose page they write into'
       )
+      cantShow(res)
       return
     }
     let html: string
@@ -210,9 +217,7 @@ export function previewHandler(deps: PreviewDeps): Handler {
       html = await pageFor(origin)
     } catch (e) {
       log.error(`preview: the site's page could not be read (${e instanceof Error ? e.name : typeof e})`)
-      noStore(res)
-      res.set('Retry-After', '30')
-      fail(res, 502, 'internal', "the site's page could not be read")
+      cantShow(res)
       return
     }
     const send = (body: string, cache: string) => {

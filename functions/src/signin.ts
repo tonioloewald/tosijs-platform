@@ -80,7 +80,7 @@ import {
   redeemPairing,
   type By,
 } from './pairing'
-import { fail, noStore } from './errors'
+import { fail, noStore, oneAnswerIfUnsigned } from './errors'
 import { log } from './log'
 
 export const SIGNIN_COLLECTION = 'system:signin'
@@ -225,14 +225,34 @@ const PAIRS_PER_MINUTE = { windowMs: 60_000, maxRequests: 10 }
  */
 export const NOT_THIS_SIGNIN = "this sign-in can't do that: sign in with your own account, on the device that needs it"
 
+/**
+ * /signin's one answer to an unsigned caller, whatever failed (D35, #5065): a
+ * wrong, expired, used or malformed code, an unknown address, a pairing that
+ * isn't there, sign-in being off, or a failure of the platform's own. Which
+ * it was goes to the log. A 429 keeps its status and Retry-After.
+ */
+export const SIGNIN_ONE_ANSWER = { status: 400, body: { error: 'refused' as const, message: "that didn't work" } }
+
 export function signinHandler(deps: SigninDeps): Handler {
   const pairing = signinPairing(deps)
+  const roles = deps.roles ?? getUserRoles
   return async (req, res) => {
     noStore(res)
     if (optionsResponse(req, res, ['OPTIONS', 'POST'])) return
+    const who = await roles(req)
+    oneAnswerIfUnsigned(res, who, SIGNIN_ONE_ANSWER)
+    try {
+      await answerSignin(req, res, who)
+    } catch (e) {
+      log.error(`signin: failed (${e instanceof Error ? e.name : typeof e})`)
+      if (!res.headersSent) fail(res, 500, 'internal', 'sign-in failed: try again')
+    }
+  }
+
+  async function answerSignin(req: Parameters<Handler>[0], res: Parameters<Handler>[1], who: UserRoles): Promise<void> {
     const { action, email: rawEmail, code } = (req.body ?? {}) as Record<string, unknown>
     if (PAIRING_ACTIONS.includes(action as string) || action === 'end-all' || action === 'delete-account') {
-      await pairing(req, res, action as string)
+      await pairing(req, res, action as string, who)
       return
     }
     if (!EMAIL_ACTIONS.includes(action as string)) {
@@ -257,7 +277,8 @@ export function signinHandler(deps: SigninDeps): Handler {
       const issued = await issueCode(email, deps)
       if (!issued) {
         res.set('Retry-After', '3600')
-        fail(res, 429, 'rate-limited', `at most ${MAX_SENDS_PER_HOUR} codes an hour go to one address`)
+        // No numbers (D35): Retry-After says when.
+        fail(res, 429, 'rate-limited', 'too many codes for this address: try again later')
         return
       }
       const app = deps.appName ? `${deps.appName}: ` : ''
@@ -323,7 +344,6 @@ export function signinHandler(deps: SigninDeps): Handler {
 
 /** The pairing actions and end-all (D33). */
 function signinPairing(deps: SigninDeps) {
-  const roles = deps.roles ?? getUserRoles
   const claimsOf =
     deps.claimsOf ??
     (async (req: Parameters<Handler>[0]) => {
@@ -353,8 +373,7 @@ function signinPairing(deps: SigninDeps) {
     return typeof authTime === 'number' && (authTime + 1) * 1000 <= endedAt
   }
   /** The signed-in PERSON's uid (and roles), or the answer already sent. */
-  const personWith = async (req: Parameters<Handler>[0], res: Parameters<Handler>[1]): Promise<{ uid: string; roles: string[] } | null> => {
-    const who = await roles(req)
+  const personWith = (who: UserRoles, res: Parameters<Handler>[1]): { uid: string; roles: string[] } | null => {
     const uid = who.principal?.uid
     if (!uid) {
       fail(res, 401, 'unauthenticated', 'sign in on this device first')
@@ -367,8 +386,7 @@ function signinPairing(deps: SigninDeps) {
     }
     return { uid, roles: [...who.roles] }
   }
-  const person = async (req: Parameters<Handler>[0], res: Parameters<Handler>[1]): Promise<string | null> =>
-    (await personWith(req, res))?.uid ?? null
+  const person = (who: UserRoles, res: Parameters<Handler>[1]): string | null => personWith(who, res)?.uid ?? null
   const byOf = (body: Record<string, unknown>): By | null => {
     const key = keyOf(body.key)
     if (key) return { key }
@@ -378,12 +396,12 @@ function signinPairing(deps: SigninDeps) {
   const refused = (res: Parameters<Handler>[1], outcome: 'none' | 'gone' | 'limited') => {
     if (outcome === 'limited') {
       res.set('Retry-After', '3600')
-      fail(res, 429, 'rate-limited', 'too many wrong codes this hour')
+      fail(res, 429, 'rate-limited', 'too many wrong codes: try again later')
     } else if (outcome === 'none') fail(res, 404, 'not-found', 'no sign-in is waiting with that code')
     else fail(res, 410, 'refused', 'that sign-in expired or was used: start again on the other device')
   }
 
-  return async (req: Parameters<Handler>[0], res: Parameters<Handler>[1], action: string): Promise<void> => {
+  return async (req: Parameters<Handler>[0], res: Parameters<Handler>[1], action: string, who: UserRoles): Promise<void> => {
     const provider = deps.identity()
     const body = (req.body ?? {}) as Record<string, unknown>
 
@@ -396,7 +414,7 @@ function signinPairing(deps: SigninDeps) {
         fail(res, 400, 'bad-request', 'confirm: true. Deleting an account cannot be undone')
         return
       }
-      const me = await personWith(req, res)
+      const me = personWith(who, res)
       if (!me) return
       // What gives a role stays (its role document, and the sign-in it names),
       // so a host never loses its owner this way; everything else goes.
@@ -431,7 +449,7 @@ function signinPairing(deps: SigninDeps) {
         fail(res, 404, 'not-found', 'ending sessions is not available on this host')
         return
       }
-      const uid = await person(req, res)
+      const uid = person(who, res)
       if (!uid) return
       // Revoke, THEN record, as of after the revocation: anything approved or
       // minted while it ran is older than the end (0.8.0 re-review R1; redeem
@@ -452,7 +470,7 @@ function signinPairing(deps: SigninDeps) {
     if (action === 'pair') {
       if (overRateLimit(req, PAIRS_PER_MINUTE, 'pair')) {
         res.set('Retry-After', '60')
-        fail(res, 429, 'rate-limited', 'too many sign-ins started from here; wait a minute')
+        fail(res, 429, 'rate-limited', 'too many sign-ins started from here: try again later')
         return
       }
       const made = await createPairing(deps, deviceOf(String(req.headers['user-agent'] ?? '')))
@@ -466,7 +484,7 @@ function signinPairing(deps: SigninDeps) {
         fail(res, 400, 'bad-request', 'key (from the QR) or code (the eight characters shown)')
         return
       }
-      const me = await personWith(req, res)
+      const me = personWith(who, res)
       if (!me) return
       // A role holder's session carries the role: approving a QR sign-in would
       // hand it to whatever screen showed the code, and a phishing site can

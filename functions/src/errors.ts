@@ -50,8 +50,9 @@
  * says how much of this is built. Not yet: `/doc`, `/docs`, `/blob` and `/esm`
  * still answer a privileged caller 403 where others get 404 (`denyOpaquely`,
  * `rejectionStatus` below); #5069 puts them behind the one trusted check.
- * `/doc` and `/docs` give an unsigned caller one answer for every failure
- * (`oneAnswerIfUnsigned` below, #5064); the other endpoints don't yet (#5065).
+ * `/doc`, `/docs`, `/blob`, `/outbound`, `/run` and `/signin` give an
+ * unsigned caller one answer for every failure (`oneAnswerIfUnsigned` below,
+ * #5064, #5065), and `/preview` has one answer for every caller.
  * `answer-doors.test.ts` reads every answer site and lists each one still
  * open with the card that closes it (#5070).
  */
@@ -139,10 +140,11 @@ export function notFound(res: Response, status = 404): void {
 }
 
 /**
- * An unsigned caller's every failure is one answer (D35, #5064).
+ * An unsigned caller's every failure is one answer (D35, #5064, #5065).
  *
  * From this call on, a response to a caller with no verified sign-in sends
- * `notFound`'s 404 for every status of 400 or more, from any branch: the same
+ * the endpoint's one answer (`notFound`'s 404 unless it names another) for
+ * every status of 400 or more, from any branch: the same
  * status, body and headers whether the input was malformed, the rules
  * refused, the document was too big or the store failed. Doing it here rather
  * than at each `fail` covers a branch added later, and a host's own 500 for a
@@ -157,22 +159,40 @@ export function notFound(res: Response, status = 404): void {
  * `fail`, `notFound`, a bare `res.status(500).send(…)`, or Express's own
  * `json`, which goes through `send`.
  */
-export function oneAnswerIfUnsigned(res: Response, caller: { principal?: unknown }): void {
+export function oneAnswerIfUnsigned(
+  res: Response,
+  caller: { principal?: unknown },
+  /** The endpoint's one answer; `notFound`'s unless it says otherwise. */
+  one: { status: number; body: ErrorBody } = { status: 404, body: NOT_FOUND }
+): void {
   if (caller.principal) return
+  const status = res.status.bind(res)
   const send = res.send.bind(res)
   const json = res.json.bind(res)
+  // The status as set, kept here too, so the rule holds on any response
+  // object that has `status`, not only on one that keeps `statusCode`.
+  let code = typeof res.statusCode === 'number' ? res.statusCode : 200
   let answering = false
-  const failing = (): boolean => !answering && res.statusCode >= 400 && res.statusCode !== 429
+  const failing = (): boolean => {
+    const now = typeof res.statusCode === 'number' ? res.statusCode : code
+    return !answering && now >= 400 && now !== 429
+  }
   const answer = (): Response => {
     answering = true
     try {
       noStore(res)
-      res.status(404).set('Content-Type', 'application/json; charset=utf-8')
-      return json(NOT_FOUND)
+      // A branch's own headers would tell it apart (a 503's Retry-After).
+      res.removeHeader('Retry-After')
+      res.status(one.status).set('Content-Type', 'application/json; charset=utf-8')
+      return json(one.body)
     } finally {
       answering = false
     }
   }
+  res.status = ((c: number) => {
+    code = c
+    return status(c)
+  }) as Response['status']
   res.send = ((body?: unknown) => (failing() ? answer() : send(body))) as Response['send']
   res.json = ((body?: unknown) => (failing() ? answer() : json(body))) as Response['json']
 }

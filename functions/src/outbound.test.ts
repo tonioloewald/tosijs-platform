@@ -174,6 +174,9 @@ function call(
         else for (const [k, v] of Object.entries(name)) sent.headers[k.toLowerCase()] = v
         return res
       },
+      removeHeader(name: string) {
+        delete sent.headers[name.toLowerCase()]
+      },
       status(code: number) {
         sent.status = code
         return res
@@ -196,13 +199,21 @@ function call(
 
 type Route = { status?: number; body?: string; headers?: Record<string, string> }
 
-function harness(routes: Record<string, Route>, { capabilities = { 'rss:feeds': FEEDS }, addresses = {} as Record<string, string[]> } = {}) {
+/** A signed-in caller with no roles: it gets what it can act on (D35). */
+const READER = { name: '', contacts: [], roles: [], userIds: ['uid-reader'], principal: { uid: 'uid-reader' } } as unknown as UserRoles
+const NOBODY = { name: 'unknown', contacts: [], roles: [], userIds: [] } as unknown as UserRoles
+
+function harness(
+  routes: Record<string, Route>,
+  { capabilities = { 'rss:feeds': FEEDS }, addresses = {} as Record<string, string[]>, caller = READER } = {}
+) {
   // A new host: the instance's cached grants and counts were another's.
   forgetOutboundCapabilities()
   forgetOutboundLimits()
   const fetched: string[] = []
   const handler = outboundHandler({
     store: storeOf({ rss: grant(capabilities) }),
+    roles: async () => caller,
     fetchOptions: {
       lookup: async (host) => addresses[host] ?? ['93.184.216.34'],
       fetch: async (url) => {
@@ -381,9 +392,49 @@ describe('GET /outbound', () => {
 })
 
 describe('no record of what was read', () => {
-  test('outbound.ts logs no address: its only log line names an error kind', async () => {
+  test('outbound.ts logs no address: its log lines name an error kind, and a refusal its capability and code', async () => {
     const source = await Bun.file(new URL('./outbound.ts', import.meta.url)).text()
     const logs = [...source.matchAll(/log\.(?:info|warn|error|debug)\(([^\n]*)/g)].map((m) => m[1])
-    expect(logs).toEqual(['`outbound: fetch failed (${e instanceof Error ? e.name : typeof e})`)'])
+    expect(logs).toEqual([
+      // D35 (#5065): which rule refused goes to the log, by its code, never the URL or the rule's words.
+      '`outbound: a read through ${capability} was refused (${read.status} ${read.error})`)',
+      '`outbound: fetch failed (${e instanceof Error ? e.name : typeof e})`)',
+    ])
+  })
+})
+
+describe('what a refusal tells the caller (D35, #5065)', () => {
+  const REFUSE = { hosts: ['patreon.com'], queryNames: ['auth'], pathSegments: ['private'] }
+  const caps = { 'rss:feeds': { ...FEEDS, refuse: REFUSE } }
+
+  test("a signed-in caller hears what it can act on, never which rule refused", async () => {
+    const { handler } = harness({ [FEED_URL]: { body: RSS + ' '.repeat(100) } }, { capabilities: caps })
+    const refused = await call(handler, { capability: 'rss:feeds', url: 'https://patreon.com/rss/x' })
+    expect([refused.status, refused.body]).toEqual([403, { error: 'refused', message: "that URL can't be read here" }])
+    const small = harness({ [FEED_URL]: { body: RSS + ' '.repeat(100) } }, { capabilities: { 'rss:feeds': { ...FEEDS, maxBytes: 50 } } })
+    const big = await call(small.handler, { capability: 'rss:feeds', url: FEED_URL })
+    expect([big.status, big.body]).toEqual([413, { error: 'too-large', message: 'the feed is too large' }])
+    // About the feed or its server: kept.
+    const gone = await call(harness({}).handler, { capability: 'rss:feeds', url: 'https://feeds.example/gone.xml' })
+    expect([gone.status, gone.body]).toEqual([502, { error: 'refused', message: 'the server answered 404' }])
+  })
+
+  test('an unsigned caller gets one answer for every failure', async () => {
+    const one = (r: Sent) => JSON.stringify([r.status, r.body, r.headers['cache-control'], r.headers['retry-after'] ?? null])
+    const ONE = JSON.stringify([404, { error: 'not-found', message: 'not found' }, 'no-store', null])
+    const routes = { [FEED_URL]: { body: RSS }, 'https://feeds.example/page.html': { body: '<html></html>' } }
+    const { handler } = harness(routes, { capabilities: caps, caller: NOBODY })
+    const answers = {
+      noUrl: await call(handler, { capability: 'rss:feeds' }),
+      notAUrl: await call(handler, { capability: 'rss:feeds', url: 'nope' }),
+      noSuchCapability: await call(handler, { capability: 'rss:nope', url: FEED_URL }),
+      refusedHost: await call(handler, { capability: 'rss:feeds', url: 'https://patreon.com/rss/x' }),
+      privateAddress: await call(harness(routes, { capabilities: caps, caller: NOBODY, addresses: { 'feeds.example': ['10.0.0.1'] } }).handler, { capability: 'rss:feeds', url: FEED_URL }),
+      notAFeed: await call(handler, { capability: 'rss:feeds', url: 'https://feeds.example/page.html' }),
+      upstreamFailed: await call(handler, { capability: 'rss:feeds', url: 'https://feeds.example/gone.xml' }),
+    }
+    for (const [what, r] of Object.entries(answers)) expect(`${what}: ${one(r)}`).toBe(`${what}: ${ONE}`)
+    // And a legitimate read is still a read.
+    expect((await call(handler, { capability: 'rss:feeds', url: FEED_URL })).status).toBe(200)
   })
 })

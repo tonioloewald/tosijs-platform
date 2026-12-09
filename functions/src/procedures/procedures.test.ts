@@ -541,6 +541,9 @@ const verified = (over: Record<string, unknown> = {}, tx: Record<string, unknown
 
 // --- /run ---------------------------------------------------------------------
 
+/** A signed-in caller with no roles: it gets what it can act on (D35). */
+const SIGNED = 'uid-tester'
+
 function call(handler: ReturnType<typeof runHandler>, { path = '/run/shop:appstore-notification', body = { signedPayload: 'renew' } as unknown, method = 'POST' } = {}) {
   const sent = { status: 200, headers: {} as Record<string, string>, body: undefined as unknown }
   return new Promise<typeof sent>((resolve) => {
@@ -548,6 +551,9 @@ function call(handler: ReturnType<typeof runHandler>, { path = '/run/shop:appsto
       set(name: string, value: string) {
         sent.headers[name.toLowerCase()] = value
         return res
+      },
+      removeHeader(name: string) {
+        delete sent.headers[name.toLowerCase()]
       },
       status(code: number) {
         sent.status = code
@@ -791,18 +797,44 @@ function f({ input, caller }) {
   return { e }
 }`
     for (const message of ['the store is down; try again', 'Input validation failed: not really']) {
-      const { handler } = await runHarness({ source: says(message) })
+      const { handler } = await runHarness({ source: says(message), uid: SIGNED })
       const r = await call(handler, { body: { signedPayload: 'renew' } })
       expect([message, r.status]).toEqual([message, 422])
       expect(r.headers['retry-after']).toBeUndefined()
     }
-    const down = await runHarness({ failWrites: true })
+    const down = await runHarness({ failWrites: true, uid: SIGNED })
     const r = await call(down.handler, { body: { signedPayload: 'renew' } })
     expect([r.status, r.headers['retry-after']]).toEqual([503, '60'])
   })
 
-  test('refusals: unknown, not invoked, bad body, failed verification, revoked grant', async () => {
+  test('an unsigned caller gets one answer for every failure, the author\'s message included (D35, #5065)', async () => {
+    const one = (r: { status: number; body: unknown; headers: Record<string, string> }) =>
+      JSON.stringify([r.status, r.body, r.headers['cache-control'] ?? null, r.headers['retry-after'] ?? null])
+    const ONE = JSON.stringify([404, { error: 'not-found', message: 'not found' }, 'no-store', null])
+    const says = `
+function f({ input, caller }) {
+  let e = Error('the store is down; try again')
+  return { e }
+}`
     const { handler } = await runHarness()
+    const answers = {
+      unknown: await call(handler, { path: '/run/shop:nope' }),
+      noName: await call(handler, { path: '/run/' }),
+      badBody: await call(handler, { body: [] }),
+      badInput: await call(handler, { body: { wrong: 1 } }),
+      unverified: await call(handler, { body: { signedPayload: 'forged' } }),
+      authorsError: await call((await runHarness({ source: says })).handler),
+      capabilityDown: await call((await runHarness({ failWrites: true })).handler),
+      notYours: await call((await runHarness({ invoke: [{ role: ROLES.admin }] })).handler),
+      revoked: await call((await runHarness({ status: 'revoked' })).handler),
+    }
+    for (const [what, r] of Object.entries(answers)) expect(`${what}: ${one(r)}`).toBe(`${what}: ${ONE}`)
+    // A legitimate call is still answered: Apple's notifications come unsigned.
+    expect((await call(handler, { body: { signedPayload: 'stranger' } })).status).toBe(200)
+  })
+
+  test('refusals: unknown, not invoked, bad body, failed verification, revoked grant', async () => {
+    const { handler } = await runHarness({ uid: SIGNED })
     expect((await call(handler, { path: '/run/shop:nope' })).status).toBe(404)
     expect((await call(handler, { body: { wrong: 1 } })).status).toBe(400)
     expect((await call(handler, { body: [] })).status).toBe(400)
@@ -813,7 +845,7 @@ function f({ input, caller }) {
 
     // Not the caller's to call answers exactly as not installed: no 403 that
     // says it exists, no list of the roles that may (#5061).
-    const adminsOnly = await runHarness({ invoke: [{ role: ROLES.admin }] })
+    const adminsOnly = await runHarness({ invoke: [{ role: ROLES.admin }], uid: SIGNED })
     const notYours = await call(adminsOnly.handler)
     const missing = await call(adminsOnly.handler, { path: '/run/shop:nope' })
     expect(notYours.status).toBe(404)
@@ -822,18 +854,18 @@ function f({ input, caller }) {
     const admin = await runHarness({ invoke: [{ role: ROLES.admin }], roles: [ROLES.admin], uid: 'uid-root' })
     expect((await call(admin.handler)).status).toBe(200)
 
-    const revoked = await runHarness({ status: 'revoked' })
+    const revoked = await runHarness({ status: 'revoked', uid: SIGNED })
     expect((await call(revoked.handler)).status).toBe(404)
   })
 
   // The exact answers, so an old wording can't come back with the suite green
   // (#5070; the answer-doors test checks the sites, these check the words).
   test('exact bodies: not installed, and the 500s say only that it cannot run (D35)', async () => {
-    expect((await call((await runHarness()).handler, { path: '/run/shop:nope' })).body).toEqual({ error: 'not-found', message: 'no procedure "shop:nope" is installed here' })
+    expect((await call((await runHarness({ uid: SIGNED })).handler, { path: '/run/shop:nope' })).body).toEqual({ error: 'not-found', message: 'no procedure "shop:nope" is installed here' })
 
     // Each harness is changed before its first call: /run caches the grant.
     const broken = async (change: (grant: Grant) => Grant) => {
-      const { handler, store } = await runHarness()
+      const { handler, store } = await runHarness({ uid: SIGNED })
       const grant = (await store.get('grant/shop')).data as unknown as Grant
       await store.set('grant/shop', change(grant) as unknown as Record<string, unknown>)
       const r = await call(handler)

@@ -11,7 +11,7 @@ import type { Handler } from './http'
 import { log } from './log'
 import { createHash } from 'crypto'
 import { optionsResponse, getUserRoles, type AuthenticatedRequest } from './utilities'
-import { fail, noStore } from './errors'
+import { fail, noStore, oneAnswerIfUnsigned } from './errors'
 import { collectionsFor } from './install/installed'
 import { hasPrivilegedRole } from './collections/access'
 import { dataStore } from './datastore'
@@ -50,6 +50,9 @@ export const handleBlobEndpoint: Handler = async (request, response) => {
 
   try {
     const userRoles = await getUserRoles(req)
+    // D35 (#5065): an unsigned caller's every failure below is the one 404,
+    // whatever it was. A signed-in caller gets what it can act on.
+    oneAnswerIfUnsigned(response, userRoles)
     const raw = (req as unknown as { rawBody?: Buffer }).rawBody
     const result = await handleBlob(
       {

@@ -10,7 +10,10 @@ import { describe, test, expect } from 'bun:test'
 import type { HttpRequest, HttpResponse } from './http'
 import type { IdentityProvider } from './identity'
 import { MemoryStore } from './collections/store'
-import { NOT_THIS_SIGNIN, signinHandler } from './signin'
+import { NOT_THIS_SIGNIN, SIGNIN_ONE_ANSWER, signinHandler } from './signin'
+
+/** An unsigned caller's every failure (D35, #5065). */
+const ONE = { status: SIGNIN_ONE_ANSWER.status, body: SIGNIN_ONE_ANSWER.body }
 import { PAIRING_MAX_WRONG_PER_HOUR, PAIRING_TTL_MS, deviceOf, newCode, normaliseCode } from './pairing'
 
 describe('codes and devices', () => {
@@ -91,11 +94,21 @@ function harness({ pairPage = 'https://app.example/pair' as string | null, mints
           sent.headers[name.toLowerCase()] = value
           return res
         },
+        statusCode: 200,
+        removeHeader(name: string) {
+          delete (sent as { headers?: Record<string, string> }).headers?.[name.toLowerCase()]
+        },
         status(code: number) {
           sent.status = code
+          res.statusCode = code
           return res
         },
         json(b: Record<string, unknown>) {
+          sent.body = b
+          resolve(sent)
+          return res
+        },
+        send(b: Record<string, unknown>) {
           sent.body = b
           resolve(sent)
           return res
@@ -128,7 +141,7 @@ describe('POST /signin: pairing', () => {
     expect(await h.call({ action: 'redeem', key, redeem })).toMatchObject({ status: 200, body: { customToken: 'token-for-uid-ada' } })
     expect(h.minted).toEqual(['uid-ada'])
     // Spent: neither the requester nor anyone with the QR gets another.
-    expect((await h.call({ action: 'redeem', key, redeem })).status).toBe(404)
+    expect(await h.call({ action: 'redeem', key, redeem })).toMatchObject(ONE)
     expect((await h.call({ action: 'approve', key }, { uid: 'uid-eve' })).status).toBe(404)
     expect(h.minted).toEqual(['uid-ada'])
   })
@@ -138,7 +151,7 @@ describe('POST /signin: pairing', () => {
     const { key, redeem } = (await h.call({ action: 'pair' })).body as Record<string, string>
     await h.call({ action: 'approve', key }, ada)
     // Someone who saw the QR (the key) but not the page's redeem secret gets nothing.
-    expect((await h.call({ action: 'redeem', key, redeem: 'x'.repeat(43) })).status).toBe(404)
+    expect(await h.call({ action: 'redeem', key, redeem: 'x'.repeat(43) })).toMatchObject(ONE)
     expect((await h.call({ action: 'redeem', key, redeem })).status).toBe(200)
   })
 
@@ -157,16 +170,16 @@ describe('POST /signin: pairing', () => {
     await h.call({ action: 'approve', key: b.key }, ada)
     h.tick(PAIRING_TTL_MS)
     expect((await h.call({ action: 'approve', key: a.key }, ada)).status).toBe(410)
-    expect((await h.call({ action: 'redeem', key: a.key, redeem: a.redeem })).status).toBe(410)
-    expect((await h.call({ action: 'redeem', key: b.key, redeem: b.redeem })).status).toBe(410)
+    expect(await h.call({ action: 'redeem', key: a.key, redeem: a.redeem })).toMatchObject(ONE)
+    expect(await h.call({ action: 'redeem', key: b.key, redeem: b.redeem })).toMatchObject(ONE)
     expect(h.minted).toEqual([])
   })
 
   test('approving takes a person signed in: not nobody, and not an agent\'s token', async () => {
     const h = harness()
     const { key } = (await h.call({ action: 'pair' })).body as Record<string, string>
-    expect((await h.call({ action: 'approve', key })).status).toBe(401)
-    expect((await h.call({ action: 'inspect', key })).status).toBe(401)
+    expect(await h.call({ action: 'approve', key })).toMatchObject(ONE)
+    expect(await h.call({ action: 'inspect', key })).toMatchObject(ONE)
     const agent = await h.call({ action: 'approve', key }, { uid: 'uid-ada', token: true })
     expect(agent.status).toBe(403)
     expect(agent.body.message).toBe(NOT_THIS_SIGNIN)
@@ -202,8 +215,8 @@ describe('POST /signin: pairing', () => {
     const h = harness()
     const { key, redeem } = (await h.call({ action: 'pair' })).body as Record<string, string>
     await h.call({ action: 'approve', key }, { uid: 'disabled-uid' })
-    expect((await h.call({ action: 'redeem', key, redeem })).status).toBe(403)
-    expect((await h.call({ action: 'redeem', key, redeem })).status).toBe(404)
+    expect(await h.call({ action: 'redeem', key, redeem })).toMatchObject(ONE)
+    expect(await h.call({ action: 'redeem', key, redeem })).toMatchObject(ONE)
   })
 
   test('starting pairings is limited per client: ten a minute', async () => {
@@ -218,12 +231,14 @@ describe('POST /signin: pairing', () => {
     // Off, and not why: the reason names the host's configuration (#5061, exact for #5070).
     const off = [404, { error: 'not-found', message: 'signing in by pairing is not available on this host' }]
     for (const setup of [{ pairPage: null }, { mints: false }]) {
-      const r = await harness(setup).call({ action: 'pair' })
+      // Signed in: off, and not why. Unsigned: the one answer (D35, #5065).
+      const r = await harness(setup).call({ action: 'pair' }, ada)
       expect([setup, r.status, r.body]).toEqual([setup, ...off])
+      expect(await harness(setup).call({ action: 'pair' })).toMatchObject(ONE)
     }
     const h = harness()
     expect((await h.call({ action: 'approve', code: 'nope' }, ada)).status).toBe(400)
-    expect((await h.call({ action: 'redeem', key: 'short', redeem: 'x' })).status).toBe(400)
+    expect(await h.call({ action: 'redeem', key: 'short', redeem: 'x' })).toMatchObject(ONE)
     expect((await h.call({ action: 'dance' })).status).toBe(400)
   })
 
@@ -247,7 +262,7 @@ describe('a takeover ends what the earlier holder left (0.8.0 re-review FB2)', (
     // ...then the address's holder proves it, taking the account over.
     await h.call({ action: 'send', email: 'ada@example.test' })
     expect((await h.call({ action: 'verify', email: 'ada@example.test', code: h.lastCode() })).body).toEqual({ customToken: 'token-by-email' })
-    expect((await h.call({ action: 'redeem', key, redeem })).status).toBe(410)
+    expect(await h.call({ action: 'redeem', key, redeem })).toMatchObject(ONE)
     expect(h.minted).toEqual([])
   })
 
@@ -301,7 +316,7 @@ describe('end-all cannot be outlived (0.8.0 re-review R1)', () => {
     open()
     expect((await ending).body).toEqual({ ended: true })
     // ...but the end is recorded after the revocation, so that approval is older.
-    expect((await h.call({ action: 'redeem', key, redeem })).status).toBe(410)
+    expect(await h.call({ action: 'redeem', key, redeem })).toMatchObject(ONE)
   })
 
   test('a session that began after the end approves as usual', async () => {
@@ -329,7 +344,7 @@ describe('POST /signin: end-all', () => {
     const { key, redeem } = (await h.call({ action: 'pair' })).body as Record<string, string>
     await h.call({ action: 'approve', key }, ada)
     expect((await h.call({ action: 'end-all' }, ada)).body).toEqual({ ended: true })
-    expect((await h.call({ action: 'redeem', key, redeem })).status).toBe(410)
+    expect(await h.call({ action: 'redeem', key, redeem })).toMatchObject(ONE)
     expect(h.minted).toEqual([])
   })
 
@@ -339,7 +354,7 @@ describe('POST /signin: end-all', () => {
     // ...and records when, so a token minted before it can't start a session (M2).
     expect((await h.store.get('system:sessions-ended/uid-ada')).data.at).toBe(Date.parse('2026-12-07T12:00:00Z'))
     expect(h.ended).toEqual(['uid-ada'])
-    expect((await h.call({ action: 'end-all' })).status).toBe(401)
+    expect(await h.call({ action: 'end-all' })).toMatchObject(ONE)
     expect((await h.call({ action: 'end-all' }, { uid: 'uid-ada', token: true })).status).toBe(403)
     expect(h.ended).toEqual(['uid-ada'])
   })
