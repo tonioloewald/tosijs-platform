@@ -118,24 +118,24 @@ const storeOf = (grants: Record<string, unknown>) => {
     },
   }
 }
-const grant = (capabilities: Record<string, unknown>, status = 'active') => ({ name: 'longtime', activeVersion: '1.0.0', status, capabilities })
+const grant = (capabilities: Record<string, unknown>, status = 'active') => ({ name: 'rss', activeVersion: '1.0.0', status, capabilities })
 
 describe('installedOutbound: the grant, as approved', () => {
   test('an active or pending grant serves its read-form declaration', async () => {
-    expect(await installedOutbound('longtime:feeds', storeOf({ longtime: grant({ 'longtime:feeds': FEEDS }) }))).toEqual(FEEDS)
+    expect(await installedOutbound('rss:feeds', storeOf({ rss: grant({ 'rss:feeds': FEEDS }) }))).toEqual(FEEDS)
     forgetOutboundCapabilities()
-    expect(await installedOutbound('longtime:feeds', storeOf({ longtime: grant({ 'longtime:feeds': FEEDS }, 'pending') }))).toEqual(FEEDS)
+    expect(await installedOutbound('rss:feeds', storeOf({ rss: grant({ 'rss:feeds': FEEDS }, 'pending') }))).toEqual(FEEDS)
   })
 
   test('revoked, inert, malformed or not namespaced grants nothing', async () => {
     const cases: Array<[string, Record<string, unknown>]> = [
-      ['longtime:feeds', { longtime: grant({ 'longtime:feeds': FEEDS }, 'revoked') }],
-      ['longtime:feeds', { longtime: grant({ 'longtime:feeds': { kind: 'outbound', host: 'api.github.com' } }) }],
-      ['longtime:feeds', { longtime: grant({ 'longtime:feeds': { ...FEEDS, maxBytes: 99_000_000 } }) }],
-      ['longtime:feeds', { longtime: grant({ 'longtime:feeds': { ...FEEDS, kind: 'email' } }) }],
-      ['longtime:other', { longtime: grant({ 'longtime:feeds': FEEDS }) }],
-      ['feeds', { longtime: grant({ feeds: FEEDS }) }],
-      ['other:feeds', { longtime: grant({ 'other:feeds': FEEDS }) }],
+      ['rss:feeds', { rss: grant({ 'rss:feeds': FEEDS }, 'revoked') }],
+      ['rss:feeds', { rss: grant({ 'rss:feeds': { kind: 'outbound', host: 'api.github.com' } }) }],
+      ['rss:feeds', { rss: grant({ 'rss:feeds': { ...FEEDS, maxBytes: 99_000_000 } }) }],
+      ['rss:feeds', { rss: grant({ 'rss:feeds': { ...FEEDS, kind: 'email' } }) }],
+      ['rss:other', { rss: grant({ 'rss:feeds': FEEDS }) }],
+      ['feeds', { rss: grant({ feeds: FEEDS }) }],
+      ['other:feeds', { rss: grant({ 'other:feeds': FEEDS }) }],
     ]
     for (const [name, grants] of cases) {
       forgetOutboundCapabilities()
@@ -144,11 +144,11 @@ describe('installedOutbound: the grant, as approved', () => {
   })
 
   test('read once per 30 s per instance', async () => {
-    const store = storeOf({ longtime: grant({ 'longtime:feeds': FEEDS }) })
-    await installedOutbound('longtime:feeds', store, 0)
-    await installedOutbound('longtime:feeds', store, 29_000)
+    const store = storeOf({ rss: grant({ 'rss:feeds': FEEDS }) })
+    await installedOutbound('rss:feeds', store, 0)
+    await installedOutbound('rss:feeds', store, 29_000)
     expect(store.reads).toBe(1)
-    await installedOutbound('longtime:feeds', store, 31_000)
+    await installedOutbound('rss:feeds', store, 31_000)
     expect(store.reads).toBe(2)
   })
 })
@@ -196,13 +196,13 @@ function call(
 
 type Route = { status?: number; body?: string; headers?: Record<string, string> }
 
-function harness(routes: Record<string, Route>, { capabilities = { 'longtime:feeds': FEEDS }, addresses = {} as Record<string, string[]> } = {}) {
+function harness(routes: Record<string, Route>, { capabilities = { 'rss:feeds': FEEDS }, addresses = {} as Record<string, string[]> } = {}) {
   // A new host: the instance's cached grants and counts were another's.
   forgetOutboundCapabilities()
   forgetOutboundLimits()
   const fetched: string[] = []
   const handler = outboundHandler({
-    store: storeOf({ longtime: grant(capabilities) }),
+    store: storeOf({ rss: grant(capabilities) }),
     fetchOptions: {
       lookup: async (host) => addresses[host] ?? ['93.184.216.34'],
       fetch: async (url) => {
@@ -222,7 +222,7 @@ const OUTBOUND_TEST_CLIENT = '192.0.2.141'
 describe('GET /outbound', () => {
   test('a feed comes back inert: text/plain with its charset, no CORS, nosniff, sandboxed, an attachment, cacheable', async () => {
     const { handler } = harness({ [FEED_URL]: { body: RSS, headers: { 'content-type': 'application/rss+xml; charset=UTF-8' } } })
-    const r = await call(handler, { capability: 'longtime:feeds', url: FEED_URL })
+    const r = await call(handler, { capability: 'rss:feeds', url: FEED_URL })
     expect(r.status).toBe(200)
     expect(Buffer.isBuffer(r.body) && (r.body as Buffer).toString()).toBe(RSS)
     expect(r.headers['content-type']).toBe('text/plain; charset=utf-8')
@@ -238,8 +238,8 @@ describe('GET /outbound', () => {
     // The CDN keys on the URL, which carries the arguments, so a condition on
     // them is the same for every caller. Only a role makes an answer private.
     const conditional = { ...FEEDS, access: [{ role: 'public', use: { visible: { field: 'host', op: 'eq' as const, value: 'feeds.example' } } }] }
-    const { handler } = harness({ [FEED_URL]: { body: RSS } }, { capabilities: { 'longtime:feeds': conditional } })
-    const r = await call(handler, { capability: 'longtime:feeds', url: FEED_URL })
+    const { handler } = harness({ [FEED_URL]: { body: RSS } }, { capabilities: { 'rss:feeds': conditional } })
+    const r = await call(handler, { capability: 'rss:feeds', url: FEED_URL })
     expect(r.status).toBe(200)
     expect(r.headers['cache-control']).toBe('public, max-age=300, s-maxage=900')
   })
@@ -253,47 +253,47 @@ describe('GET /outbound', () => {
   })
 
   test('an unknown capability and one not for this caller look the same', async () => {
-    const { handler } = harness({ [FEED_URL]: { body: RSS } }, { capabilities: { 'longtime:feeds': { ...FEEDS, access: [{ role: 'admin', use: 'ALL' }] } } })
-    const notForYou = await call(handler, { capability: 'longtime:feeds', url: FEED_URL })
-    const missing = await call(handler, { capability: 'longtime:nothing', url: FEED_URL })
+    const { handler } = harness({ [FEED_URL]: { body: RSS } }, { capabilities: { 'rss:feeds': { ...FEEDS, access: [{ role: 'admin', use: 'ALL' }] } } })
+    const notForYou = await call(handler, { capability: 'rss:feeds', url: FEED_URL })
+    const missing = await call(handler, { capability: 'rss:nothing', url: FEED_URL })
     expect([notForYou.status, missing.status]).toEqual([404, 404])
     expect(notForYou.body).toEqual(missing.body)
   })
 
   test('a body that is not what the capability accepts is refused, whatever its Content-Type', async () => {
     const { handler } = harness({ [FEED_URL]: { body: '<html><body>hi</body></html>', headers: { 'content-type': 'application/rss+xml' } } })
-    expect((await call(handler, { capability: 'longtime:feeds', url: FEED_URL })).status).toBe(415)
-    const rssOnly = harness({ [FEED_URL]: { body: ATOM } }, { capabilities: { 'longtime:feeds': { ...FEEDS, accept: ['rss'] } } })
-    expect((await call(rssOnly.handler, { capability: 'longtime:feeds', url: FEED_URL })).status).toBe(415)
+    expect((await call(handler, { capability: 'rss:feeds', url: FEED_URL })).status).toBe(415)
+    const rssOnly = harness({ [FEED_URL]: { body: ATOM } }, { capabilities: { 'rss:feeds': { ...FEEDS, accept: ['rss'] } } })
+    expect((await call(rssOnly.handler, { capability: 'rss:feeds', url: FEED_URL })).status).toBe(415)
   })
 
   test('private addresses, other ports, credentials and too many redirects are refused', async () => {
     const internal = harness({}, { addresses: { 'feeds.example': ['10.0.0.7'] } })
-    expect((await call(internal.handler, { capability: 'longtime:feeds', url: FEED_URL })).status).toBe(403)
+    expect((await call(internal.handler, { capability: 'rss:feeds', url: FEED_URL })).status).toBe(403)
     expect(internal.fetched).toEqual([])
     const { handler, fetched } = harness({})
-    expect((await call(handler, { capability: 'longtime:feeds', url: 'https://feeds.example:8443/show.xml' })).status).toBe(403)
-    expect((await call(handler, { capability: 'longtime:feeds', url: 'https://user:pw@feeds.example/show.xml' })).status).toBe(403)
-    expect((await call(handler, { capability: 'longtime:feeds', url: 'file:///etc/passwd' })).status).toBe(403)
+    expect((await call(handler, { capability: 'rss:feeds', url: 'https://feeds.example:8443/show.xml' })).status).toBe(403)
+    expect((await call(handler, { capability: 'rss:feeds', url: 'https://user:pw@feeds.example/show.xml' })).status).toBe(403)
+    expect((await call(handler, { capability: 'rss:feeds', url: 'file:///etc/passwd' })).status).toBe(403)
     expect(fetched).toEqual([])
 
     const hops: Record<string, Route> = {}
     for (let i = 0; i < 7; i++) hops[`https://feeds.example/${i}`] = { status: 302, headers: { location: `https://feeds.example/${i + 1}` } }
     const loop = harness(hops)
-    expect((await call(loop.handler, { capability: 'longtime:feeds', url: 'https://feeds.example/0' })).status).toBe(403)
+    expect((await call(loop.handler, { capability: 'rss:feeds', url: 'https://feeds.example/0' })).status).toBe(403)
     expect(loop.fetched).toHaveLength(6)
 
     const toPrivate = harness(
       { [FEED_URL]: { status: 301, headers: { location: 'http://metadata.internal/' } } },
       { addresses: { 'metadata.internal': ['169.254.169.254'] } }
     )
-    expect((await call(toPrivate.handler, { capability: 'longtime:feeds', url: FEED_URL })).status).toBe(403)
+    expect((await call(toPrivate.handler, { capability: 'rss:feeds', url: FEED_URL })).status).toBe(403)
     expect(toPrivate.fetched).toEqual([FEED_URL])
   })
 
   test("what the declaration refuses is never fetched, directly or by a redirect (#4872)", async () => {
     const refuse = { hosts: ['patreon.com'], queryNames: ['auth', 'key', 'token'], pathSegments: ['private'] }
-    const caps = { capabilities: { 'longtime:feeds': { ...FEEDS, refuse } } }
+    const caps = { capabilities: { 'rss:feeds': { ...FEEDS, refuse } } }
     const { handler, fetched } = harness({ 'https://feeds.example/ok.xml': { body: RSS } }, caps)
     for (const url of [
       'https://www.patreon.com/rss/x',
@@ -306,18 +306,18 @@ describe('GET /outbound', () => {
       'https://feeds.example/private;v=1/feed.xml',
       'https://feeds.example/a%2Fprivate/feed.xml',
     ]) {
-      const r = await call(handler, { capability: 'longtime:feeds', url })
+      const r = await call(handler, { capability: 'rss:feeds', url })
       expect([url, r.status]).toEqual([url, 403])
     }
     expect(fetched).toEqual([])
     // Near misses are fetched: another host ending in the name, a word in a value, a segment containing it.
     for (const url of ['https://notpatreon.com/ok.xml', 'https://feeds.example/ok.xml?q=token', 'https://feeds.example/privateer/ok.xml']) {
-      await call(handler, { capability: 'longtime:feeds', url })
+      await call(handler, { capability: 'rss:feeds', url })
     }
     expect(fetched).toEqual(['https://notpatreon.com/ok.xml', 'https://feeds.example/ok.xml?q=token', 'https://feeds.example/privateer/ok.xml'])
 
     const redirected = harness({ [FEED_URL]: { status: 302, headers: { location: 'https://feeds.example/x.xml?token=abc' } } }, caps)
-    const r = await call(redirected.handler, { capability: 'longtime:feeds', url: FEED_URL })
+    const r = await call(redirected.handler, { capability: 'rss:feeds', url: FEED_URL })
     expect(r.status).toBe(403)
     expect(redirected.fetched).toEqual([FEED_URL])
   })
@@ -326,48 +326,48 @@ describe('GET /outbound', () => {
     const VICTIM = 'https://victim.example/feed.xml'
     const off = harness(
       { [FEED_URL]: { status: 302, headers: { location: VICTIM } }, [VICTIM]: { body: RSS } },
-      { capabilities: { 'longtime:feeds': { ...FEEDS, host: 'feeds.example' } } }
+      { capabilities: { 'rss:feeds': { ...FEEDS, host: 'feeds.example' } } }
     )
-    expect((await call(off.handler, { capability: 'longtime:feeds', url: FEED_URL })).status).toBe(403)
+    expect((await call(off.handler, { capability: 'rss:feeds', url: FEED_URL })).status).toBe(403)
     expect(off.fetched).toEqual([FEED_URL])
 
     const conditioned = harness(
       { [FEED_URL]: { status: 302, headers: { location: VICTIM } }, [VICTIM]: { body: RSS } },
-      { capabilities: { 'longtime:feeds': { ...FEEDS, access: [{ role: 'public', use: { visible: { field: 'host', op: 'eq', value: 'feeds.example' } } }] } } }
+      { capabilities: { 'rss:feeds': { ...FEEDS, access: [{ role: 'public', use: { visible: { field: 'host', op: 'eq', value: 'feeds.example' } } }] } } }
     )
-    expect((await call(conditioned.handler, { capability: 'longtime:feeds', url: FEED_URL })).status).toBe(403)
+    expect((await call(conditioned.handler, { capability: 'rss:feeds', url: FEED_URL })).status).toBe(403)
     expect(conditioned.fetched).toEqual([FEED_URL])
 
     // Distinct redirectors all pointing at one victim: it is fetched at most perHostPerMinute times.
     const routes: Record<string, Route> = { [VICTIM]: { body: RSS } }
     for (let i = 0; i < 5; i++) routes[`https://r${i}.example/feed.xml`] = { status: 302, headers: { location: VICTIM } }
-    const flood = harness(routes, { capabilities: { 'longtime:feeds': { ...FEEDS, perHostPerMinute: 2 } } })
-    for (let i = 0; i < 5; i++) await call(flood.handler, { capability: 'longtime:feeds', url: `https://r${i}.example/feed.xml` })
+    const flood = harness(routes, { capabilities: { 'rss:feeds': { ...FEEDS, perHostPerMinute: 2 } } })
+    for (let i = 0; i < 5; i++) await call(flood.handler, { capability: 'rss:feeds', url: `https://r${i}.example/feed.xml` })
     expect(flood.fetched.filter((u) => u === VICTIM)).toHaveLength(2)
   })
 
   test('the first URL is judged as it will be fetched, not as typed (0.7.0 re-review m4)', async () => {
     const MEMBERS = 'https://feeds.example/members.xml'
-    const rule = { 'longtime:feeds': { ...FEEDS, access: [{ role: 'public', use: { visible: { field: 'url', op: 'neq', value: MEMBERS } } }] } }
+    const rule = { 'rss:feeds': { ...FEEDS, access: [{ role: 'public', use: { visible: { field: 'url', op: 'neq', value: MEMBERS } } }] } }
     const { handler, fetched } = harness({ [MEMBERS]: { body: RSS } }, { capabilities: rule })
-    expect((await call(handler, { capability: 'longtime:feeds', url: 'https://FEEDS.example/./members.xml' })).status).toBe(404)
+    expect((await call(handler, { capability: 'rss:feeds', url: 'https://FEEDS.example/./members.xml' })).status).toBe(404)
     expect(fetched).toEqual([])
   })
 
   test('the size cap, the upstream status, and the capability host', async () => {
-    const small = harness({ [FEED_URL]: { body: RSS + ' '.repeat(100) } }, { capabilities: { 'longtime:feeds': { ...FEEDS, maxBytes: 50 } } })
-    expect((await call(small.handler, { capability: 'longtime:feeds', url: FEED_URL })).status).toBe(413)
+    const small = harness({ [FEED_URL]: { body: RSS + ' '.repeat(100) } }, { capabilities: { 'rss:feeds': { ...FEEDS, maxBytes: 50 } } })
+    expect((await call(small.handler, { capability: 'rss:feeds', url: FEED_URL })).status).toBe(413)
     const gone = harness({ [FEED_URL]: { status: 410, body: 'gone' } })
-    expect((await call(gone.handler, { capability: 'longtime:feeds', url: FEED_URL })).status).toBe(502)
-    const pinned = harness({ [FEED_URL]: { body: RSS } }, { capabilities: { 'longtime:feeds': { ...FEEDS, host: 'other.example' } } })
-    expect((await call(pinned.handler, { capability: 'longtime:feeds', url: FEED_URL })).status).toBe(403)
+    expect((await call(gone.handler, { capability: 'rss:feeds', url: FEED_URL })).status).toBe(502)
+    const pinned = harness({ [FEED_URL]: { body: RSS } }, { capabilities: { 'rss:feeds': { ...FEEDS, host: 'other.example' } } })
+    expect((await call(pinned.handler, { capability: 'rss:feeds', url: FEED_URL })).status).toBe(403)
     expect(pinned.fetched).toEqual([])
   })
 
   test('each target host is asked at most perHostPerMinute times', async () => {
-    const { handler, fetched } = harness({ [FEED_URL]: { body: RSS } }, { capabilities: { 'longtime:feeds': { ...FEEDS, perHostPerMinute: 2 } } })
+    const { handler, fetched } = harness({ [FEED_URL]: { body: RSS } }, { capabilities: { 'rss:feeds': { ...FEEDS, perHostPerMinute: 2 } } })
     const statuses = []
-    for (let i = 0; i < 3; i++) statuses.push((await call(handler, { capability: 'longtime:feeds', url: FEED_URL })).status)
+    for (let i = 0; i < 3; i++) statuses.push((await call(handler, { capability: 'rss:feeds', url: FEED_URL })).status)
     expect(statuses).toEqual([200, 200, 429])
     expect(fetched).toHaveLength(2)
   })
@@ -375,8 +375,8 @@ describe('GET /outbound', () => {
   test('one capability and one url, as strings', async () => {
     const { handler } = harness({})
     expect((await call(handler, { url: FEED_URL })).status).toBe(400)
-    expect((await call(handler, { capability: 'longtime:feeds', url: [FEED_URL, FEED_URL] })).status).toBe(400)
-    expect((await call(handler, { capability: 'longtime:feeds', url: 'not a url' })).status).toBe(400)
+    expect((await call(handler, { capability: 'rss:feeds', url: [FEED_URL, FEED_URL] })).status).toBe(400)
+    expect((await call(handler, { capability: 'rss:feeds', url: 'not a url' })).status).toBe(400)
   })
 })
 

@@ -678,7 +678,7 @@ CORS header. Declare what your site may have the host fetch:
 
 ```json
 "capabilities": {
-  "longtime:feeds": {
+  "rss:feeds": {
     "kind": "outbound",
     "accept": ["rss", "atom"],
     "maxBytes": 15000000,
@@ -689,7 +689,7 @@ CORS header. Declare what your site may have the host fetch:
 ```
 
 Your site then calls
-`GET /outbound?capability=longtime:feeds&url=<the feed's URL>`.
+`GET /outbound?capability=rss:feeds&url=<the feed's URL>`.
 - **Who:** whoever `access` admits. `public` is everyone, signed in or not.
   Without an `access` rule, nobody.
 - **What it fetches:**

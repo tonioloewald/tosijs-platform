@@ -36,12 +36,12 @@
   <meta property="og:description" content="Stand up a host on a blank Firebase project, claim it, write a manifest and install it." />
   <meta property="og:url" content="https://service-compris.tosijs.net/BETA/" />
   <meta name="twitter:card" content="summary" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Getting started","description":"Stand up a host on a blank Firebase project, claim it, write a manifest and install it.","url":"https://service-compris.tosijs.net/BETA/","inLanguage":"en","dateModified":"2026-12-08T23:14:54+02:00","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Getting started","description":"Stand up a host on a blank Firebase project, claim it, write a manifest and install it.","url":"https://service-compris.tosijs.net/BETA/","inLanguage":"en","dateModified":"2026-12-09T07:13:52.247Z","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
   <link rel="icon" href="service-compris.png" />
 <script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="no-code"</script>
 </head>
 <body>
-  <tosi-doc-system docs="docs.json?v=c2311cf0e8a0" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
+  <tosi-doc-system docs="docs.json?v=80244b2229a7" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
   <article class="doc-content" data-doc="BETA.md">
 <!--{"title": "Getting started", "pin": "top", "order": 1, "description": "Stand up a host on a blank Firebase project, claim it, write a manifest and install it."}-->
 
@@ -739,7 +739,7 @@ cannot turn a collection into a storage area or back.</p>
 <p>A web app that reads RSS or Atom feeds needs a server: most feed hosts send no
 CORS header. Declare what your site may have the host fetch:</p>
 <pre><code class="language-json" data-highlighted><span class="token property">"capabilities"</span><span class="token operator">:</span> <span class="token punctuation">{</span>
-  <span class="token property">"longtime:feeds"</span><span class="token operator">:</span> <span class="token punctuation">{</span>
+  <span class="token property">"rss:feeds"</span><span class="token operator">:</span> <span class="token punctuation">{</span>
     <span class="token property">"kind"</span><span class="token operator">:</span> <span class="token string">"outbound"</span><span class="token punctuation">,</span>
     <span class="token property">"accept"</span><span class="token operator">:</span> <span class="token punctuation">[</span><span class="token string">"rss"</span><span class="token punctuation">,</span> <span class="token string">"atom"</span><span class="token punctuation">]</span><span class="token punctuation">,</span>
     <span class="token property">"maxBytes"</span><span class="token operator">:</span> <span class="token number">15000000</span><span class="token punctuation">,</span>
@@ -749,7 +749,7 @@ CORS header. Declare what your site may have the host fetch:</p>
 <span class="token punctuation">}</span>
 </code></pre>
 <p>Your site then calls
-<code>GET /outbound?capability=longtime:feeds&amp;url=&lt;the feed&#39;s URL&gt;</code>.</p>
+<code>GET /outbound?capability=rss:feeds&amp;url=&lt;the feed&#39;s URL&gt;</code>.</p>
 <ul>
 <li><strong>Who:</strong> whoever <code>access</code> admits. <code>public</code> is everyone, signed in or not.
 Without an <code>access</code> rule, nobody.</li>

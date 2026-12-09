@@ -2,10 +2,10 @@
  * The `outbound` capability's READ form (#4841): what an installed library may
  * have the host fetch for anyone it names, and under which limits.
  *
- * A web app reading podcast feeds needs a server: most feed hosts send no CORS
+ * A web app reading RSS or Atom feeds needs a server: most feed hosts send no CORS
  * header. Its manifest declares
  *
- *   "longtime:feeds": {
+ *   "rss:feeds": {
  *     "kind": "outbound",
  *     "accept": ["rss", "atom"],
  *     "maxBytes": 15000000,
