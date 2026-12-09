@@ -205,7 +205,7 @@ function wireReviewPack() {
     let text
     try {
       text = await fetch('/install?action=review&request=' + encodeURIComponent(REQUEST), { headers: { Authorization: 'Bearer ' + idToken } }).then((r) => {
-        if (!r.ok) throw new Error(r.status === 403 ? 'not a configurator' : 'the request is no longer pending')
+        if (!r.ok) throw new Error(r.status === 403 ? "this sign-in can't read it" : 'the request is no longer pending')
         return r.text()
       })
       await navigator.clipboard.writeText(text)

@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://service-compris.tosijs.net/</loc><lastmod>2026-12-08T23:14:54+02:00</lastmod></url>
-  <url><loc>https://service-compris.tosijs.net/BETA/</loc><lastmod>2026-12-09T07:13:52.247Z</lastmod></url>
+  <url><loc>https://service-compris.tosijs.net/BETA/</loc><lastmod>2026-12-09T07:26:07.305Z</lastmod></url>
   <url><loc>https://service-compris.tosijs.net/CLOUD_FUNCTIONS/</loc><lastmod>2026-12-05T09:54:15+02:00</lastmod></url>
   <url><loc>https://service-compris.tosijs.net/ESM_MODULES/</loc><lastmod>2026-12-05T09:54:15+02:00</lastmod></url>
   <url><loc>https://service-compris.tosijs.net/GEN_ENDPOINT/</loc><lastmod>2026-12-05T09:54:15+02:00</lastmod></url>
   <url><loc>https://service-compris.tosijs.net/PREFETCH/</loc><lastmod>2026-12-05T09:54:15+02:00</lastmod></url>
   <url><loc>https://service-compris.tosijs.net/SCHEMA_VALIDATION/</loc><lastmod>2026-12-05T09:54:15+02:00</lastmod></url>
   <url><loc>https://service-compris.tosijs.net/STORED_ENDPOINT/</loc><lastmod>2026-12-05T09:54:15+02:00</lastmod></url>
-  <url><loc>https://service-compris.tosijs.net/CHANGELOG/</loc><lastmod>2026-12-08T23:59:18+02:00</lastmod></url>
-  <url><loc>https://service-compris.tosijs.net/DECISIONS/</loc><lastmod>2026-12-08T23:36:08+02:00</lastmod></url>
+  <url><loc>https://service-compris.tosijs.net/CHANGELOG/</loc><lastmod>2026-12-09T07:26:07.306Z</lastmod></url>
+  <url><loc>https://service-compris.tosijs.net/DECISIONS/</loc><lastmod>2026-12-09T07:26:07.306Z</lastmod></url>
 </urlset>

@@ -207,7 +207,7 @@ export function decideMint(input: MintInput): MintDecision {
         // Attenuation: you cannot delegate what you do not hold. Checked at
         // mint for a clear error; enforced again at every request, which is
         // the check that actually matters.
-        fail(`you do not hold "${role}", so you cannot delegate it`)
+        fail(`a token from this sign-in can't carry "${role}"`) // never which roles it holds (#5061)
       }
     }
   }

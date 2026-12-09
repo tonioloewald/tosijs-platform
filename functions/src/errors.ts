@@ -19,8 +19,23 @@
  * `not-found` is returned both for a document that is missing and for one the
  * caller may not see. That is deliberate: a distinct code for "exists but
  * forbidden" would re-create, in the body, exactly the enumeration the 404
- * exists to prevent. Post-authorization refusals are specific, because by then
- * the caller has already proved access and the information is theirs.
+ * exists to prevent.
+ *
+ * ## Answers never expose the rules (D34, #5061)
+ *
+ * The owner, 2026-12-09: "the key principle is not to expose our security
+ * rules to someone who is violating them". So:
+ *
+ * - a caller who may not do something gets the endpoint's one ordinary
+ *   refusal, whatever the reason. A refusal a privilege causes looks like any
+ *   other, never a distinct, privilege-shaped answer;
+ * - no answer names a role, says which account holds one, says which rule
+ *   refused, tells a caller whether an address has an account or a thing
+ *   exists, names the host's configuration, or passes on an internal error;
+ * - a caller who is allowed gets the stable code and what it can act on: an
+ *   expired code, a limit it can meet, a field to fix in its own data.
+ *
+ * Which rule, role or failure it was goes to the server's log.
  */
 
 import type { Response } from 'express'

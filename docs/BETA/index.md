@@ -837,7 +837,9 @@ await post({ action: 'approve', key })   // → { approved: true }; or { code: "
   approve or end sessions, since approving would make a scoped token a whole
   session. Nor can an account holding a role on the host (owner, configurator…):
   the role would go with the session to whatever screen showed the code. Sign
-  in on that device yourself instead.
+  in on that device yourself instead. Both get the same plain `403 forbidden`,
+  which doesn't say why: an answer never tells a client which accounts hold
+  roles.
 - **Your approve screen is the defence against phishing.** A hostile site can
   show a genuine pairing QR. Show `requester.device` and the time, say "only
   approve a sign-in you just started, on a screen in front of you", and approve
@@ -874,9 +876,10 @@ true }`, with the person's ID token, answers `{ deleted: true }`:
 
 - **A person's sign-in, never an agent's token.** An account holding a role
   on the host (owner, configurator…) keeps what gives the role, its role
-  document and the sign-in it names, and loses everything else; the answer is
-  `{ deleted: true, kept: ["roles"] }`, so the app can say the sign-in stays.
-  A host can't lose its owner this way.
+  document and the sign-in it names, and loses everything else. The answer is
+  `{ deleted: true }` either way, since saying a role was kept would point at
+  the account. Its sessions end either way too, so the app signs out as it
+  would after any deletion. A host can't lose its owner this way.
 - **`confirm: true`** is required: it can't be undone.
 - **Finishing a partial run:** if it stops partway (500), sign in again and
   delete again. What is gone stays gone.
@@ -928,7 +931,8 @@ A whole working example, with its tests, is `functions/src/procedures/procedures
 
 - **Calling one:** `POST <functions base>/run/<namespace:name>` with the input
   as a JSON body. The answer is what the procedure returned: 404 if no such
-  procedure is installed, 403 if its `invoke` doesn't admit you, 400 if the body
+  procedure is installed or its `invoke` doesn't admit you (one answer, so a
+  caller can't tell which exist or who may call them), 400 if the body
   isn't what it takes, 422 if it failed (a payload that didn't verify, fuel
   exhausted), 503 if a capability couldn't finish (retry).
 - **The source:** at most 8 KB. The last function is the entry, called with

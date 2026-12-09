@@ -159,7 +159,7 @@ describe('POST /signin { action: "delete-account" }', () => {
   test('an account holding a role loses its records and keeps what gives the role (the owner, #4982)', async () => {
     const h = await harness()
     const r = await h.call({ action: 'delete-account', confirm: true }, { uid: 'uid-a', roles: ['owner'] })
-    expect(r).toEqual({ status: 200, body: { deleted: true, kept: ['roles'] } })
+    expect(r).toEqual({ status: 200, body: { deleted: true } }) // never says a role was kept (#5061)
     // Sessions ended, records gone, the sign-in kept.
     expect(h.calls).toEqual(['end uid-a'])
     expect(await exists(h.store, 'shop:library/a1')).toBe(false)

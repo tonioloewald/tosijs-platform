@@ -1074,8 +1074,20 @@ Board: #4840.
   Separately, **fresh** means proven within the last few minutes, for the acts that change
   authority. A custom token the platform mints records how and when it was earned in claims of its
   own, as `tosijs_minted_at` does, since Firebase calls every one `custom`. A role the request
-  can't act with is withheld, not lost, and the platform says which and why, so an app can ask for
-  the stronger sign-in.
+  can't act with is withheld, not lost. The answer names only the level needed
+  (`requires: {level}`), so an app can ask for the stronger sign-in; never the role.
+- **Answers never expose the rules** (#5061; owner, 2026-12-09: "the key principle is not to
+  expose our security rules to someone who is violating them"). No answer, error or success,
+  message or field, names a role, says which account holds one, says which rule refused, tells a
+  caller whether an address has an account or a thing exists, names the host's configuration, or
+  passes on an internal error. A caller who may not do something gets the endpoint's one ordinary
+  refusal whatever the reason: a refusal a privilege causes looks like any other, since a distinct
+  answer would tell a client holding a stolen session which accounts are privileged. A caller who
+  is allowed gets the stable code and what it can act on. Which role, rule or failure it was goes
+  to the server's log and the owner's own tools. An app's strings are public, and naming a role
+  in one points at the privileged account. The documentation still describes the rules: it is the
+  answers to a caller that keep quiet. This replaces errors.ts's earlier policy that refusals
+  after authorization are specific.
 - **What a person owns is for the rules to say, not the platform.** Whether a post belongs to its
   author or to the site, or a library to a household, is a manifest's call: its `account`
   declaration, its access rules, its procedures. The platform has no opinion, and removes only

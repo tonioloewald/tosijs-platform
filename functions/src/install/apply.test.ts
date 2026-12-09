@@ -82,9 +82,9 @@ describe('authority', () => {
         principal: { uid: 'u', roles: [role] },
       })
       expect(d).toMatchObject({ status: 'refused' })
-      expect((d as { problems: string[] }).problems.join()).toContain(
-        'configurator'
-      )
+      // Refused without naming the role it would take (#5061).
+      expect((d as { problems: string[] }).problems.join()).toContain("can't install")
+      expect((d as { problems: string[] }).problems.join()).not.toContain('configurator')
     }
   })
 

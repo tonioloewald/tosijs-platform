@@ -10,7 +10,7 @@ import { describe, test, expect } from 'bun:test'
 import type { HttpRequest, HttpResponse } from './http'
 import type { IdentityProvider } from './identity'
 import { MemoryStore } from './collections/store'
-import { signinHandler } from './signin'
+import { NOT_THIS_SIGNIN, signinHandler } from './signin'
 import { PAIRING_MAX_WRONG_PER_HOUR, PAIRING_TTL_MS, deviceOf, newCode, normaliseCode } from './pairing'
 
 describe('codes and devices', () => {
@@ -169,17 +169,19 @@ describe('POST /signin: pairing', () => {
     expect((await h.call({ action: 'inspect', key })).status).toBe(401)
     const agent = await h.call({ action: 'approve', key }, { uid: 'uid-ada', token: true })
     expect(agent.status).toBe(403)
-    expect(String(agent.body.message)).toContain("agent's token")
+    expect(agent.body.message).toBe(NOT_THIS_SIGNIN)
   })
 
-  test('an account holding a role on the host can\'t inspect or approve a pairing (0.8.0 review m10)', async () => {
+  test('an account holding a role on the host can\'t inspect or approve a pairing (0.8.0 review m10), and the refusal doesn\'t say why (#5061)', async () => {
     const h = harness()
     const { key, redeem } = (await h.call({ action: 'pair' })).body as Record<string, string>
+    const agent = await h.call({ action: 'approve', key }, { uid: 'uid-ada', token: true })
     const owner = { uid: 'uid-owner', roles: ['owner'] }
     for (const action of ['inspect', 'approve']) {
       const r = await h.call({ action, key }, owner)
-      expect(r.status).toBe(403)
-      expect(String(r.body.message)).toContain('owner')
+      // Exactly what an agent's token gets: no privilege-shaped answer.
+      expect([r.status, r.body]).toEqual([agent.status, agent.body])
+      expect(JSON.stringify(r.body)).not.toMatch(/owner|role/i)
     }
     expect((await h.call({ action: 'redeem', key, redeem })).status).toBe(202)
   })

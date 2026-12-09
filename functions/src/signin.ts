@@ -55,7 +55,8 @@
  * deletes the account itself. A person only. An account holding a role on the
  * host keeps what gives the role, its role document and the sign-in it names,
  * and loses everything else (the owner, #4982: "delete everything except the
- * stuff that gives me roles"): the answer is { deleted: true, kept: ["roles"] }.
+ * stuff that gives me roles"). The answer is { deleted: true } either way: an
+ * answer never says an account holds a role (D34, #5061); the log does.
  * If it fails partway, signing in again and deleting again finishes it.
  */
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'crypto'
@@ -216,6 +217,14 @@ const PAIRING_ACTIONS = ['pair', 'inspect', 'approve', 'redeem']
 /** Pairings one client may start a minute: each is a write, and nobody needs more. */
 const PAIRS_PER_MINUTE = { windowMs: 60_000, maxRequests: 10 }
 
+/**
+ * The one refusal for a sign-in that may not approve a pairing, end sessions
+ * or delete an account: an agent's token, or (approving) an account holding a
+ * role. One answer, so it never tells a client which accounts are privileged
+ * (D34, #5061). Which it was goes to the log.
+ */
+export const NOT_THIS_SIGNIN = "this sign-in can't do that: sign in as yourself, on the device you're using"
+
 export function signinHandler(deps: SigninDeps): Handler {
   const pairing = signinPairing(deps)
   return async (req, res) => {
@@ -233,7 +242,9 @@ export function signinHandler(deps: SigninDeps): Handler {
     const sender = deps.sender()
     const provider = deps.identity()
     if (!sender || !provider.signInByEmail) {
-      fail(res, 404, 'not-found', `email sign-in is not set up on this host (${!sender ? 'no EMAIL_SENDER' : 'its identity provider cannot mint tokens'})`)
+      // Why goes to the log, not to an unsigned caller (#5061).
+      log.warn(`signin: email sign-in is off (${!sender ? 'no EMAIL_SENDER' : 'the identity provider cannot mint tokens'})`)
+      fail(res, 404, 'not-found', 'email sign-in is not available on this host')
       return
     }
     const email = normaliseEmail(rawEmail)
@@ -350,7 +361,8 @@ function signinPairing(deps: SigninDeps) {
       return null
     }
     if (who.token) {
-      fail(res, 403, 'forbidden', "an agent's token cannot approve a sign-in, end sessions or delete an account; sign in as yourself")
+      log.info(`signin: an agent's token was refused for account ${uid}`)
+      fail(res, 403, 'forbidden', NOT_THIS_SIGNIN)
       return null
     }
     return { uid, roles: [...who.roles] }
@@ -377,7 +389,7 @@ function signinPairing(deps: SigninDeps) {
 
     if (action === 'delete-account') {
       if (!provider.deleteUser || !provider.endSessions) {
-        fail(res, 404, 'not-found', "deleting an account is not set up on this host (its identity provider can't)")
+        fail(res, 404, 'not-found', 'deleting an account is not available on this host')
         return
       }
       if (body.confirm !== true) {
@@ -404,7 +416,8 @@ function signinPairing(deps: SigninDeps) {
       }
       if (keepsRoles) {
         log.info(`signin: account ${me.uid}'s records deleted (${rows} rows); its roles and sign-in kept`)
-        res.status(200).json({ deleted: true, kept: ['roles'] })
+        // The same answer as any deletion: naming the role would point at the account (#5061).
+        res.status(200).json({ deleted: true })
         return
       }
       await provider.deleteUser(me.uid)
@@ -415,7 +428,7 @@ function signinPairing(deps: SigninDeps) {
 
     if (action === 'end-all') {
       if (!provider.endSessions) {
-        fail(res, 404, 'not-found', "ending sessions is not set up on this host (its identity provider can't)")
+        fail(res, 404, 'not-found', 'ending sessions is not available on this host')
         return
       }
       const uid = await person(req, res)
@@ -431,7 +444,8 @@ function signinPairing(deps: SigninDeps) {
     }
 
     if (!deps.pairPage || !provider.tokenFor) {
-      fail(res, 404, 'not-found', `signing in by pairing is not set up on this host (${!deps.pairPage ? (deps.pairPageProblem ?? 'no SIGNIN_PAIR_PAGE') : 'its identity provider cannot mint tokens'})`)
+      log.warn(`signin: pairing is off (${!deps.pairPage ? (deps.pairPageProblem ?? 'no SIGNIN_PAIR_PAGE') : 'the identity provider cannot mint tokens'})`)
+      fail(res, 404, 'not-found', 'signing in by pairing is not available on this host')
       return
     }
 
@@ -457,9 +471,12 @@ function signinPairing(deps: SigninDeps) {
       // A role holder's session carries the role: approving a QR sign-in would
       // hand it to whatever screen showed the code, and a phishing site can
       // show a genuine one (0.8.0 review m10; the owner's decision).
+      // The same refusal as an agent's token gets: a privilege-shaped answer
+      // would tell a client which accounts hold roles (D34, #5061).
       const held = me.roles.filter((r) => r !== 'public')
       if (held.length) {
-        fail(res, 403, 'forbidden', `this account holds ${held.join(', ')} on this host, which would go with the session: sign in on that device yourself instead`)
+        log.info(`signin: ${action} refused for account ${me.uid}: it holds ${held.join(', ')}`)
+        fail(res, 403, 'forbidden', NOT_THIS_SIGNIN)
         return
       }
       const uid = me.uid

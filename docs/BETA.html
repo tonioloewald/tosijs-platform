@@ -36,12 +36,12 @@
   <meta property="og:description" content="Stand up a host on a blank Firebase project, claim it, write a manifest and install it." />
   <meta property="og:url" content="https://service-compris.tosijs.net/BETA/" />
   <meta name="twitter:card" content="summary" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Getting started","description":"Stand up a host on a blank Firebase project, claim it, write a manifest and install it.","url":"https://service-compris.tosijs.net/BETA/","inLanguage":"en","dateModified":"2026-12-09T07:13:52.247Z","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Getting started","description":"Stand up a host on a blank Firebase project, claim it, write a manifest and install it.","url":"https://service-compris.tosijs.net/BETA/","inLanguage":"en","dateModified":"2026-12-09T07:26:07.305Z","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
   <link rel="icon" href="service-compris.png" />
 <script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="no-code"</script>
 </head>
 <body>
-  <tosi-doc-system docs="docs.json?v=80244b2229a7" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
+  <tosi-doc-system docs="docs.json?v=c0aed0779114" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
   <article class="doc-content" data-doc="BETA.md">
 <!--{"title": "Getting started", "pin": "top", "order": 1, "description": "Stand up a host on a blank Firebase project, claim it, write a manifest and install it."}-->
 
@@ -899,7 +899,9 @@ minute.</li>
 approve or end sessions, since approving would make a scoped token a whole
 session. Nor can an account holding a role on the host (owner, configurator…):
 the role would go with the session to whatever screen showed the code. Sign
-in on that device yourself instead.</li>
+in on that device yourself instead. Both get the same plain <code>403 forbidden</code>,
+which doesn&#39;t say why: an answer never tells a client which accounts hold
+roles.</li>
 <li><strong>Your approve screen is the defence against phishing.</strong> A hostile site can
 show a genuine pairing QR. Show <code>requester.device</code> and the time, say &quot;only
 approve a sign-in you just started, on a screen in front of you&quot;, and approve
@@ -937,9 +939,10 @@ granted, and the store&#39;s later notifications for it find no account;</li>
 <ul>
 <li><strong>A person&#39;s sign-in, never an agent&#39;s token.</strong> An account holding a role
 on the host (owner, configurator…) keeps what gives the role, its role
-document and the sign-in it names, and loses everything else; the answer is
-<code>{ deleted: true, kept: [&quot;roles&quot;] }</code>, so the app can say the sign-in stays.
-A host can&#39;t lose its owner this way.</li>
+document and the sign-in it names, and loses everything else. The answer is
+<code>{ deleted: true }</code> either way, since saying a role was kept would point at
+the account. Its sessions end either way too, so the app signs out as it
+would after any deletion. A host can&#39;t lose its owner this way.</li>
 <li><strong><code>confirm: true</code></strong> is required: it can&#39;t be undone.</li>
 <li><strong>Finishing a partial run:</strong> if it stops partway (500), sign in again and
 delete again. What is gone stays gone.</li>
@@ -986,7 +989,8 @@ app&#39;s rules written as a procedure instead of a deployed function.</p>
 <ul>
 <li><strong>Calling one:</strong> <code>POST &lt;functions base&gt;/run/&lt;namespace:name&gt;</code> with the input
 as a JSON body. The answer is what the procedure returned: 404 if no such
-procedure is installed, 403 if its <code>invoke</code> doesn&#39;t admit you, 400 if the body
+procedure is installed or its <code>invoke</code> doesn&#39;t admit you (one answer, so a
+caller can&#39;t tell which exist or who may call them), 400 if the body
 isn&#39;t what it takes, 422 if it failed (a payload that didn&#39;t verify, fuel
 exhausted), 503 if a capability couldn&#39;t finish (retry).</li>
 <li><strong>The source:</strong> at most 8 KB. The last function is the entry, called with

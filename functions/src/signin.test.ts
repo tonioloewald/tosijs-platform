@@ -175,6 +175,25 @@ describe('POST /signin', () => {
     expect(signedIn).toEqual([])
   })
 
+  test('send answers the same whether or not the address has an account: it never asks the identity provider (#5061)', async () => {
+    const asked: string[] = []
+    const recorded = (name: string) => async () => {
+      asked.push(name)
+      throw new Error(`send asked the identity provider: ${name}`)
+    }
+    const provider = Object.fromEntries(
+      ['verifyIdToken', 'customClaims', 'setCustomClaims', 'webConfig', 'signInByEmail', 'tokenFor', 'endSessions', 'deleteUser'].map((name) => [name, recorded(name)])
+    ) as unknown as IdentityProvider
+    const outbox: EmailMessage[] = []
+    const handler = signinHandler({ store: new MemoryStore(), sender: () => ({ name: 'stub', send: async (m) => void outbox.push(m) }), identity: () => provider })
+    const known = await call(handler, { action: 'send', email: 'has-an-account@example.test' })
+    const unknown = await call(handler, { action: 'send', email: 'nobody@example.test' })
+    expect([known.status, known.body]).toEqual([200, { sent: true, expiresInSeconds: 300 }])
+    expect([unknown.status, unknown.body]).toEqual([known.status, known.body])
+    expect(asked).toEqual([])
+    expect(outbox).toHaveLength(2)
+  })
+
   test('the sixth code in an hour is refused', async () => {
     const { handler, outbox } = harness()
     for (let i = 0; i < MAX_SENDS_PER_HOUR; i++) expect((await call(handler, { action: 'send', email: 'ada@example.test' })).status).toBe(200)
@@ -194,7 +213,8 @@ describe('POST /signin', () => {
       const { handler, outbox } = harness(setup)
       const r = await call(handler, { action: 'send', email: 'ada@example.test' })
       expect(r.status).toBe(404)
-      expect(String((r.body as { message: string }).message)).toContain('not set up')
+      // Off, and not why: the reason names the host's configuration (#5061).
+      expect((r.body as { message: string }).message).toBe('email sign-in is not available on this host')
       expect(outbox).toEqual([])
     }
   })

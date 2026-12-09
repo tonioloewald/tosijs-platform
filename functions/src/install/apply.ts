@@ -318,7 +318,7 @@ export function decideInstall(input: InstallInput): InstallDecision {
   if (!principal.roles.includes('configurator')) {
     return {
       status: 'refused',
-      problems: ['installing requires the `configurator` role'],
+      problems: ["this sign-in can't install on this host"],
     }
   }
 
@@ -440,7 +440,7 @@ export function decideRevoke(
   if (!principal.roles.includes('configurator')) {
     return {
       status: 'refused',
-      problems: ['revoking requires the `configurator` role'],
+      problems: ["this sign-in can't revoke on this host"],
     }
   }
   return {

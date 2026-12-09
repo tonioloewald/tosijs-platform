@@ -39,6 +39,15 @@ const SIMPLE_URL_CHECK = /^https?:\/\/[^\s]+$/
 /** A cached record is one document (Firestore's limit is 1 MiB). */
 const MAX_RESPONSE_BYTES = 1_000_000
 
+/** A URL's host for the log (never its path or query), or a placeholder. */
+const hostOf = (url: string): string => {
+  try {
+    return new URL(url).host
+  } catch {
+    return 'an unparseable URL'
+  }
+}
+
 /**
  * Store a fetched response, or decide to answer it uncached. Under 1 MB of
  * JSON can still be over 1 MiB as a document (a short number is 8 bytes
@@ -101,7 +110,7 @@ export const handleCachedQuery: Handler = async (req, res) => {
 
   const { roles } = await getUserRoles(req)
   if (!roles.some((role) => role !== 'public')) {
-    fail(res, 403, 'forbidden', 'cachedQuery needs a signed-in role')
+    fail(res, 403, 'forbidden', "this sign-in can't use cachedQuery")
     return
   }
 
@@ -129,17 +138,17 @@ export const handleCachedQuery: Handler = async (req, res) => {
   try {
     fetchResponse = await fetchPublic(url)
   } catch (error) {
+    // Why goes to the log, never the answer: the egress rules are security
+    // rules, and a fetch error is internal (D34, #5061).
     if (error instanceof EgressRefused) {
-      fail(res, 400, 'bad-request', `refused: ${error.message}`)
+      log.info(`cachedQuery: refused ${hostOf(url)}: ${error.message}`)
+      fail(res, 400, 'bad-request', "that URL can't be fetched")
       return
     }
     // 3. Network/DNS/Fetch Error
     // Use 503 (Service Unavailable) for issues reaching the external service
-    const errorMessage =
-      error instanceof Error ? error.message : 'Unknown fetch error.'
-    res
-      .status(503)
-      .json({ message: `Failed to connect to external URL: ${errorMessage}` })
+    log.warn(`cachedQuery: could not reach ${hostOf(url)} (${error instanceof Error ? error.message : typeof error})`)
+    res.status(503).json({ message: 'the URL could not be reached' })
     return
   }
 

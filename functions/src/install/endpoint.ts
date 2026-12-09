@@ -301,7 +301,7 @@ async function handleProposal(
   // configurator: the link alone shows nothing of what it would install.
   if (req.method === 'GET' && action === 'review') {
     if (!userRoles.roles.includes(ROLES.configurator)) {
-      fail(response, 403, 'forbidden', 'reading an install request requires the `configurator` role')
+      fail(response, 403, 'forbidden', "this sign-in can't read install requests on this host")
       return true
     }
     const proposal = await readProposal(requestId)
@@ -386,7 +386,7 @@ async function handleProposal(
   }
 
   if (!userRoles.roles.includes(ROLES.configurator)) {
-    fail(response, 403, 'forbidden', 'installing requires the `configurator` role')
+    fail(response, 403, 'forbidden', "this sign-in can't install on this host")
     return true
   }
   const user = await getUser(req)
@@ -487,7 +487,7 @@ export const handleInstall: Handler = async (request, response: Response) => {
     // Checked here so the HTTP status is honest, and again inside
     // `decideInstall` so the invariant holds for every caller of the decision,
     // including tests and any future non-HTTP path.
-    fail(response, 403, 'forbidden', 'installing requires the `configurator` role')
+    fail(response, 403, 'forbidden', "this sign-in can't install on this host")
     return
   }
   // The uid comes from the TOKEN, never from the role document. A role

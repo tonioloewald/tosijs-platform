@@ -998,7 +998,9 @@ await post({ action: 'approve', key })   // → { approved: true }; or { code: "
   approve or end sessions, since approving would make a scoped token a whole
   session. Nor can an account holding a role on the host (owner, configurator…):
   the role would go with the session to whatever screen showed the code. Sign
-  in on that device yourself instead.
+  in on that device yourself instead. Both get the same plain `403 forbidden`,
+  which doesn't say why: an answer never tells a client which accounts hold
+  roles.
 - **Your approve screen is the defence against phishing.** A hostile site can
   show a genuine pairing QR. Show `requester.device` and the time, say "only
   approve a sign-in you just started, on a screen in front of you", and approve
@@ -1035,9 +1037,10 @@ true }`, with the person's ID token, answers `{ deleted: true }`:
 
 - **A person's sign-in, never an agent's token.** An account holding a role
   on the host (owner, configurator…) keeps what gives the role, its role
-  document and the sign-in it names, and loses everything else; the answer is
-  `{ deleted: true, kept: ["roles"] }`, so the app can say the sign-in stays.
-  A host can't lose its owner this way.
+  document and the sign-in it names, and loses everything else. The answer is
+  `{ deleted: true }` either way, since saying a role was kept would point at
+  the account. Its sessions end either way too, so the app signs out as it
+  would after any deletion. A host can't lose its owner this way.
 - **`confirm: true`** is required: it can't be undone.
 - **Finishing a partial run:** if it stops partway (500), sign in again and
   delete again. What is gone stays gone.
@@ -1089,7 +1092,8 @@ A whole working example, with its tests, is `functions/src/procedures/procedures
 
 - **Calling one:** `POST <functions base>/run/<namespace:name>` with the input
   as a JSON body. The answer is what the procedure returned: 404 if no such
-  procedure is installed, 403 if its `invoke` doesn't admit you, 400 if the body
+  procedure is installed or its `invoke` doesn't admit you (one answer, so a
+  caller can't tell which exist or who may call them), 400 if the body
   isn't what it takes, 422 if it failed (a payload that didn't verify, fuel
   exhausted), 503 if a capability couldn't finish (retry).
 - **The source:** at most 8 KB. The last function is the entry, called with
@@ -2822,7 +2826,39 @@ Source: https://service-compris.tosijs.net/STORED_ENDPOINT/
 
 # Changelog
 
-## 0.8.1 — 2026-12-08
+## Unreleased
+
+**Answers never expose the rules** (D34, #5061). The owner: "the key principle
+is not to expose our security rules to someone who is violating them". A
+caller who may not do something gets the endpoint's one ordinary refusal; no
+answer names a role, says who holds one, names the host's configuration or
+passes on an internal error. Which it was goes to the server's log.
+
+### Upgrading a host
+
+- **Action:** deploy. Nothing to configure. No status code a client switches
+  on changes except `/run`'s 403, which becomes the 404 below; the rest is
+  wording, and nothing should switch on a `message`.
+- **`/signin` `delete-account` answers `{ deleted: true }` for every
+  account.** An account holding a role still keeps its role and sign-in, but
+  the answer no longer says so (`kept: ["roles"]` is gone). Its sessions end
+  either way, so an app signs out as after any deletion.
+- **Approving or inspecting a pairing as an account holding a role** gets the
+  same `403 forbidden` as an agent's token does, without naming the roles.
+- **`/run`: a procedure whose `invoke` doesn't admit the caller answers 404**,
+  exactly as one that isn't installed, instead of a 403 listing the roles that
+  may call it. A procedure that can't run (its capabilities not as approved, or
+  it doesn't compile) answers 500 without the reason.
+- **Set-up refusals name no configuration:** `/signin`'s answers for email
+  sign-in, pairing, account deletion and ending sessions when they are off say
+  "not available on this host". The reason (`no EMAIL_SENDER`, `no
+  SIGNIN_PAIR_PAGE`…) is in the server's log.
+- **`/install` and the token mint don't name roles:** "this sign-in can't
+  install on this host", "a token from this sign-in can't carry …".
+  `cachedQuery` says "that URL can't be fetched" or "the URL could not be
+  reached", with the egress rule or fetch error in the log.
+
+
 
 A patch for one failure mode: **a document too big for Firestore now fails
 gracefully, on every store.** Firestore refuses a document over 1 MiB, and any
@@ -5433,8 +5469,20 @@ Board: #4840.
   Separately, **fresh** means proven within the last few minutes, for the acts that change
   authority. A custom token the platform mints records how and when it was earned in claims of its
   own, as `tosijs_minted_at` does, since Firebase calls every one `custom`. A role the request
-  can't act with is withheld, not lost, and the platform says which and why, so an app can ask for
-  the stronger sign-in.
+  can't act with is withheld, not lost. The answer names only the level needed
+  (`requires: {level}`), so an app can ask for the stronger sign-in; never the role.
+- **Answers never expose the rules** (#5061; owner, 2026-12-09: "the key principle is not to
+  expose our security rules to someone who is violating them"). No answer, error or success,
+  message or field, names a role, says which account holds one, says which rule refused, tells a
+  caller whether an address has an account or a thing exists, names the host's configuration, or
+  passes on an internal error. A caller who may not do something gets the endpoint's one ordinary
+  refusal whatever the reason: a refusal a privilege causes looks like any other, since a distinct
+  answer would tell a client holding a stolen session which accounts are privileged. A caller who
+  is allowed gets the stable code and what it can act on. Which role, rule or failure it was goes
+  to the server's log and the owner's own tools. An app's strings are public, and naming a role
+  in one points at the privileged account. The documentation still describes the rules: it is the
+  answers to a caller that keep quiet. This replaces errors.ts's earlier policy that refusals
+  after authorization are specific.
 - **What a person owns is for the rules to say, not the platform.** Whether a post belongs to its
   author or to the site, or a library to a household, is a manifest's call: its `account`
   declaration, its access rules, its procedures. The platform has no opinion, and removes only

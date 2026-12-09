@@ -9,7 +9,8 @@
  * namespace's grant approved (`grant.procedures`), with the capabilities that
  * grant approved; a revoked grant serves nothing.
  *
- * - **404:** no such procedure here. **403:** its `invoke` doesn't admit the caller.
+ * - **404:** no such procedure here, or its `invoke` doesn't admit the caller:
+ *   one answer, so a caller learns neither which exist nor who may call them (#5061).
  * - **400:** the body isn't what the procedure takes (its declared input).
  * - **422:** the procedure failed, with its message: a payload that did not
  *   verify, a policy that raised an error, fuel exhausted.
@@ -98,8 +99,12 @@ export function runHandler(deps: RunDeps): Handler {
     const grant = await grantOf(namespace)
     const live = grant && (grant.status === 'active' || grant.status === 'pending')
     const approved: ProcedureApproval | undefined = live ? grant.procedures?.[approvalName(name)] : undefined
+    // One answer for "not installed" and "not yours to call": a 403 would tell
+    // any caller which procedures exist, and naming who may call one would
+    // tell them which roles to go after (D34, #5061). Like /doc's 404.
+    const noSuchProcedure = () => fail(res, 404, 'not-found', `no procedure "${name}" is installed here`)
     if (!grant || !approved || approved.kind !== 'procedure') {
-      fail(res, 404, 'not-found', `no procedure "${name}" is installed here`)
+      noSuchProcedure()
       return
     }
 
@@ -107,7 +112,7 @@ export function runHandler(deps: RunDeps): Handler {
     const caller: ProcedureCaller = { uid: who.principal?.uid ?? null, roles: [...who.roles] }
     const holds = new Set<string>(['public', ...caller.roles])
     if (!approved.invoke.some(({ role }) => holds.has(role))) {
-      fail(res, 403, 'forbidden', `"${name}" may be called by ${approved.invoke.map((r) => r.role).join(', ')}`)
+      noSuchProcedure()
       return
     }
 
@@ -127,7 +132,7 @@ export function runHandler(deps: RunDeps): Handler {
     const kinds = Object.keys(held)
     if (kinds.length !== approved.capabilities.length || kinds.some((k) => !PROCEDURE_CAPABILITY_KINDS.includes(k))) {
       log.error(`run: ${name} names a capability its grant does not hold as approved`)
-      fail(res, 500, 'internal', `"${name}" cannot run: its capabilities are not as approved`)
+      fail(res, 500, 'internal', `"${name}" can't run on this host right now`)
       return
     }
 
@@ -137,7 +142,7 @@ export function runHandler(deps: RunDeps): Handler {
       ast = compiledProcedure(approved.source, kinds)
     } catch (e) {
       log.error(`run: ${name} (${version}) does not compile`, e)
-      fail(res, 500, 'internal', `"${name}" cannot run: it does not compile on this host`)
+      fail(res, 500, 'internal', `"${name}" can't run on this host right now`)
       return
     }
 

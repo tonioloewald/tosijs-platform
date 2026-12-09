@@ -811,8 +811,14 @@ function f({ input, caller }) {
     expect(String((unverified.body as { message: string }).message)).toContain('did not verify')
     expect((await call(handler, { method: 'GET' })).status).toBe(403)
 
+    // Not the caller's to call answers exactly as not installed: no 403 that
+    // says it exists, no list of the roles that may (#5061).
     const adminsOnly = await runHarness({ invoke: [{ role: ROLES.admin }] })
-    expect((await call(adminsOnly.handler)).status).toBe(403)
+    const notYours = await call(adminsOnly.handler)
+    const missing = await call(adminsOnly.handler, { path: '/run/shop:nope' })
+    expect(notYours.status).toBe(404)
+    expect(JSON.stringify(notYours.body).replace('appstore-notification', 'nope')).toBe(JSON.stringify(missing.body))
+    expect(JSON.stringify(notYours.body)).not.toMatch(/admin|owner|configurator|developer|editor|author/)
     const admin = await runHarness({ invoke: [{ role: ROLES.admin }], roles: [ROLES.admin], uid: 'uid-root' })
     expect((await call(admin.handler)).status).toBe(200)
 

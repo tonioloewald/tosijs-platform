@@ -75,7 +75,7 @@ describe('minting attenuates and nothing else', () => {
           caveats: { roles: [ROLES.admin] },
         })
       )
-    ).toContain('you do not hold "admin"')
+    ).toContain('can\'t carry "admin"')
   })
 
   test('the crown jewels are refused even from a principal who holds them', () => {

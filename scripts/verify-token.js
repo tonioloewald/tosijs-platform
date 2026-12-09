@@ -159,7 +159,7 @@ const overreach = await mint({
 })
 ok(
   'you cannot delegate a role you do not hold',
-  overreach.status === 403 && /do not hold/.test(overreach.text),
+  overreach.status === 403 && /can't carry/.test(overreach.text),
   `${overreach.status} ${overreach.text.slice(0, 120)}`
 )
 

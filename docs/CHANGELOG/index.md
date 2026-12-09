@@ -2,7 +2,39 @@
 
 # Changelog
 
-## 0.8.1 — 2026-12-08
+## Unreleased
+
+**Answers never expose the rules** (D34, #5061). The owner: "the key principle
+is not to expose our security rules to someone who is violating them". A
+caller who may not do something gets the endpoint's one ordinary refusal; no
+answer names a role, says who holds one, names the host's configuration or
+passes on an internal error. Which it was goes to the server's log.
+
+### Upgrading a host
+
+- **Action:** deploy. Nothing to configure. No status code a client switches
+  on changes except `/run`'s 403, which becomes the 404 below; the rest is
+  wording, and nothing should switch on a `message`.
+- **`/signin` `delete-account` answers `{ deleted: true }` for every
+  account.** An account holding a role still keeps its role and sign-in, but
+  the answer no longer says so (`kept: ["roles"]` is gone). Its sessions end
+  either way, so an app signs out as after any deletion.
+- **Approving or inspecting a pairing as an account holding a role** gets the
+  same `403 forbidden` as an agent's token does, without naming the roles.
+- **`/run`: a procedure whose `invoke` doesn't admit the caller answers 404**,
+  exactly as one that isn't installed, instead of a 403 listing the roles that
+  may call it. A procedure that can't run (its capabilities not as approved, or
+  it doesn't compile) answers 500 without the reason.
+- **Set-up refusals name no configuration:** `/signin`'s answers for email
+  sign-in, pairing, account deletion and ending sessions when they are off say
+  "not available on this host". The reason (`no EMAIL_SENDER`, `no
+  SIGNIN_PAIR_PAGE`…) is in the server's log.
+- **`/install` and the token mint don't name roles:** "this sign-in can't
+  install on this host", "a token from this sign-in can't carry …".
+  `cachedQuery` says "that URL can't be fetched" or "the URL could not be
+  reached", with the egress rule or fetch error in the log.
+
+
 
 A patch for one failure mode: **a document too big for Firestore now fails
 gracefully, on every store.** Firestore refuses a document over 1 MiB, and any
