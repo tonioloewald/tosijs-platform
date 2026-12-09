@@ -26,6 +26,16 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v virta >/dev/null 2>&1 && virta brief --stop || true"
+          }
+        ]
+      }
     ]
   }
 }
