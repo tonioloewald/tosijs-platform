@@ -39,6 +39,17 @@ const SIMPLE_URL_CHECK = /^https?:\/\/[^\s]+$/
 /** A cached record is one document (Firestore's limit is 1 MiB). */
 const MAX_RESPONSE_BYTES = 1_000_000
 
+/**
+ * What a caller is told when a fetched body can't be read: a size it can
+ * work with, or a fixed message. The error itself (a stream reset, a zlib
+ * failure) is internal and goes to the log (D35; 0.8.2 review m1).
+ */
+export function bodyReadFailure(e: unknown, host: string, warn: (line: string) => void): string {
+  if (e instanceof EgressRefused) return 'the response is too large'
+  warn(`cachedQuery: could not read the response from ${host} (${e instanceof Error ? e.message : typeof e})`)
+  return 'the response could not be read'
+}
+
 /** A URL's host for the log (never its path or query), or a placeholder. */
 const hostOf = (url: string): string => {
   try {
@@ -165,7 +176,7 @@ export const handleCachedQuery: Handler = async (req, res) => {
   try {
     text = await readCapped(fetchResponse, MAX_RESPONSE_BYTES)
   } catch (e) {
-    res.status(502).json({ message: e instanceof Error ? e.message : 'the response could not be read' })
+    res.status(502).json({ message: bodyReadFailure(e, hostOf(url), log.warn) })
     return
   }
   try {

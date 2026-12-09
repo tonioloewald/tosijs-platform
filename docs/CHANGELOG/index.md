@@ -4,13 +4,26 @@
 
 ## 0.8.2 — 2026-12-09
 
-**Answers never expose the rules** (D35, #5061). The owner: "the key principle
-is not to expose our security rules to someone who is violating them". A
-caller who may not do something gets the endpoint's one ordinary refusal; no
-answer names a role, says who holds one, names the host's configuration or
-passes on an internal error. Which it was goes to the server's log. Not in
-this patch: D35's single answer for every failure of an unsigned caller's
-request comes in 0.9.0 (#5064, #5065, #5066).
+**Refusals and failures in five endpoints no longer expose the rules** (D35,
+#5061). The owner: "the key principle is not to expose our security rules to
+someone who is violating them". In `/signin`, `/run`, `/install`, the token
+mint and `cachedQuery`, a refusal or failure no longer names a role, says who
+holds one, names the host's configuration or passes on an internal error.
+Which it was goes to the server's log.
+
+**Affected releases:** the answers this closes disclosed since `/run`'s role
+list in 0.7.0, the pairing roles and `kept: ["roles"]` in 0.8.0, and
+`cachedQuery`'s egress and fetch errors since 0.4.0.
+
+**Not in this patch** (D35's Status lists them):
+- other answers still differ by privilege, or describe the host: `GET /user`
+  returns the caller's roles and its role document's co-holders; `/doc`,
+  `/docs`, `/blob` and `/esm` answer a privileged caller 403 where others get
+  404; `/hello`, `/claim`, `/gen` and `/preview` say more than they should; and
+  429s state their limits;
+- D35's single answer for every failure of an unsigned caller's request.
+
+All of these are 0.9.0 work (#5064, #5065, #5066, #5069).
 
 ### Upgrading a host
 
@@ -39,9 +52,10 @@ request comes in 0.9.0 (#5064, #5065, #5066).
 - **`/install` and the token mint don't name roles:** "this sign-in can't
   install on this host", "a token from this sign-in can't carry …".
   `cachedQuery` says "that URL can't be fetched" or "the URL could not be
-  reached", with the egress rule or fetch error in the log.
+  reached", or "the response could not be read", with the egress rule or the
+  error in the log.
 
-
+## 0.8.1 — 2026-12-08
 
 A patch for one failure mode: **a document too big for Firestore now fails
 gracefully, on every store.** Firestore refuses a document over 1 MiB, and any

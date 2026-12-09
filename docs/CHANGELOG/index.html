@@ -27,33 +27,45 @@
   <link rel="stylesheet" href="../doc-system.css?v=6e91b274db43" data-tosi-doc-system />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,100..900;1,100..900&amp;family=Spline+Sans+Mono:ital,wght@0,300..700;1,300..700&amp;display=swap" />
   <title>Changelog — service-compris</title>
-  <meta name="description" content="Answers never expose the rules (D35, #5061). The owner: &quot;the key principle is not to expose our security rules to someone who is violating them&quot;." />
+  <meta name="description" content="Refusals and failures in five endpoints no longer expose the rules (D35, someone who is violating them&quot;." />
   <link rel="canonical" href="https://service-compris.tosijs.net/CHANGELOG/" />
   <link rel="alternate" type="text/markdown" href="index.md" title="Changelog — service-compris (markdown)" />
   <meta property="og:type" content="article" />
   <meta property="og:site_name" content="service-compris" />
   <meta property="og:title" content="Changelog — service-compris" />
-  <meta property="og:description" content="Answers never expose the rules (D35, #5061). The owner: &quot;the key principle is not to expose our security rules to someone who is violating them&quot;." />
+  <meta property="og:description" content="Refusals and failures in five endpoints no longer expose the rules (D35, someone who is violating them&quot;." />
   <meta property="og:url" content="https://service-compris.tosijs.net/CHANGELOG/" />
   <meta name="twitter:card" content="summary" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Changelog","description":"Answers never expose the rules (D35, #5061). The owner: \"the key principle is not to expose our security rules to someone who is violating them\".","url":"https://service-compris.tosijs.net/CHANGELOG/","inLanguage":"en","dateModified":"2026-12-09T07:57:11.885Z","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Changelog","description":"Refusals and failures in five endpoints no longer expose the rules (D35, someone who is violating them\".","url":"https://service-compris.tosijs.net/CHANGELOG/","inLanguage":"en","dateModified":"2026-12-09T08:23:40.924Z","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
   <link rel="icon" href="../service-compris.png" />
 <script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="no-code"</script>
 </head>
 <body>
-  <tosi-doc-system docs="../docs.json?v=9ae984536145" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
+  <tosi-doc-system docs="../docs.json?v=58da34d4d1d3" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
   <article class="doc-content" data-doc="CHANGELOG.md">
 <!--{"pin": "bottom", "order": 1}-->
 
 <h1 id="changelog">Changelog</h1>
 <h2 id="082--2026-12-09">0.8.2 — 2026-12-09</h2>
-<p><strong>Answers never expose the rules</strong> (D35, #5061). The owner: &quot;the key principle
-is not to expose our security rules to someone who is violating them&quot;. A
-caller who may not do something gets the endpoint&#39;s one ordinary refusal; no
-answer names a role, says who holds one, names the host&#39;s configuration or
-passes on an internal error. Which it was goes to the server&#39;s log. Not in
-this patch: D35&#39;s single answer for every failure of an unsigned caller&#39;s
-request comes in 0.9.0 (#5064, #5065, #5066).</p>
+<p><strong>Refusals and failures in five endpoints no longer expose the rules</strong> (D35,
+#5061). The owner: &quot;the key principle is not to expose our security rules to
+someone who is violating them&quot;. In <code>/signin</code>, <code>/run</code>, <code>/install</code>, the token
+mint and <code>cachedQuery</code>, a refusal or failure no longer names a role, says who
+holds one, names the host&#39;s configuration or passes on an internal error.
+Which it was goes to the server&#39;s log.</p>
+<p><strong>Affected releases:</strong> the answers this closes disclosed since <code>/run</code>&#39;s role
+list in 0.7.0, the pairing roles and <code>kept: [&quot;roles&quot;]</code> in 0.8.0, and
+<code>cachedQuery</code>&#39;s egress and fetch errors since 0.4.0.</p>
+<p><strong>Not in this patch</strong> (D35&#39;s Status lists them):</p>
+<ul>
+<li>other answers still differ by privilege, or describe the host: <code>GET /user</code>
+returns the caller&#39;s roles and its role document&#39;s co-holders; <code>/doc</code>,
+<code>/docs</code>, <code>/blob</code> and <code>/esm</code> answer a privileged caller 403 where others get
+404; <code>/hello</code>, <code>/claim</code>, <code>/gen</code> and <code>/preview</code> say more than they should; and
+429s state their limits;</li>
+<li>D35&#39;s single answer for every failure of an unsigned caller&#39;s request.</li>
+</ul>
+<p>All of these are 0.9.0 work (#5064, #5065, #5066, #5069).</p>
 <h3 id="upgrading-a-host">Upgrading a host</h3>
 <ul>
 <li><strong>Action:</strong> deploy (<code>bun run backup</code>, then <code>bun run deploy</code>). Nothing to
@@ -80,8 +92,10 @@ sign-in, pairing, account deletion and ending sessions when they are off say
 <li><strong><code>/install</code> and the token mint don&#39;t name roles:</strong> &quot;this sign-in can&#39;t
 install on this host&quot;, &quot;a token from this sign-in can&#39;t carry …&quot;.
 <code>cachedQuery</code> says &quot;that URL can&#39;t be fetched&quot; or &quot;the URL could not be
-reached&quot;, with the egress rule or fetch error in the log.</li>
+reached&quot;, or &quot;the response could not be read&quot;, with the egress rule or the
+error in the log.</li>
 </ul>
+<h2 id="081--2026-12-08">0.8.1 — 2026-12-08</h2>
 <p>A patch for one failure mode: <strong>a document too big for Firestore now fails
 gracefully, on every store.</strong> Firestore refuses a document over 1 MiB, and any
 one string (or bytes value) over 1,048,487 bytes. Before this nothing checked

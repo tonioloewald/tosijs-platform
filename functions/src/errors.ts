@@ -42,7 +42,10 @@
  *   validation problems (not built yet).
  *
  * Which rule, role or failure it was goes to the server's log. D35's status
- * says how much of this is built.
+ * says how much of this is built. Not yet: `/doc`, `/docs`, `/blob` and `/esm`
+ * still answer a privileged caller 403 where others get 404 (`denyOpaquely`,
+ * `rejectionStatus` below; #5069), and an unsigned caller's failures still
+ * differ (#5064, #5065).
  */
 
 import type { Response } from 'express'

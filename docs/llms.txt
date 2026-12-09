@@ -89,7 +89,7 @@ loewald.com. Verified against a real deployed host by seven acceptance scripts
   Needs `SIGNIN_PAIR_PAGE`. `{action:"delete-account", confirm:true}` deletes the
   account and its rows (collections that declare `account`, entitlements), releasing
   purchase claims; an account holding a role keeps its role and sign-in, and the
-  answer is `{deleted:true}` either way (answers never name roles).
+  answer is `{deleted:true}` either way (the answer doesn't name roles).
 - `/run/<ns:name>` — call an installed stored procedure (D30): `POST` its input as JSON, get
   what it returned. A procedure is ajs in a manifest's `procedures`, run with only the
   capabilities it declares (`appstore`, `entitlement`), installed only when its own tests

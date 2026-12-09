@@ -223,7 +223,7 @@ const PAIRS_PER_MINUTE = { windowMs: 60_000, maxRequests: 10 }
  * role. One answer, so it never tells a client which accounts are privileged
  * (D35, #5061). Which it was goes to the log.
  */
-export const NOT_THIS_SIGNIN = "this sign-in can't do that: sign in as yourself, on the device you're using"
+export const NOT_THIS_SIGNIN = "this sign-in can't do that: sign in with your own account, on the device that needs it"
 
 export function signinHandler(deps: SigninDeps): Handler {
   const pairing = signinPairing(deps)
@@ -243,7 +243,7 @@ export function signinHandler(deps: SigninDeps): Handler {
     const provider = deps.identity()
     if (!sender || !provider.signInByEmail) {
       // Why goes to the log, not to an unsigned caller (#5061).
-      log.warn(`signin: email sign-in is off (${!sender ? 'no EMAIL_SENDER' : 'the identity provider cannot mint tokens'})`)
+      log.info(`signin: email sign-in is off (${!sender ? 'no EMAIL_SENDER' : 'the identity provider cannot mint tokens'})`)
       fail(res, 404, 'not-found', 'email sign-in is not available on this host')
       return
     }
@@ -444,7 +444,7 @@ function signinPairing(deps: SigninDeps) {
     }
 
     if (!deps.pairPage || !provider.tokenFor) {
-      log.warn(`signin: pairing is off (${!deps.pairPage ? (deps.pairPageProblem ?? 'no SIGNIN_PAIR_PAGE') : 'the identity provider cannot mint tokens'})`)
+      log.info(`signin: pairing is off (${!deps.pairPage ? (deps.pairPageProblem ?? 'no SIGNIN_PAIR_PAGE') : 'the identity provider cannot mint tokens'})`)
       fail(res, 404, 'not-found', 'signing in by pairing is not available on this host')
       return
     }

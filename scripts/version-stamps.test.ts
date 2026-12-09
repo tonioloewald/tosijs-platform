@@ -37,3 +37,16 @@ test('llms.txt names the blog collections by their manifest names (D28)', () => 
   expect(text.match(/`(post|page)`/g)).toBeNull()
   expect(text).toContain('blog:post')
 })
+
+// A release's CHANGELOG heading must survive the next release's edit: 0.8.2's
+// first draft replaced `## 0.8.1` instead of adding above it, so 0.8.1's entry
+// read as 0.8.2's (0.8.2 review B1). Tags are absent in a shallow checkout,
+// and then this checks only the current version.
+test('the CHANGELOG has a heading for this version and every release tag, newest first', () => {
+  const headings = [...read('CHANGELOG.md').matchAll(/^## (\d+\.\d+\.\d+[^\s]*)/gm)].map((m) => m[1])
+  expect(headings[0]).toBe(version)
+  const listed = Bun.spawnSync(['git', 'tag', '-l', 'v*'], { cwd: root })
+  const tags = listed.success ? listed.stdout.toString().split('\n').filter(Boolean).map((t) => t.slice(1)) : []
+  for (const tag of tags) expect({ tag, inChangelog: headings.includes(tag) }).toEqual({ tag, inChangelog: true })
+})
+

@@ -1,5 +1,6 @@
 import { describe, test, expect } from 'bun:test'
-import { cacheOrSkip, cachedAnswer, simpleUrlHash, type CachedRecord } from './cached-query'
+import { bodyReadFailure, cacheOrSkip, cachedAnswer, simpleUrlHash, type CachedRecord } from './cached-query'
+import { EgressRefused } from './egress'
 import { DocumentTooLarge } from './collections/document-size'
 
 const url = 'https://example.com/a.json'
@@ -47,5 +48,22 @@ describe('cachedQuery storing (#5052)', () => {
  throw new Error('unavailable')
 }, 'example.org', () => undefined)).toBe('failed')
     expect(await cacheOrSkip(async () => undefined, 'example.org', () => undefined)).toBe('cached')
+  })
+})
+
+describe('cachedQuery answers (D35; 0.8.2 review m1)', () => {
+  test('a body that fails to read answers a fixed message; the error goes to the log', () => {
+    const lines: string[] = []
+    const sentinel = 'internal: socket 10.1.2.3:443 reset by peer'
+    const answer = bodyReadFailure(new Error(sentinel), 'example.org', (l) => lines.push(l))
+    expect(answer).toBe('the response could not be read')
+    expect(answer).not.toContain('10.1.2.3')
+    expect(lines).toEqual([`cachedQuery: could not read the response from example.org (${sentinel})`])
+  })
+
+  test('a body over the limit says so, without the number', () => {
+    const lines: string[] = []
+    expect(bodyReadFailure(new EgressRefused('the response is larger than 1000000 bytes'), 'example.org', (l) => lines.push(l))).toBe('the response is too large')
+    expect(lines).toEqual([])
   })
 })

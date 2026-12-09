@@ -36,12 +36,12 @@
   <meta property="og:description" content="Numbered, dated architectural decisions: why the platform is shaped the way it is." />
   <meta property="og:url" content="https://service-compris.tosijs.net/DECISIONS/" />
   <meta name="twitter:card" content="summary" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Decisions","description":"Numbered, dated architectural decisions: why the platform is shaped the way it is.","url":"https://service-compris.tosijs.net/DECISIONS/","inLanguage":"en","dateModified":"2026-12-09T09:54:51+02:00","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Decisions","description":"Numbered, dated architectural decisions: why the platform is shaped the way it is.","url":"https://service-compris.tosijs.net/DECISIONS/","inLanguage":"en","dateModified":"2026-12-09T08:24:10.882Z","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
   <link rel="icon" href="service-compris.png" />
 <script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="no-code"</script>
 </head>
 <body>
-  <tosi-doc-system docs="docs.json?v=9ae984536145" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
+  <tosi-doc-system docs="docs.json?v=58da34d4d1d3" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
   <article class="doc-content" data-doc="DECISIONS.md">
 <!--{"pin": "bottom", "order": 2, "description": "Numbered, dated architectural decisions: why the platform is shaped the way it is."}-->
 
@@ -1125,14 +1125,31 @@ cached briefly, as session ends are). A procedure sees the caller&#39;s person b
 <li><p><strong>Authority belongs to persons (person -&lt; role).</strong> A role document names persons, never a
 sign-in. Binding roles to sign-ins is Google Cloud&#39;s mistake: a person&#39;s grants scatter across
 their addresses, and handing over authority means handing over a credential. Role documents stay
-writable only by the owner (D4); no app can create, change or delete one. D33&#39;s refusal stands:
-a person holding a role can&#39;t approve a pairing.</p>
+writable only by the owner (D4); no app can create, change or delete one. A person holding a
+role may approve a pairing once a paired sign-in carries no role (below, #5063).</p>
 </li>
 <li><p><strong>A sign-in holds nothing; it is a way to act as its person.</strong> Whoever adds a sign-in to a
 person can act as them, so person and sign-in records are written only by the platform&#39;s
 sign-in paths, never through <code>/doc</code> or by an app, and adding a sign-in to a person who holds a
 role needs what a move needs (below): one of their sign-ins proven within the last few minutes,
 the new one proven, and a record.</p>
+</li>
+<li><p><strong>A paired sign-in carries the person&#39;s holdings and no role</strong> (#5063; owner, 2026-12-09:
+&quot;if you think that won&#39;t cause problems later sure&quot;). Pairing makes a new sign-in at level
+<code>paired</code>, below every role&#39;s minimum (author and editor need at least <code>basic</code>). So a person
+holding a role may approve a pairing from any of their sign-ins, and a phishing site showing a
+genuine QR reaches the person&#39;s holdings and nothing of the host.</p>
+<ul>
+<li>The approval needs no fresh proof, since the new sign-in reaches only what the approving
+session already reaches. It is recorded.</li>
+<li>A paired sign-in can&#39;t add a sign-in or a passkey to its person, and can&#39;t be authorised for a
+role. Otherwise a phished pairing could add its own address (<code>basic</code>, reaching author and
+editor) or register the person&#39;s first passkey (reaching the strong roles).</li>
+<li>D33&#39;s refusal goes only in the release that makes a pairing a new sign-in at <code>paired</code> (#5030,
+#5031). Until then a paired session is the approver&#39;s own uid and carries their roles. A
+device of an app&#39;s old binary paired after that may key its data by the new sign-in, which the
+migration rule above accepts.</li>
+</ul>
 </li>
 <li><p><strong>A strong role is used only from sign-ins its person has authorised for it.</strong> Part of each
 role&#39;s definition is whether a weak sign-in (any of the person&#39;s sign-ins not authorised for
@@ -1167,7 +1184,7 @@ passkey.&quot; This is the one thing binding roles to sign-ins half gets right (
 work account with a second factor; owner: &quot;kind of, but not really&quot;), without scattering a
 person&#39;s grants across their addresses. The levels, weakest first:</p>
 <ol>
-<li><strong>paired:</strong> a session another device handed over (D33);</li>
+<li><strong>paired:</strong> a sign-in made by another device&#39;s approval (D33, #5063);</li>
 <li><strong>basic:</strong> one thing proven: an inbox (Firebase&#39;s email link or password, which its token
 doesn&#39;t tell apart, or the platform&#39;s emailed code) or a phone (a text message);</li>
 <li><strong>provider:</strong> an identity provider (Google, Apple, Microsoft, GitHub), a basic sign-in with a
@@ -1259,13 +1276,12 @@ sign-in or a purchase). Owner: &quot;Agreed on personhood.&quot;</li>
 <li>assigning or removing roles and handing a host over need <strong>passkey</strong>, fresh. So each host&#39;s
 owner registers a passkey before giving anyone a role;</li>
 <li>owner, configurator and developer need <strong>provider</strong> or better (each can change rules, roles or
-the code a host serves); every other role, any level. A host can raise a requirement in its own
+the code a host serves); every other role, at least <strong>basic</strong>, so a paired sign-in carries none
+(#5063). A host can raise a requirement in its own
 configuration, never lower it below the platform&#39;s;</li>
 <li>adding a sign-in to a role holder needs <strong>fresh</strong>; so does adding a passkey: a person&#39;s first
 at the best level they have, later ones by passkey. Lost passkeys are recovered by the
 operator&#39;s path (D16), which proves datastore access;</li>
-<li>D33&#39;s refusal to let a role holder approve a pairing may be relaxed once levels exist, since a
-paired session would carry no role that needs a level;</li>
 <li>a purchase the host has recorded revoked (a refund, from the store&#39;s notifications) signs no
 one in.</li>
 </ul>
@@ -1333,14 +1349,29 @@ because &quot;the information is theirs&quot;.</p>
 </li>
 <li><p><strong>Status:</strong></p>
 <ul>
-<li>Done on main since bec108c: no answer names a role or the host&#39;s configuration, and none passes
-on an internal error from <code>/signin</code>, <code>/run</code>, <code>/install</code>, the token mint or <code>cachedQuery</code>.</li>
-<li>Not yet: the one-answer rule for unsigned callers across the endpoints (<code>/signin</code>&#39;s code
-checks, <code>/doc</code> and <code>/docs</code> validation for public writes and malformed queries, <code>/blob</code>,
-<code>/outbound</code>, <code>/run</code>), and the relaxation.</li>
+<li>Done in 0.8.2: in <code>/signin</code>, <code>/run</code>, <code>/install</code>, the token mint and <code>cachedQuery</code>, a refusal
+or failure names no role or configuration and passes on no internal error.</li>
+<li>Not yet, 0.9.0:<ul>
+<li>the privilege-shaped answers (#5069): <code>GET /user</code> returns the caller&#39;s roles and its role
+document&#39;s co-holders; <code>/doc</code>, <code>/docs</code>, <code>/blob</code> and <code>/esm</code> answer a privileged caller 403
+where others get 404, with the rule&#39;s own refusal text; <code>/hello</code> returns roles; <code>/claim</code>
+answers <code>granted: &#39;configurator&#39;</code>; a role mint succeeds exactly when the role is held;
+<code>/gen</code> passes on its error and names its secret; <code>/preview</code> names <code>SITE_HOST</code>; a pairing
+<code>inspect</code> with a random key answers a role holder 403 and others 404;</li>
+<li>429s that state their limits (<code>/signin</code>, <code>/room</code>);</li>
+<li>the one answer for an unsigned caller&#39;s every failure (#5064, #5065);</li>
+<li>the relaxation (#5066).</li>
 </ul>
 </li>
-<li><p><strong>Lands in:</strong> this repo, 0.9.0.</p>
+<li><strong>The stolen-session reasoning isn&#39;t met yet.</strong> Until #5069, a client holding a privileged
+account&#39;s session learns it is privileged from <code>GET /user</code> or from <code>/doc</code>&#39;s 403.</li>
+<li><strong>Open, with #5030 and #5069:</strong> D34&#39;s <code>requires: {level}</code> answer tells a signed-in caller that
+its person holds something needing a stronger sign-in. Is that the person&#39;s own information,
+and so allowed, or must the answer be the ordinary refusal? Whether <code>GET /user</code> may return
+the caller&#39;s own roles, which the blog&#39;s admin screens read, is the same question.</li>
+</ul>
+</li>
+<li><p><strong>Lands in:</strong> this repo: the first part in 0.8.2, the rest in 0.9.0.</p>
 </li>
 </ul>
 <p>Board: #5061.</p>

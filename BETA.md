@@ -526,7 +526,10 @@ So if a request 404s and you are sure the document exists, check in this order:
 
 Post-authorization errors are *not* opaque, because by then you have already
 proved access: `403 document already exists`, `403 cannot update non-existent
-document`, and `400` with schema details all say what they mean.
+document`, and `400` with schema details all say what they mean. D35 changes
+some of this in 0.9.0: an unsigned caller will get one answer for every
+failure, and a privileged caller will no longer get a different status (#5064,
+#5069).
 
 ### The rest of the request surface
 
@@ -838,8 +841,7 @@ await post({ action: 'approve', key })   // → { approved: true }; or { code: "
   session. Nor can an account holding a role on the host (owner, configurator…):
   the role would go with the session to whatever screen showed the code. Sign
   in on that device yourself instead. Both get the same plain `403 forbidden`,
-  which doesn't say why: an answer never tells a client which accounts hold
-  roles.
+  which names no role.
 - **Your approve screen is the defence against phishing.** A hostile site can
   show a genuine pairing QR. Show `requester.device` and the time, say "only
   approve a sign-in you just started, on a screen in front of you", and approve

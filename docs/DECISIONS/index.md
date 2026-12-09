@@ -1023,13 +1023,27 @@ Board: #4840.
 - **Authority belongs to persons (person -< role).** A role document names persons, never a
   sign-in. Binding roles to sign-ins is Google Cloud's mistake: a person's grants scatter across
   their addresses, and handing over authority means handing over a credential. Role documents stay
-  writable only by the owner (D4); no app can create, change or delete one. D33's refusal stands:
-  a person holding a role can't approve a pairing.
+  writable only by the owner (D4); no app can create, change or delete one. A person holding a
+  role may approve a pairing once a paired sign-in carries no role (below, #5063).
 - **A sign-in holds nothing; it is a way to act as its person.** Whoever adds a sign-in to a
   person can act as them, so person and sign-in records are written only by the platform's
   sign-in paths, never through `/doc` or by an app, and adding a sign-in to a person who holds a
   role needs what a move needs (below): one of their sign-ins proven within the last few minutes,
   the new one proven, and a record.
+- **A paired sign-in carries the person's holdings and no role** (#5063; owner, 2026-12-09:
+  "if you think that won't cause problems later sure"). Pairing makes a new sign-in at level
+  `paired`, below every role's minimum (author and editor need at least `basic`). So a person
+  holding a role may approve a pairing from any of their sign-ins, and a phishing site showing a
+  genuine QR reaches the person's holdings and nothing of the host.
+  - The approval needs no fresh proof, since the new sign-in reaches only what the approving
+    session already reaches. It is recorded.
+  - A paired sign-in can't add a sign-in or a passkey to its person, and can't be authorised for a
+    role. Otherwise a phished pairing could add its own address (`basic`, reaching author and
+    editor) or register the person's first passkey (reaching the strong roles).
+  - D33's refusal goes only in the release that makes a pairing a new sign-in at `paired` (#5030,
+    #5031). Until then a paired session is the approver's own uid and carries their roles. A
+    device of an app's old binary paired after that may key its data by the new sign-in, which the
+    migration rule above accepts.
 - **A strong role is used only from sign-ins its person has authorised for it.** Part of each
   role's definition is whether a weak sign-in (any of the person's sign-ins not authorised for
   authority) may exercise it, and **the default is no** (owner, 2026-12-08). The owner's case: a
@@ -1059,7 +1073,7 @@ Board: #4840.
   passkey." This is the one thing binding roles to sign-ins half gets right (an admin grant on a
   work account with a second factor; owner: "kind of, but not really"), without scattering a
   person's grants across their addresses. The levels, weakest first:
-  1. **paired:** a session another device handed over (D33);
+  1. **paired:** a sign-in made by another device's approval (D33, #5063);
   2. **basic:** one thing proven: an inbox (Firebase's email link or password, which its token
      doesn't tell apart, or the platform's emailed code) or a phone (a text message);
   3. **provider:** an identity provider (Google, Apple, Microsoft, GitHub), a basic sign-in with a
@@ -1138,13 +1152,12 @@ Board: #4840.
   - assigning or removing roles and handing a host over need **passkey**, fresh. So each host's
     owner registers a passkey before giving anyone a role;
   - owner, configurator and developer need **provider** or better (each can change rules, roles or
-    the code a host serves); every other role, any level. A host can raise a requirement in its own
+    the code a host serves); every other role, at least **basic**, so a paired sign-in carries none
+    (#5063). A host can raise a requirement in its own
     configuration, never lower it below the platform's;
   - adding a sign-in to a role holder needs **fresh**; so does adding a passkey: a person's first
     at the best level they have, later ones by passkey. Lost passkeys are recovered by the
     operator's path (D16), which proves datastore access;
-  - D33's refusal to let a role holder approve a pairing may be relaxed once levels exist, since a
-    paired session would carry no role that needs a level;
   - a purchase the host has recorded revoked (a refund, from the store's notifications) signs no
     one in.
 - **Lands in:** this repo (the person and sign-in records and their lookup, role documents naming
@@ -1198,11 +1211,24 @@ whatever went wrong. No answer, to anyone, names roles, configuration or interna
 - **It replaces** errors.ts's earlier policy, that refusals after authorization are specific
   because "the information is theirs".
 - **Status:**
-  - Done on main since bec108c: no answer names a role or the host's configuration, and none passes
-    on an internal error from `/signin`, `/run`, `/install`, the token mint or `cachedQuery`.
-  - Not yet: the one-answer rule for unsigned callers across the endpoints (`/signin`'s code
-    checks, `/doc` and `/docs` validation for public writes and malformed queries, `/blob`,
-    `/outbound`, `/run`), and the relaxation.
-- **Lands in:** this repo, 0.9.0.
+  - Done in 0.8.2: in `/signin`, `/run`, `/install`, the token mint and `cachedQuery`, a refusal
+    or failure names no role or configuration and passes on no internal error.
+  - Not yet, 0.9.0:
+    - the privilege-shaped answers (#5069): `GET /user` returns the caller's roles and its role
+      document's co-holders; `/doc`, `/docs`, `/blob` and `/esm` answer a privileged caller 403
+      where others get 404, with the rule's own refusal text; `/hello` returns roles; `/claim`
+      answers `granted: 'configurator'`; a role mint succeeds exactly when the role is held;
+      `/gen` passes on its error and names its secret; `/preview` names `SITE_HOST`; a pairing
+      `inspect` with a random key answers a role holder 403 and others 404;
+    - 429s that state their limits (`/signin`, `/room`);
+    - the one answer for an unsigned caller's every failure (#5064, #5065);
+    - the relaxation (#5066).
+  - **The stolen-session reasoning isn't met yet.** Until #5069, a client holding a privileged
+    account's session learns it is privileged from `GET /user` or from `/doc`'s 403.
+  - **Open, with #5030 and #5069:** D34's `requires: {level}` answer tells a signed-in caller that
+    its person holds something needing a stronger sign-in. Is that the person's own information,
+    and so allowed, or must the answer be the ordinary refusal? Whether `GET /user` may return
+    the caller's own roles, which the blog's admin screens read, is the same question.
+- **Lands in:** this repo: the first part in 0.8.2, the rest in 0.9.0.
 
 Board: #5061.
