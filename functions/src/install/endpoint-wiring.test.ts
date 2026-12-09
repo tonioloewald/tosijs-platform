@@ -69,6 +69,17 @@ describe('/install is gated on configurator, and refuses before reading', () => 
     expect(endpointTs).toMatch(/fail\(response, 403, 'forbidden'/)
   })
 
+  test('its refusals name no role (#5061), word for word (#5070)', () => {
+    const refusals = [...endpointTs.matchAll(/fail\(response, 403, 'forbidden', ("[^"]*"|'[^']*')\)/g)].map((m) => m[1])
+    expect(refusals).toEqual([
+      `"this sign-in can't read install requests on this host"`,
+      `"this sign-in can't install on this host"`,
+      `"this sign-in can't install on this host"`,
+    ])
+    // The proposal page's browser code says the same about a 403.
+    expect(src('install/proposal-page.ts')).toContain(`r.status === 403 ? "this sign-in can't read it"`)
+  })
+
   test('the gate precedes every branch', () => {
     // A gate inside the POST case would leave GET and DELETE open.
     const gate = endpointTs.indexOf('ROLES.configurator')

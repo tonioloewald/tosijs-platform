@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'bun:test'
-import { bodyReadFailure, cacheOrSkip, cachedAnswer, simpleUrlHash, type CachedRecord } from './cached-query'
+import { bodyReadFailure, cacheOrSkip, cachedAnswer, fetchFailure, simpleUrlHash, type CachedRecord } from './cached-query'
 import { EgressRefused } from './egress'
 import { DocumentTooLarge } from './collections/document-size'
 
@@ -65,5 +65,22 @@ describe('cachedQuery answers (D35; 0.8.2 review m1)', () => {
     const lines: string[] = []
     expect(bodyReadFailure(new EgressRefused('the response is larger than 1000000 bytes'), 'example.org', (l) => lines.push(l))).toBe('the response is too large')
     expect(lines).toEqual([])
+  })
+
+  // Exact bodies (#5070): the 0.8.2 wording can't drift back to the reasons.
+  test('a refused URL answers 400 without the egress rule; the rule goes to the log', () => {
+    const logs = { info: [] as string[], warn: [] as string[] }
+    const rule = 'resolves to a private address (10.0.0.8)'
+    const answer = fetchFailure(new EgressRefused(rule), 'intranet.example', { info: (l) => logs.info.push(l), warn: (l) => logs.warn.push(l) })
+    expect(answer).toEqual({ status: 400, message: "that URL can't be fetched" })
+    expect(logs).toEqual({ info: [`cachedQuery: refused intranet.example: ${rule}`], warn: [] })
+  })
+
+  test('a fetch that fails answers 503 without the error; the error goes to the log', () => {
+    const logs = { info: [] as string[], warn: [] as string[] }
+    const sentinel = 'getaddrinfo ENOTFOUND internal-dns.corp'
+    const answer = fetchFailure(new Error(sentinel), 'example.org', { info: (l) => logs.info.push(l), warn: (l) => logs.warn.push(l) })
+    expect(answer).toEqual({ status: 503, message: 'the URL could not be reached' })
+    expect(logs).toEqual({ info: [], warn: [`cachedQuery: could not reach example.org (${sentinel})`] })
   })
 })

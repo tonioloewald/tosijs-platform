@@ -825,6 +825,27 @@ function f({ input, caller }) {
     const revoked = await runHarness({ status: 'revoked' })
     expect((await call(revoked.handler)).status).toBe(404)
   })
+
+  // The exact answers, so an old wording can't come back with the suite green
+  // (#5070; the answer-doors test checks the sites, these check the words).
+  test('exact bodies: not installed, and the 500s say only that it cannot run (D35)', async () => {
+    expect((await call((await runHarness()).handler, { path: '/run/shop:nope' })).body).toEqual({ error: 'not-found', message: 'no procedure "shop:nope" is installed here' })
+
+    // Each harness is changed before its first call: /run caches the grant.
+    const broken = async (change: (grant: Grant) => Grant) => {
+      const { handler, store } = await runHarness()
+      const grant = (await store.get('grant/shop')).data as unknown as Grant
+      await store.set('grant/shop', change(grant) as unknown as Record<string, unknown>)
+      const r = await call(handler)
+      return [r.status, r.body]
+    }
+    const cantRun = [500, { error: 'internal', message: `"shop:appstore-notification" can't run on this host right now` }]
+    // A capability its grant no longer holds as approved.
+    expect(await broken((grant) => ({ ...grant, capabilities: {} }))).toEqual(cantRun)
+    // A source that doesn't compile.
+    const key = approvalName('shop:appstore-notification')
+    expect(await broken((grant) => ({ ...grant, procedures: { ...grant.procedures, [key]: { ...grant.procedures?.[key], source: 'function broken( {' } } }))).toEqual(cantRun)
+  })
 })
 
 test('/run gives feedItem a reader, as the docs say (0.8.0 review m1: it never did)', async () => {

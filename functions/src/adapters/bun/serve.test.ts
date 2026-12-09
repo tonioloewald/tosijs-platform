@@ -241,7 +241,8 @@ describe('serving the platform from a data directory', () => {
         headers: { 'X-Forwarded-For': '198.51.100.43' }, // its own address: rate limits are process-wide
       })
       expect(res.status).toBe(403)
-      expect((await res.json()).error).toBe('forbidden')
+      // Exact (#5070): no role named, as 0.8.2 reworded it.
+      expect(await res.json()).toEqual({ error: 'forbidden', message: "this sign-in can't use cachedQuery" })
       expect(asked).toBe(0)
     } finally {
       target.stop(true)
@@ -264,8 +265,8 @@ describe('serving the platform from a data directory', () => {
         const res = await fetch(`${fn('cachedQuery')}?url=${encodeURIComponent(url)}`, {
           headers: { 'X-Forwarded-For': '198.51.100.42', Authorization: `Bearer ${owner}` }, // its own address, as above
         })
-        expect([url, res.status]).toEqual([url, 400])
-        expect(await res.text()).not.toContain('from-inside')
+        // Exact (#5070): the egress rule that refused it goes to the log only.
+        expect([url, res.status, await res.json()]).toEqual([url, 400, { error: 'bad-request', message: "that URL can't be fetched" }])
       }
     } finally {
       inside.stop(true)

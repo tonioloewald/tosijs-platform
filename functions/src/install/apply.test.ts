@@ -81,10 +81,8 @@ describe('authority', () => {
         manifest: manifest(),
         principal: { uid: 'u', roles: [role] },
       })
-      expect(d).toMatchObject({ status: 'refused' })
-      // Refused without naming the role it would take (#5061).
-      expect((d as { problems: string[] }).problems.join()).toContain("can't install")
-      expect((d as { problems: string[] }).problems.join()).not.toContain('configurator')
+      // Refused without naming the role it would take (#5061); exact (#5070).
+      expect(d).toEqual({ status: 'refused', problems: ["this sign-in can't install on this host"] })
     }
   })
 
@@ -480,10 +478,10 @@ describe('revoking never drops rows', () => {
     expect('reason' in (none as { records: InstallRecords }).records.log.data).toBe(false)
   })
 
-  test('a non-configurator cannot revoke', () => {
+  test('a non-configurator cannot revoke, and is not told which role could (#5061, exact for #5070)', () => {
     expect(
       decideRevoke(granted, { uid: 'u', roles: [ROLES.owner] }, NOW, 'log-2')
-    ).toMatchObject({ status: 'refused' })
+    ).toEqual({ status: 'refused', problems: ["this sign-in can't revoke on this host"] })
   })
 })
 

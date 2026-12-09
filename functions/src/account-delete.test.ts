@@ -103,7 +103,7 @@ describe('declaring it', () => {
 type Sent = { status: number; body: Record<string, unknown> }
 type Caller = { uid?: string; roles?: string[]; token?: boolean }
 
-async function harness() {
+async function harness({ without = [] as Array<'endSessions' | 'deleteUser'> } = {}) {
   const store = await host()
   const calls: string[] = []
   const provider = {
@@ -114,6 +114,7 @@ async function harness() {
     endSessions: async (uid: string) => void calls.push(`end ${uid}`),
     deleteUser: async (uid: string) => void calls.push(`delete ${uid}`),
   } as IdentityProvider
+  for (const missing of without) delete (provider as Partial<IdentityProvider>)[missing]
   const handler = signinHandler({
     store,
     sender: () => null,
@@ -143,6 +144,19 @@ async function harness() {
     })
   return { store, calls, call }
 }
+
+describe('off unless the identity provider can do it: the answer names no configuration (#5061, exact for #5070)', () => {
+  test('delete-account without deleteUser or endSessions, end-all without endSessions', async () => {
+    for (const without of [['deleteUser'], ['endSessions']] as const) {
+      const r = await (await harness({ without: [...without] })).call({ action: 'delete-account', confirm: true }, { uid: 'uid-ada' })
+      expect([without, r.status, r.body]).toEqual([without, 404, { error: 'not-found', message: 'deleting an account is not available on this host' }])
+    }
+    const h = await harness({ without: ['endSessions'] })
+    const r = await h.call({ action: 'end-all' }, { uid: 'uid-ada' })
+    expect([r.status, r.body]).toEqual([404, { error: 'not-found', message: 'ending sessions is not available on this host' }])
+    expect(h.calls).toEqual([])
+  })
+})
 
 describe('POST /signin { action: "delete-account" }', () => {
   test('ends the sessions, deletes the data, then the account; answers deleted', async () => {

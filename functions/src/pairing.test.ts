@@ -170,6 +170,8 @@ describe('POST /signin: pairing', () => {
     const agent = await h.call({ action: 'approve', key }, { uid: 'uid-ada', token: true })
     expect(agent.status).toBe(403)
     expect(agent.body.message).toBe(NOT_THIS_SIGNIN)
+    // The words themselves, not just the constant (#5070): no role, no reason.
+    expect(agent.body).toEqual({ error: 'forbidden', message: "this sign-in can't do that: sign in with your own account, on the device that needs it" })
   })
 
   test('an account holding a role on the host can\'t inspect or approve a pairing (0.8.0 review m10), and the refusal doesn\'t say why (#5061)', async () => {
@@ -213,8 +215,12 @@ describe('POST /signin: pairing', () => {
   })
 
   test('off without SIGNIN_PAIR_PAGE, or a provider that cannot mint tokens; malformed input is refused', async () => {
-    expect((await harness({ pairPage: null }).call({ action: 'pair' })).status).toBe(404)
-    expect((await harness({ mints: false }).call({ action: 'pair' })).status).toBe(404)
+    // Off, and not why: the reason names the host's configuration (#5061, exact for #5070).
+    const off = [404, { error: 'not-found', message: 'signing in by pairing is not available on this host' }]
+    for (const setup of [{ pairPage: null }, { mints: false }]) {
+      const r = await harness(setup).call({ action: 'pair' })
+      expect([setup, r.status, r.body]).toEqual([setup, ...off])
+    }
     const h = harness()
     expect((await h.call({ action: 'approve', code: 'nope' }, ada)).status).toBe(400)
     expect((await h.call({ action: 'redeem', key: 'short', redeem: 'x' })).status).toBe(400)

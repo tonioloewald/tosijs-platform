@@ -50,6 +50,24 @@ export function bodyReadFailure(e: unknown, host: string, warn: (line: string) =
   return 'the response could not be read'
 }
 
+/**
+ * What a caller is told when the fetch itself fails. Why goes to the log,
+ * never the answer: the egress rules are security rules, and a fetch error is
+ * internal (D35, #5061; exact bodies pinned for #5070).
+ */
+export function fetchFailure(
+  e: unknown,
+  host: string,
+  logs: { info: (line: string) => void; warn: (line: string) => void }
+): { status: 400; message: string } | { status: 503; message: string } {
+  if (e instanceof EgressRefused) {
+    logs.info(`cachedQuery: refused ${host}: ${e.message}`)
+    return { status: 400, message: "that URL can't be fetched" }
+  }
+  logs.warn(`cachedQuery: could not reach ${host} (${e instanceof Error ? e.message : typeof e})`)
+  return { status: 503, message: 'the URL could not be reached' }
+}
+
 /** A URL's host for the log (never its path or query), or a placeholder. */
 const hostOf = (url: string): string => {
   try {
@@ -149,17 +167,10 @@ export const handleCachedQuery: Handler = async (req, res) => {
   try {
     fetchResponse = await fetchPublic(url)
   } catch (error) {
-    // Why goes to the log, never the answer: the egress rules are security
-    // rules, and a fetch error is internal (D35, #5061).
-    if (error instanceof EgressRefused) {
-      log.info(`cachedQuery: refused ${hostOf(url)}: ${error.message}`)
-      fail(res, 400, 'bad-request', "that URL can't be fetched")
-      return
-    }
-    // 3. Network/DNS/Fetch Error
-    // Use 503 (Service Unavailable) for issues reaching the external service
-    log.warn(`cachedQuery: could not reach ${hostOf(url)} (${error instanceof Error ? error.message : typeof error})`)
-    res.status(503).json({ message: 'the URL could not be reached' })
+    const failed = fetchFailure(error, hostOf(url), log)
+    // A refused URL is the caller's to change (400); not reaching it is 503.
+    if (failed.status === 400) fail(res, 400, 'bad-request', failed.message)
+    else res.status(503).json({ message: failed.message })
     return
   }
 
