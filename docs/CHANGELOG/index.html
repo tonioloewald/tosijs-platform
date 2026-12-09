@@ -36,27 +36,34 @@
   <meta property="og:description" content="Answers never expose the rules (D35, #5061). The owner: &quot;the key principle is not to expose our security rules to someone who is violating them&quot;." />
   <meta property="og:url" content="https://service-compris.tosijs.net/CHANGELOG/" />
   <meta name="twitter:card" content="summary" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Changelog","description":"Answers never expose the rules (D35, #5061). The owner: \"the key principle is not to expose our security rules to someone who is violating them\".","url":"https://service-compris.tosijs.net/CHANGELOG/","inLanguage":"en","dateModified":"2026-12-09T09:53:42+02:00","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Changelog","description":"Answers never expose the rules (D35, #5061). The owner: \"the key principle is not to expose our security rules to someone who is violating them\".","url":"https://service-compris.tosijs.net/CHANGELOG/","inLanguage":"en","dateModified":"2026-12-09T07:57:11.885Z","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
   <link rel="icon" href="../service-compris.png" />
 <script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="no-code"</script>
 </head>
 <body>
-  <tosi-doc-system docs="../docs.json?v=f9d6595a3fc9" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
+  <tosi-doc-system docs="../docs.json?v=9ae984536145" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
   <article class="doc-content" data-doc="CHANGELOG.md">
 <!--{"pin": "bottom", "order": 1}-->
 
 <h1 id="changelog">Changelog</h1>
-<h2 id="unreleased">Unreleased</h2>
+<h2 id="082--2026-12-09">0.8.2 — 2026-12-09</h2>
 <p><strong>Answers never expose the rules</strong> (D35, #5061). The owner: &quot;the key principle
 is not to expose our security rules to someone who is violating them&quot;. A
 caller who may not do something gets the endpoint&#39;s one ordinary refusal; no
 answer names a role, says who holds one, names the host&#39;s configuration or
-passes on an internal error. Which it was goes to the server&#39;s log.</p>
+passes on an internal error. Which it was goes to the server&#39;s log. Not in
+this patch: D35&#39;s single answer for every failure of an unsigned caller&#39;s
+request comes in 0.9.0 (#5064, #5065, #5066).</p>
 <h3 id="upgrading-a-host">Upgrading a host</h3>
 <ul>
-<li><strong>Action:</strong> deploy. Nothing to configure. No status code a client switches
-on changes except <code>/run</code>&#39;s 403, which becomes the 404 below; the rest is
-wording, and nothing should switch on a <code>message</code>.</li>
+<li><strong>Action:</strong> deploy (<code>bun run backup</code>, then <code>bun run deploy</code>). Nothing to
+configure. No status code a client switches on changes except <code>/run</code>&#39;s 403,
+which becomes the 404 below; the rest is wording, and nothing should switch
+on a <code>message</code>.</li>
+<li><strong>Why a patch, with one status change:</strong> each change closes a disclosure,
+and the one client that calls <code>/run</code> treats any refusal as an ordinary
+failure. A client that switched on <code>/run</code>&#39;s 403 now sees 404, the answer it
+already handled for a procedure that isn&#39;t installed.</li>
 <li><strong><code>/signin</code> <code>delete-account</code> answers <code>{ deleted: true }</code> for every
 account.</strong> An account holding a role still keeps its role and sign-in, but
 the answer no longer says so (<code>kept: [&quot;roles&quot;]</code> is gone). Its sessions end

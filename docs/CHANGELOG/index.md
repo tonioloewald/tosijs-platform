@@ -2,19 +2,26 @@
 
 # Changelog
 
-## Unreleased
+## 0.8.2 — 2026-12-09
 
 **Answers never expose the rules** (D35, #5061). The owner: "the key principle
 is not to expose our security rules to someone who is violating them". A
 caller who may not do something gets the endpoint's one ordinary refusal; no
 answer names a role, says who holds one, names the host's configuration or
-passes on an internal error. Which it was goes to the server's log.
+passes on an internal error. Which it was goes to the server's log. Not in
+this patch: D35's single answer for every failure of an unsigned caller's
+request comes in 0.9.0 (#5064, #5065, #5066).
 
 ### Upgrading a host
 
-- **Action:** deploy. Nothing to configure. No status code a client switches
-  on changes except `/run`'s 403, which becomes the 404 below; the rest is
-  wording, and nothing should switch on a `message`.
+- **Action:** deploy (`bun run backup`, then `bun run deploy`). Nothing to
+  configure. No status code a client switches on changes except `/run`'s 403,
+  which becomes the 404 below; the rest is wording, and nothing should switch
+  on a `message`.
+- **Why a patch, with one status change:** each change closes a disclosure,
+  and the one client that calls `/run` treats any refusal as an ordinary
+  failure. A client that switched on `/run`'s 403 now sees 404, the answer it
+  already handled for a procedure that isn't installed.
 - **`/signin` `delete-account` answers `{ deleted: true }` for every
   account.** An account holding a role still keeps its role and sign-in, but
   the answer no longer says so (`kept: ["roles"]` is gone). Its sessions end
