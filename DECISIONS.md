@@ -47,7 +47,7 @@ time, carry the entry with the code.
 | [D32](#d32) | Link previews: a manifest names a page route and the stored procedure that describes it, and the platform writes the tags | this repo |
 | [D33](#d33) | A signed-in device signs in another by QR code (pairing), and a person can end every session | this repo |
 | [D34](#d34) | A person is not a sign-in: sign-ins are a person's ways in, and what a person has (authority on the host, each app's records) are separate holdings, removed separately | this repo |
-| [D35](#d35) | A failed request tells an untrusted caller as little as possible: one answer whatever went wrong, and never roles, configuration or internal errors to anyone | this repo |
+| [D35](#d35) | A failed request tells an unsigned caller as little as possible: one answer whatever went wrong, and never roles, configuration or internal errors to anyone | this repo |
 
 ---
 
@@ -1168,15 +1168,19 @@ whatever went wrong. No answer, to anyone, names roles, configuration or interna
   failed request as possible. They shouldn't be able to tell if they crashed something or were
   violating access rules or the thing doesn't exist"; "I think we could explicitly relax this rule
   for some collections."
-- **Untrusted** means an unsigned caller, or any caller whose request the access rules refuse.
-  A signed-in caller the rules admit is trusted for that request.
-- **An untrusted caller gets one answer per endpoint for every failure.** It is the same status,
-  code and message whether the thing is missing, the rules refuse, the input is invalid or the
-  platform failed. `/doc`'s 404 for missing and forbidden alike is the model. A refusal a privilege
-  causes looks like any other: a distinct answer would tell a client holding a stolen session which
-  accounts are privileged.
-- **A trusted caller gets the stable code and what it can act on:** an expired code, a limit it can
-  meet, a field to fix in its own data. A failure of the platform's own is a bare 500.
+- **Untrusted means unsigned.** A signed-in caller isn't untrusted (owner, 2026-12-09).
+- **An untrusted caller's legitimate request gets its legitimate answer.** If the public may list
+  songs, a query for a song named foo that finds none says so: that is a legit call and a legit
+  response (owner).
+- **An untrusted caller's failed request gets one answer per endpoint, whatever went wrong:** the
+  input malformed or hostile, the rules refusing, or the platform failing. It is a generic error or
+  not-found, the same status, code and message every time. A string that looks like SQL injection
+  gets that answer, never "that is illegal SQL injection" (owner). `/doc`'s 404 for missing and
+  forbidden alike is the model.
+- **A signed-in caller gets the stable code and what it can act on:** an expired code, a limit it
+  can meet, a field to fix in its own data. A failure of the platform's own is a bare 500. A
+  refusal is the endpoint's ordinary refusal: one a privilege causes looks like any other, since a
+  distinct answer would tell a client holding a stolen session which accounts are privileged.
 - **Never in any answer, trusted or not:**
   - a role, or which account holds one;
   - which rule refused;
@@ -1188,7 +1192,7 @@ whatever went wrong. No answer, to anyone, names roles, configuration or interna
 - **The detail goes to the server's log** and the owner's own tools, never the answer.
 - **The documentation still describes the rules.** Only the answers to a caller stay quiet.
 - **Relaxing it is explicit, per collection.** A collection's config or manifest may say that an
-  untrusted caller sees what a trusted one would, e.g. a public form's validation problems. The
+  unsigned caller sees what a signed-in one would, e.g. a public form's validation problems. The
   never-list above doesn't relax. The field's name and shape come with the work.
 - **Rate limits** keep their 429 and `Retry-After`, so a client can back off, but state no numbers.
 - **It replaces** errors.ts's earlier policy, that refusals after authorization are specific
@@ -1196,9 +1200,9 @@ whatever went wrong. No answer, to anyone, names roles, configuration or interna
 - **Status:**
   - Done on main since bec108c: no answer names a role or the host's configuration, and none passes
     on an internal error from `/signin`, `/run`, `/install`, the token mint or `cachedQuery`.
-  - Not yet: the one-answer rule for untrusted callers across the endpoints (`/signin`'s code
-    checks, `/doc` and `/docs` validation for public writes, `/blob`, `/outbound`, `/run`), and
-    the relaxation.
+  - Not yet: the one-answer rule for unsigned callers across the endpoints (`/signin`'s code
+    checks, `/doc` and `/docs` validation for public writes and malformed queries, `/blob`,
+    `/outbound`, `/run`), and the relaxation.
 - **Lands in:** this repo, 0.9.0.
 
 Board: #5061.

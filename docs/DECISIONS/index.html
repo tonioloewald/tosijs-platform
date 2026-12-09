@@ -36,12 +36,12 @@
   <meta property="og:description" content="Numbered, dated architectural decisions: why the platform is shaped the way it is." />
   <meta property="og:url" content="https://service-compris.tosijs.net/DECISIONS/" />
   <meta name="twitter:card" content="summary" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Decisions","description":"Numbered, dated architectural decisions: why the platform is shaped the way it is.","url":"https://service-compris.tosijs.net/DECISIONS/","inLanguage":"en","dateModified":"2026-12-09T07:51:51.166Z","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Decisions","description":"Numbered, dated architectural decisions: why the platform is shaped the way it is.","url":"https://service-compris.tosijs.net/DECISIONS/","inLanguage":"en","dateModified":"2026-12-09T07:54:40.038Z","isPartOf":{"@type":"WebSite","name":"service-compris","url":"https://service-compris.tosijs.net/"}}</script>
   <link rel="icon" href="../service-compris.png" />
 <script>globalThis.__TJS_LOCAL_BASE="/tjs/"</script><script>globalThis.__TOSI_EXAMPLE_POLICY="no-code"</script>
 </head>
 <body>
-  <tosi-doc-system docs="../docs.json?v=5eb4e5f543e7" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
+  <tosi-doc-system docs="../docs.json?v=f9d6595a3fc9" config="{&quot;projectName&quot;:&quot;service-compris&quot;,&quot;projectLinks&quot;:{&quot;tosijs&quot;:&quot;https://tosijs.net&quot;,&quot;github&quot;:&quot;https://github.com/tonioloewald/tosijs-platform&quot;},&quot;logo&quot;:&quot;/service-compris.png&quot;,&quot;ebooks&quot;:[]}">
   <article class="doc-content" data-doc="DECISIONS.md">
 <!--{"pin": "bottom", "order": 2, "description": "Numbered, dated architectural decisions: why the platform is shaped the way it is."}-->
 
@@ -233,7 +233,7 @@ time, carry the entry with the code.</p>
 </tr>
 <tr>
 <td><a href="#d35">D35</a></td>
-<td>A failed request tells an untrusted caller as little as possible: one answer whatever went wrong, and never roles, configuration or internal errors to anyone</td>
+<td>A failed request tells an unsigned caller as little as possible: one answer whatever went wrong, and never roles, configuration or internal errors to anyone</td>
 <td>this repo</td>
 </tr>
 </tbody></table>
@@ -1291,17 +1291,22 @@ failed request as possible. They shouldn&#39;t be able to tell if they crashed s
 violating access rules or the thing doesn&#39;t exist&quot;; &quot;I think we could explicitly relax this rule
 for some collections.&quot;</p>
 </li>
-<li><p><strong>Untrusted</strong> means an unsigned caller, or any caller whose request the access rules refuse.
-A signed-in caller the rules admit is trusted for that request.</p>
+<li><p><strong>Untrusted means unsigned.</strong> A signed-in caller isn&#39;t untrusted (owner, 2026-12-09).</p>
 </li>
-<li><p><strong>An untrusted caller gets one answer per endpoint for every failure.</strong> It is the same status,
-code and message whether the thing is missing, the rules refuse, the input is invalid or the
-platform failed. <code>/doc</code>&#39;s 404 for missing and forbidden alike is the model. A refusal a privilege
-causes looks like any other: a distinct answer would tell a client holding a stolen session which
-accounts are privileged.</p>
+<li><p><strong>An untrusted caller&#39;s legitimate request gets its legitimate answer.</strong> If the public may list
+songs, a query for a song named foo that finds none says so: that is a legit call and a legit
+response (owner).</p>
 </li>
-<li><p><strong>A trusted caller gets the stable code and what it can act on:</strong> an expired code, a limit it can
-meet, a field to fix in its own data. A failure of the platform&#39;s own is a bare 500.</p>
+<li><p><strong>An untrusted caller&#39;s failed request gets one answer per endpoint, whatever went wrong:</strong> the
+input malformed or hostile, the rules refusing, or the platform failing. It is a generic error or
+not-found, the same status, code and message every time. A string that looks like SQL injection
+gets that answer, never &quot;that is illegal SQL injection&quot; (owner). <code>/doc</code>&#39;s 404 for missing and
+forbidden alike is the model.</p>
+</li>
+<li><p><strong>A signed-in caller gets the stable code and what it can act on:</strong> an expired code, a limit it
+can meet, a field to fix in its own data. A failure of the platform&#39;s own is a bare 500. A
+refusal is the endpoint&#39;s ordinary refusal: one a privilege causes looks like any other, since a
+distinct answer would tell a client holding a stolen session which accounts are privileged.</p>
 </li>
 <li><p><strong>Never in any answer, trusted or not:</strong></p>
 <ul>
@@ -1318,7 +1323,7 @@ meet, a field to fix in its own data. A failure of the platform&#39;s own is a b
 <li><p><strong>The documentation still describes the rules.</strong> Only the answers to a caller stay quiet.</p>
 </li>
 <li><p><strong>Relaxing it is explicit, per collection.</strong> A collection&#39;s config or manifest may say that an
-untrusted caller sees what a trusted one would, e.g. a public form&#39;s validation problems. The
+unsigned caller sees what a signed-in one would, e.g. a public form&#39;s validation problems. The
 never-list above doesn&#39;t relax. The field&#39;s name and shape come with the work.</p>
 </li>
 <li><p><strong>Rate limits</strong> keep their 429 and <code>Retry-After</code>, so a client can back off, but state no numbers.</p>
@@ -1330,9 +1335,9 @@ because &quot;the information is theirs&quot;.</p>
 <ul>
 <li>Done on main since bec108c: no answer names a role or the host&#39;s configuration, and none passes
 on an internal error from <code>/signin</code>, <code>/run</code>, <code>/install</code>, the token mint or <code>cachedQuery</code>.</li>
-<li>Not yet: the one-answer rule for untrusted callers across the endpoints (<code>/signin</code>&#39;s code
-checks, <code>/doc</code> and <code>/docs</code> validation for public writes, <code>/blob</code>, <code>/outbound</code>, <code>/run</code>), and
-the relaxation.</li>
+<li>Not yet: the one-answer rule for unsigned callers across the endpoints (<code>/signin</code>&#39;s code
+checks, <code>/doc</code> and <code>/docs</code> validation for public writes and malformed queries, <code>/blob</code>,
+<code>/outbound</code>, <code>/run</code>), and the relaxation.</li>
 </ul>
 </li>
 <li><p><strong>Lands in:</strong> this repo, 0.9.0.</p>

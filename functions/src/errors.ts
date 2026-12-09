@@ -27,12 +27,14 @@
  * rules to someone who is violating them", and "an untrusted caller should
  * get as little information about a failed request as possible". So:
  *
- * - an untrusted caller (unsigned, or refused by the access rules) gets the
- *   endpoint's one answer for every failure: missing, forbidden, invalid or
- *   crashed look the same. A refusal a privilege causes looks like any other;
- * - a trusted caller (signed in, admitted by the rules) gets the stable code
- *   and what it can act on: an expired code, a limit it can meet, a field to
- *   fix in its own data. A failure of the platform's own is a bare 500;
+ * - an unsigned caller's legitimate request gets its legitimate answer (a
+ *   public query that finds nothing says so), but a failed one gets the
+ *   endpoint's one answer whatever went wrong: malformed or hostile input,
+ *   refused, or crashed look the same, a generic error or not-found;
+ * - a signed-in caller gets the stable code and what it can act on: an
+ *   expired code, a limit it can meet, a field to fix in its own data. A
+ *   failure of the platform's own is a bare 500, and a refusal a privilege
+ *   causes looks like any other;
  * - no answer, to anyone, names a role or who holds one, says which rule
  *   refused, tells whether an address has an account, names the host's
  *   configuration, or passes on an internal error;
