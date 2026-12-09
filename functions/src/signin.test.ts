@@ -178,16 +178,16 @@ describe('POST /signin', () => {
     expect([verified.status, verified.body]).toEqual([200, { customToken: 'token-for-ada@example.test' }])
     expect(signedIn).toEqual(['ada@example.test'])
     const again = await call(handler, { action: 'verify', email: 'ada@example.test', code: lastCode() })
-    expect(again.status).toBe(400)
+    expect(again).toMatchObject(ONE)
   })
 
   test('a wrong code, a malformed one, too many', async () => {
     const { handler, lastCode, signedIn } = harness()
     await call(handler, { action: 'send', email: 'ada@example.test' })
     const wrong = lastCode() === '000000' ? '111111' : '000000'
-    expect((await call(handler, { action: 'verify', email: 'ada@example.test', code: wrong })).status).toBe(400)
-    expect((await call(handler, { action: 'verify', email: 'ada@example.test', code: '12345' })).status).toBe(400)
-    expect((await call(handler, { action: 'verify', email: 'ada@example.test', code: 123456 })).status).toBe(400)
+    expect(await call(handler, { action: 'verify', email: 'ada@example.test', code: wrong })).toMatchObject(ONE)
+    expect(await call(handler, { action: 'verify', email: 'ada@example.test', code: '12345' })).toMatchObject(ONE)
+    expect(await call(handler, { action: 'verify', email: 'ada@example.test', code: 123456 })).toMatchObject(ONE)
     for (let i = 0; i < MAX_ATTEMPTS - 2; i++) await call(handler, { action: 'verify', email: 'ada@example.test', code: wrong })
     expect((await call(handler, { action: 'verify', email: 'ada@example.test', code: wrong })).status).toBe(429)
     expect((await call(handler, { action: 'verify', email: 'ada@example.test', code: lastCode() })).status).toBe(429)
@@ -271,9 +271,9 @@ describe('POST /signin', () => {
 
   test('the request shape, and CORS for a page in a shell (no cookies, so any origin)', async () => {
     const { handler } = harness()
-    expect((await call(handler, { action: 'send', email: 'nope' })).status).toBe(400)
-    expect((await call(handler, { action: 'dance', email: 'ada@example.test' })).status).toBe(400)
-    expect((await call(handler, undefined)).status).toBe(400)
+    expect(await call(handler, { action: 'send', email: 'nope' })).toMatchObject(ONE)
+    expect(await call(handler, { action: 'dance', email: 'ada@example.test' })).toMatchObject(ONE)
+    expect(await call(handler, undefined)).toMatchObject(ONE)
     expect((await call(handler, {}, 'GET')).status).toBe(403)
     const preflight = await call(handler, {}, 'OPTIONS')
     expect(preflight.status).toBe(204)
@@ -294,7 +294,7 @@ describe('the sign-in link (SIGNIN_LINK_PAGE)', () => {
     const verified = await call(handler, { action: 'verify', email: fragment.get('email'), code: fragment.get('code') })
     expect(verified.status).toBe(200)
     expect(signedIn).toEqual(['ada+pods@example.test'])
-    expect((await call(handler, { action: 'verify', email: 'ada+pods@example.test', code })).status).toBe(400)
+    expect(await call(handler, { action: 'verify', email: 'ada+pods@example.test', code })).toMatchObject(ONE)
   })
 
   test('without a page, the code alone, as before', async () => {

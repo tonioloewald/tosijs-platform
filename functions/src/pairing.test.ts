@@ -239,7 +239,7 @@ describe('POST /signin: pairing', () => {
     const h = harness()
     expect((await h.call({ action: 'approve', code: 'nope' }, ada)).status).toBe(400)
     expect(await h.call({ action: 'redeem', key: 'short', redeem: 'x' })).toMatchObject(ONE)
-    expect((await h.call({ action: 'dance' })).status).toBe(400)
+    expect(await h.call({ action: 'dance' })).toMatchObject(ONE)
   })
 
   test('only hashes are kept: no key, code or redeem secret in the store', async () => {

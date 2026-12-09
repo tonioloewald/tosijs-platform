@@ -230,8 +230,13 @@ export const NOT_THIS_SIGNIN = "this sign-in can't do that: sign in with your ow
  * wrong, expired, used or malformed code, an unknown address, a pairing that
  * isn't there, sign-in being off, or a failure of the platform's own. Which
  * it was goes to the log. A 429 keeps its status and Retry-After.
+ *
+ * The platform's usual 404, and it must stay a 404 (or a 410): the podcast
+ * app's 1.0 binary polls `redeem` and stops only on those, saying the code
+ * expired. Any other status it takes for a passing failure and polls again
+ * every 4 s, for as long as the dialog is open (Native, 2026-12-10; #5045).
  */
-export const SIGNIN_ONE_ANSWER = { status: 400, body: { error: 'refused' as const, message: "that didn't work" } }
+export const SIGNIN_ONE_ANSWER = { status: 404, body: { error: 'not-found' as const, message: 'not found' } }
 
 export function signinHandler(deps: SigninDeps): Handler {
   const pairing = signinPairing(deps)
