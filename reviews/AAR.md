@@ -2,6 +2,31 @@
 
 Newest first. Facts, not analysis (tosijs-coding-practices releasing.md step 10).
 
+## 0.8.1 — 2026-12-09
+
+- Went well: running the store suite against the Firestore emulator, not
+  only memory and SQLite, found two refusals the size docs don't spell out: a
+  1,048,487-byte limit on one string at any depth (single-field 1 MiB test
+  documents failed it), and the emulator's "maximum entity size" wording for a
+  merge. The public-surface test caught a new rejection reason in the published
+  write pipeline (a patch must not widen it), so the check moved to `/doc` and
+  the commit. The tarball import caught a stale `dist-lib` file;
+  `build:lib` now clears `dist-lib` first.
+- Didn't: the fix for M1 (narrowing the refusal regex) brought in a quadratic
+  regex, the #5008 class again, and the re-review caught it (m1). The guard
+  also broke MemoryStore's transaction write order (M3) before the review
+  found it. A test faked a Timestamp with a plain object, so it hid the
+  reference-shape undercount (M2).
+- Surprised: JSON under 1 MB can be over 1 MiB stored, because every number
+  is 8 bytes. The value limit binds strings and bytes, not a map or an array
+  as a whole.
+- Friction: refusing on SQLite and memory what they used to store is breaking
+  for local hosts. release-doctor flagged it as breaking in a patch, and the
+  CHANGELOG records why it stays a patch.
+- Cycle: pre-tag review GO_WITH_FOLLOWUPS (M1–M5 fixed before the tag); the
+  re-review of those fixes GO_WITH_FOLLOWUPS (m1 fixed). No BLOCK. Deferred:
+  #5056–#5060. Transparent overflow to storage is held for later, per the owner.
+
 ## 0.8.0 — 2026-12-08
 
 - Went well: four features the consumer asked for mid-release (link previews,
