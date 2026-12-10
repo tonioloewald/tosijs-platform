@@ -372,9 +372,9 @@ seconds. **Identity revocation does not** — `verifyIdToken` is still called wi
 `checkRevoked: true`, so an already-issued token outlives a revoked role by up to an hour. You can
 change what anyone may do almost instantly; you cannot yet instantly stop being someone.
 
-Still outside the data model and still to move: `ROLES` is a closed const, and `PRIVILEGED_ROLES`
-(who sees real errors rather than opaque 404s) is a hardcoded list that is already stale —
-`configurator` is missing from it.
+Still outside the data model and still to move: `ROLES` is a closed const. (`PRIVILEGED_ROLES`, a
+hardcoded list of who saw real errors rather than opaque 404s, went in 0.9.0: D35's trusted caller
+replaced it, #5069.)
 
 ---
 
@@ -1089,8 +1089,13 @@ Board: #4840.
   Separately, **fresh** means proven within the last few minutes, for the acts that change
   authority. A custom token the platform mints records how and when it was earned in claims of its
   own, as `tosijs_minted_at` does, since Firebase calls every one `custom`. A role the request
-  can't act with is withheld, not lost. The answer names only the level needed
-  (`requires: {level}`), so an app can ask for the stronger sign-in; never the role.
+  can't act with is withheld, not lost, and no answer to that request mentions it (owner,
+  2026-12-11: "Getting roles would be based on authentication strength ... if your
+  authentication strength is weak it won't include roles that require strong authentication";
+  D35). A refusal names a stronger sign-in (`requires: {level}`) only for an act the request's
+  own roles already reach: an owner signed in with Google who assigns a role is told it needs a
+  passkey. It never says that a stronger sign-in would bring a role. An app offers a stronger
+  sign-in to anyone who wants one, without the platform confirming a role is behind it.
 - **Answers never expose the rules:** D35. A refusal a privilege causes looks like any other
   refusal, and no answer says which account holds a role. Only a trusted caller (a role holder
   signed in at `two-factor` or better) is told which role or rule it was.
@@ -1175,7 +1180,8 @@ Board: #5007, #4982, #4975, #4449.
 ## D35
 **A failed request tells an untrusted caller as little as possible: one answer per endpoint,
 whatever went wrong. Only a trusted caller is told roles, rules, configuration or internal
-errors.** *(2026-12-09, owner; amended 2026-12-10, owner: a trusted caller's errors)*
+errors.** *(2026-12-09, owner; amended 2026-12-10, owner: a trusted caller's errors; 2026-12-11,
+owner: roles follow sign-in strength)*
 
 - **The owner's words:** "the key principle is not to expose our security rules to someone who
   is violating them"; "In general an untrusted caller should get as little information about a
@@ -1240,22 +1246,37 @@ errors.** *(2026-12-09, owner; amended 2026-12-10, owner: a trusted caller's err
     - Not covered by the one answer: a body the host's parser refuses, the 403 for a method an
       endpoint doesn't take, and the 405s from `/outbound` and `/preview`, which the deploy
       check reads.
-  - Not yet, 0.9.0:
-    - the privilege-shaped answers (#5069), each to go behind one trusted check, which says no
-      until #5030 can see sign-in levels: `GET /user` returns the caller's roles and its role
-      document's co-holders; `/doc`, `/docs`, `/blob` and `/esm` answer a privileged caller 403
-      where others get 404, with the rule's own refusal text; `/hello` returns roles; `/claim`
-      answers `granted: 'configurator'`; a role mint succeeds exactly when the role is held;
-      `/gen` passes on its error and names its secret; a pairing `inspect` with a random key
-      answers a role holder 403 and others 404;
-    - `/room`'s 429 states its limit (#5069);
-    - the relaxation (#5066).
-  - **The stolen-session reasoning isn't met yet.** Until #5069, a client holding a privileged
-    account's session learns it is privileged from `GET /user` or from `/doc`'s 403.
-  - **A caller's own information is allowed** (owner, 2026-12-09). `GET /user` keeps returning
-    the caller's own roles, which the blog's admin screens read. Co-holders' `userIds` and
-    `contacts` on a shared role document go (#5069). D34's `requires: {level}` answer, which
-    tells a signed-in caller about its own person, is taken to follow the same rule.
+  - Done for 0.9.0 (#5069): the privilege-shaped answers, behind one trusted check (`isTrusted`),
+    which says no until #5030 can see sign-in levels.
+    - `/doc`, `/docs`, `/blob` and `/esm` answer a refused admin, developer or owner the 404
+      everyone gets, not a 403 with the rule's own refusal text, a DELETE of a missing document
+      included.
+    - `GET /user` returns the caller's own name, roles and account token, never its role
+      document's co-holders or their addresses.
+    - `/hello` says only whether the caller signed in. It returned the caller's role record and
+      echoed the request's headers.
+    - `/gen` answers "generation failed" for a missing key and a provider's error alike, and
+      names no secret.
+    - A pairing `inspect` or `approve` with a key or code that isn't waiting gives a role holder
+      the answer anyone gets.
+    - `/room`'s 429 no longer states its limit.
+  - Not yet, 0.9.0: the relaxation (#5066).
+  - **The stolen-session reasoning is met once roles follow sign-in strength** (#5030 sees levels,
+    #5037 withholds; owner, 2026-12-11: "Getting roles would be based on authentication strength.
+    Or another way to look at it is if your authentication strength is weak it won't include
+    roles that require strong authentication"). A role the request's sign-in is too weak for
+    appears in no answer to it: `GET /user` doesn't list it, a refusal is the ordinary one, a role
+    mint refuses as it does for someone without the role, and the request isn't trusted. So a
+    stolen weak session learns nothing of the person's authority, and a stolen strong session can
+    use the role, so naming it tells it nothing new. Until then every session of a role holder
+    carries its roles, so `GET /user`, a role mint, a pairing the client started itself (D33's
+    refusal, until #5063) and `/claim`'s `granted` still tell a stolen session the account is
+    privileged.
+  - **A caller's own information is allowed** (owner, 2026-12-09), and its own means the roles
+    this request can act with (D34). `GET /user` keeps returning them, which the blog's admin
+    screens read. Co-holders' `userIds` and `contacts` on a shared role document are never
+    returned (#5069). D34's `requires: {level}` follows the same rule: it names a stronger sign-in
+    only for an act the request's own roles already reach.
 - **Lands in:** this repo: the first part in 0.8.2, the rest in 0.9.0.
 
 Board: #5061.
