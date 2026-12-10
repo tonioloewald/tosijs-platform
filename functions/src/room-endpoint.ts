@@ -63,7 +63,8 @@ export const handleRoom: Handler = async (req, res) => {
       const wait = creations.take(rateLimitKeys(req.headers as Record<string, unknown>, req.ip).claimed)
       if (wait) {
         res.set('Retry-After', String(wait))
-        fail(res, 429, 'rate-limited', `at most ${ROOM_CREATIONS_PER_HOUR} rooms an hour from one address`)
+        // Retry-After lets the client back off; the limit itself isn't told (D35).
+        fail(res, 429, 'rate-limited', 'too many rooms made from here: try again later')
         return
       }
       send(res, await createRoom(uid, body(req.body)), 201)

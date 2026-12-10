@@ -1,89 +1,82 @@
 /**
- * Denial opacity — emulator-free unit coverage for the shared helpers.
+ * Denial opacity: emulator-free unit coverage for the shared decision.
  *
- * `/doc` answers 404 to a non-privileged caller so a protected resource does not
+ * `/doc` answers 404 to a refused caller so a protected resource does not
  * confirm its own existence. `/docs` used to answer 403 for the same collection,
  * which handed back exactly the fact the other endpoint was hiding: GET
- * `role/owner-role` said "not found" while LIST `role` said "forbidden".
+ * `role/owner-role` said "not found" while LIST `role` said "forbidden". So both
+ * refuse through one helper, `denyOpaquely`, and one check, `isTrusted`.
  *
- * These pin the shared decision (`opaqueStatus` / `hasPrivilegedRole`) rather
- * than either endpoint, because the bug was the two endpoints DIVERGING — a test
- * per endpoint would have passed happily while the pair leaked.
+ * Until #5069 an admin, developer or owner got the real 403
+ * (`hasPrivilegedRole`), so a client holding one of their sessions learnt the
+ * account was privileged. D35: only a trusted caller is told, a role holder
+ * signed in with 2FA or better, and nobody is until #5030.
  *
  * Run: cd functions && bun test src/collections/opacity.test.ts
  */
 import { describe, test, expect } from 'bun:test'
-import { hasPrivilegedRole, opaqueStatus, PRIVILEGED_ROLES } from './access'
+import type { Response } from 'express'
+
+import { denyOpaquely } from '../errors'
+import { isTrusted } from './trusted'
 import { ROLES } from './roles'
 import type { UserRoles } from './roles'
 
-const withRoles = (roles: string[]): UserRoles =>
-  ({ name: 'u', contacts: [], roles, userIds: ['u1'] } as unknown as UserRoles)
+const withRoles = (roles: string[], more: Partial<UserRoles> = {}): UserRoles =>
+  ({ name: 'u', contacts: [], roles, userIds: ['u1'], ...more } as unknown as UserRoles)
 
-describe('who may see a real error', () => {
-  test('admin, developer and owner are privileged', () => {
-    for (const role of [ROLES.admin, ROLES.developer, ROLES.owner]) {
-      expect(hasPrivilegedRole(withRoles([role]))).toBe(true)
+const sent = () => {
+  const out: { status?: number; body?: unknown; headers: Record<string, string> } = { headers: {} }
+  const res = {
+    set(k: string, v: string) {
+      out.headers[k.toLowerCase()] = v
+      return res
+    },
+    status(c: number) {
+      out.status = c
+      return res
+    },
+    json(b: unknown) {
+      out.body = b
+      return res
+    },
+  }
+  return { res: res as unknown as Response, out }
+}
+
+describe('who is trusted (D35)', () => {
+  test('nobody, until #5030 can see how a request signed in: not an owner, not every role at once', () => {
+    const everyRole = Object.values(ROLES) as string[]
+    for (const roles of [...everyRole.map((r) => [r]), everyRole, []]) {
+      expect([roles, isTrusted(withRoles(roles, { principal: { uid: 'u1' } }))]).toEqual([roles, false])
     }
   })
 
-  test('public, author and editor are not', () => {
-    for (const role of [ROLES.public, ROLES.author, ROLES.editor]) {
-      expect(hasPrivilegedRole(withRoles([role]))).toBe(false)
-    }
-  })
-
-  test('an anonymous caller with no roles is not privileged', () => {
-    expect(hasPrivilegedRole(withRoles([]))).toBe(false)
-  })
-
-  test('privilege is granted by ANY held role, not the highest', () => {
-    // A caller holding both public and admin is still an admin.
-    expect(hasPrivilegedRole(withRoles([ROLES.public, ROLES.admin]))).toBe(true)
-  })
-
-  test('the privileged set is exactly admin/developer/owner', () => {
-    // Widening this set is a security decision; make it break a test.
-    expect([...PRIVILEGED_ROLES].sort()).toEqual(
-      [ROLES.admin, ROLES.developer, ROLES.owner].sort()
-    )
+  test('an anonymous caller, or an agent token, is not', () => {
+    expect(isTrusted(withRoles([]))).toBe(false)
+    expect(
+      isTrusted(withRoles([ROLES.owner], { principal: { uid: 'u1' }, token: { id: 't', label: 'm × r', methods: ['GET'] } }))
+    ).toBe(false)
   })
 })
 
-describe('opaqueStatus', () => {
-  test('a non-privileged caller always gets 404, whatever the real status', () => {
-    const anon = withRoles([ROLES.public])
-    for (const real of [400, 403, 409, 500]) {
-      expect(opaqueStatus(anon, real)).toBe(404)
+describe('denyOpaquely', () => {
+  test('a caller who is not trusted, an owner included, gets the 404 a missing document gets', () => {
+    for (const roles of [[], [ROLES.public], [ROLES.author], [ROLES.admin], [ROLES.developer], [ROLES.owner]]) {
+      const { res, out } = sent()
+      denyOpaquely(res, withRoles(roles, { principal: { uid: 'u1' } }))
+      expect([roles, out.status, out.body, out.headers['cache-control']]).toEqual([
+        roles,
+        404,
+        { error: 'not-found', message: 'not found' },
+        'no-store',
+      ])
     }
   })
 
-  test('a privileged caller gets the real status', () => {
-    const admin = withRoles([ROLES.admin])
-    for (const real of [400, 403, 409, 500]) {
-      expect(opaqueStatus(admin, real)).toBe(real)
-    }
-  })
-
-  test('404 stays 404 for everyone (nothing to hide, nothing to leak)', () => {
-    expect(opaqueStatus(withRoles([ROLES.public]), 404)).toBe(404)
-    expect(opaqueStatus(withRoles([ROLES.admin]), 404)).toBe(404)
-  })
-})
-
-describe('doc and docs agree — the property the divergence broke', () => {
-  test('read and list denials are indistinguishable to an anonymous caller', () => {
-    // The leak was structural: each endpoint was individually defensible, and
-    // the PAIR disclosed. Assert them together so they cannot drift apart again.
-    const anon = withRoles([ROLES.public])
-    const readDenial = opaqueStatus(anon, 403) // /doc  -> access denied
-    const listDenial = opaqueStatus(anon, 403) // /docs -> not listable
-    expect(readDenial).toBe(listDenial)
-    expect(readDenial).toBe(404)
-  })
-
-  test('privileged callers still get actionable statuses from both', () => {
-    const admin = withRoles([ROLES.developer])
-    expect(opaqueStatus(admin, 403)).toBe(403)
+  test('what a trusted caller would be told never reaches anyone else', () => {
+    const { res, out } = sent()
+    denyOpaquely(res, withRoles([ROLES.owner]), { status: 403, error: 'missing', message: 'no such document' })
+    expect([out.status, out.body]).toEqual([404, { error: 'not-found', message: 'not found' }])
   })
 })

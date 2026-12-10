@@ -1,11 +1,20 @@
 import type { Handler } from './http'
 import compression from 'compression'
 
-import { optionsResponse, getUser, getUserRoles, timestamp } from './utilities'
+import { optionsResponse, getUserRoles, timestamp } from './utilities'
 import { noStore } from './errors'
 
 const compressResponse = compression()
 
+/**
+ * A liveness check: the deploy check and the tests ask it whether a host
+ * answers, and `signedIn` says whether it accepted the caller's credential.
+ *
+ * It used to return the caller's whole role record (with its co-holders'
+ * userIds and contacts) and echo the request's headers, which behind Cloud
+ * Functions carry the platform's own (D35, #5069). The caller's own roles
+ * come from `GET /user`.
+ */
 export const handleHello: Handler = async (req, res) => {
   // A platform API response is about the caller who asked — never shared
   // by a CDN (#27). Set FIRST, so it also covers an uncaught throw and the
@@ -15,19 +24,15 @@ export const handleHello: Handler = async (req, res) => {
   if (optionsResponse(req, res)) {
     return
   }
-  const user = await getUser(req)
-  const userRoles = await getUserRoles(req)
-
-  const { query, headers } = req
+  const signedIn = Boolean((await getUserRoles(req)).principal)
+  const name = typeof req.query.name === 'string' ? req.query.name : 'to you'
 
   compressResponse(req, res, () => {
     res.json({
-      result: `hello ${query.name || 'to you'} too!`,
+      result: `hello ${name} too!`,
       timestamp: timestamp(),
-      user,
-      userRoles,
-      req: { query, headers },
-      version: 2,
+      signedIn,
+      version: 3,
     })
   })
 }

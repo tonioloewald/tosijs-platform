@@ -102,14 +102,19 @@ describe('the rooms host', () => {
   test('one address makes at most so many rooms an hour, whatever guests it mints (0.4.0 review S2)', async () => {
     const from = { 'X-Forwarded-For': '198.51.100.24' }
     const statuses: number[] = []
+    let last: Response | undefined
     for (let i = 0; i <= ROOM_CREATIONS_PER_HOUR; i++) {
       // A fresh guest each time: the per-uid cap alone would never stop this.
       const g = await call('/guest', 'POST', undefined, {}, { 'X-Forwarded-For': `198.51.100.${100 + (i % 50)}` })
       const { token } = await g.json()
-      statuses.push((await call('/room', 'POST', token, {}, from)).status)
+      last = await call('/room', 'POST', token, {}, from)
+      statuses.push(last.status)
     }
     expect(statuses.slice(0, ROOM_CREATIONS_PER_HOUR).every((s) => s === 201)).toBe(true)
     expect(statuses[ROOM_CREATIONS_PER_HOUR]).toBe(429)
+    // It says when to come back, never what the limit is (D35, #5069).
+    expect(Number(last?.headers.get('retry-after'))).toBeGreaterThan(0)
+    expect(await last?.json()).toEqual({ error: 'rate-limited', message: 'too many rooms made from here: try again later' })
   })
 
   test('CORS: a game on another origin may call it', async () => {

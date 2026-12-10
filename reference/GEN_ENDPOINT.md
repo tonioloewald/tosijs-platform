@@ -102,10 +102,9 @@ firebase functions:secrets:set chatgpt-api-key
 |--------|--------|
 | 400 | Missing prompt or unrecognized model ID |
 | 403 | User not authenticated or only has public role |
-| 500 | Model API error |
-| 503 | API key not configured (see setup instructions above) |
+| 500 | `generation failed`: the model's API failed, or its key isn't configured |
 
-> **Note**: If you haven't configured the API secrets, the endpoint will return a 503 error with instructions on how to set up the required API key.
+> **Note**: which it was goes to the functions' log, not to the caller (D35, #5069). Only a trusted caller is told: the provider's error, or a 503 naming the missing key and the command that sets it. Trusted is a role holder signed in with 2FA or better, and nobody is until the platform can tell how a request signed in (#5030). If generation fails on a new host, check the log, then the secrets above.
 
 ## Example: Client Integration
 

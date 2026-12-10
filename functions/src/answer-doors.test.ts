@@ -22,12 +22,12 @@
  *   - held:    a caller's whole record (it carries the role document, with its
  *              holders and their contacts), or a role list rendered.
  *
- * A site that may do one of these is listed in SANCTIONED with why; the ones
- * D35 still has to close name the card that removes them (#5069).
+ * A site that may do one of these is listed in SANCTIONED with why.
  * Each entry must still match something, so a fixed site takes its entry
  * with it. A site only a signed-in caller can reach says so, and its file is
  * one of ONE_ANSWER_DOORS, which give an unsigned caller one answer whatever
- * failed (#5064, #5065).
+ * failed (#5064, #5065). A site only a trusted caller can reach says so, and
+ * its file calls `isTrusted` (D35, #5069).
  *
  * What it can't see: a message built into a variable from something other
  * than a caught error and sent later, or a sentence that describes the rules
@@ -63,20 +63,20 @@ interface Sanction {
 /** Cards that remove an entry when they land. */
 /** Reaches a signed-in caller only: the file calls oneAnswerIfUnsigned first (ONE_ANSWER_DOORS). */
 const ONE_ANSWER = "a signed-in caller's only: an unsigned caller's every failure is the endpoint's one answer (oneAnswerIfUnsigned, #5064, #5065)"
-const UNTIL_5069 = 'until #5069: the privilege-shaped answers'
+/** Reaches a trusted caller only (D35, #5069): the file decides with isTrusted, which says no to everyone until #5030. */
+const TRUSTED = "a trusted caller's only (isTrusted: a role holder signed in with 2FA or better, nobody until #5030); anyone else gets the ordinary answer"
 
 const SANCTIONED: Sanction[] = [
-  // --- Known disclosures, each on the card that closes it. ---
-  { file: 'src/doc.ts', rule: 'passed', match: 'canonicalPath.message', why: `a privileged caller sees the path check's own refusal; anyone else, 'not found' (${UNTIL_5069})` },
-  { file: 'src/doc.ts', rule: 'passed', match: 'filtered.message', why: `a privileged caller sees the access rule's own refusal; anyone else, 'not found' (${UNTIL_5069})` },
-  { file: 'src/esm.ts', rule: 'passed', match: 'result.reason', why: `getDoc's refusal: 'not found', or the rule's own words to a privileged caller (${UNTIL_5069})` },
-  { file: 'src/gen.ts', rule: 'setting', match: 'functions:secrets:set', why: `names the secret and the command that sets it (${UNTIL_5069})` },
-  { file: 'src/gen.ts', rule: 'error', match: 'Generation failed: ${detail}', why: `passes the model provider's error on (${UNTIL_5069})` },
-  { file: 'src/hello.ts', rule: 'held', match: 'userRoles', why: `returns the caller's whole record and echoes the request's headers (${UNTIL_5069})` },
-  { file: 'src/user.ts', rule: 'held', match: 'userRoles', why: `the caller's own roles stay (D35, the owner's decision); the co-holders' userIds and contacts on a shared role document go (${UNTIL_5069})` },
+  // --- Detail for a trusted caller (D35's amendment, #5069). ---
+  { file: 'src/doc.ts', rule: 'passed', match: 'canonicalPath.message', why: `the path check's own refusal; anyone else gets 'not found' (opaqueError) (${TRUSTED})` },
+  { file: 'src/doc.ts', rule: 'passed', match: 'filtered.message', why: `the access rule's own refusal; anyone else gets 'not found' (opaqueError) (${TRUSTED})` },
+  { file: 'src/esm.ts', rule: 'passed', match: 'result.reason', why: `getDoc's refusal: 'not found' and a 404, or the rule's own words (opaqueError in doc.ts, ${TRUSTED})` },
+  { file: 'src/gen.ts', rule: 'setting', match: 'functions:secrets:set', why: `the secret the host lacks and the command that sets it; anyone else gets GENERATION_FAILED (${TRUSTED})` },
+  { file: 'src/gen.ts', rule: 'error', match: 'Generation failed: ${detail}', why: `the model provider's error; anyone else gets GENERATION_FAILED (${TRUSTED})` },
+
   { file: 'src/outbound.ts', rule: 'error', match: "e.message", why: `an EgressRefused's sentence, for a procedure's feedItem; /outbound answers a 403 or a 413 with outboundRefusal's own sentence instead (#5065)` },
   { file: 'src/outbound.ts', rule: 'passed', match: 'told.message', why: `outboundRefusal's: its own sentence for a rule's refusal, else what the feed or its server did (${ONE_ANSWER})` },
-  { file: 'src/blob-endpoint.ts', rule: 'passed', match: 'result.message', why: `blob.ts's refusals: forbidden is 'not found' (403 to a privileged caller, ${UNTIL_5069}); the rest reach only a caller the area admits, checked first, and say what to fix in its own upload (${ONE_ANSWER})` },
+  { file: 'src/blob-endpoint.ts', rule: 'passed', match: 'result.message', why: `blob.ts's refusals: forbidden is 'not found' (a 403 only to a trusted caller, blob-handler's deps.isTrusted); the rest reach only a caller the area admits, checked first, and say what to fix in its own upload (${ONE_ANSWER})` },
   { file: 'src/doc.ts', rule: 'passed', match: 'refusal.message', why: `the write pipeline's refusal: what to fix in the caller's own document, which D35 allows a signed-in caller; an unsigned one gets the one 404 (${ONE_ANSWER}; the relaxation is #5066)` },
   { file: 'src/doc.ts', rule: 'passed', match: 'outcome.message', why: `the write pipeline's refusal, as above (${ONE_ANSWER})` },
   { file: 'src/docs.ts', rule: 'passed', match: 'refusal.message', why: `a batch's write refusal, as /doc's (${ONE_ANSWER})` },
@@ -222,6 +222,7 @@ const IMPORTS_FAIL = /import\s*\{[^}]*\bfail\b[^}]*\}\s*from\s*['"][^'"]*\berror
 const ANSWER_HELPERS: Array<{ file: string; name: string; why: string }> = [
   { file: 'src/doc.ts', name: 'opaqueError', why: "getDoc's refusal, which /doc and /esm send as-is" },
   { file: 'src/outbound.ts', name: 'refusal', why: "readThroughCapability's refusal, which /outbound sends as-is" },
+  { file: 'src/gen.ts', name: 'unavailable', why: 'what the host lacks, which /gen sends a trusted caller as-is' },
 ]
 
 /**
@@ -335,6 +336,17 @@ describe('answer doors (D35, #5070)', () => {
       expect([file, /\boneAnswerIfUnsigned\((?:res|response), (?:userRoles|who)\b/.test(readFileSync(join(ROOT, file), 'utf8'))]).toEqual([file, true])
     }
     for (const s of SANCTIONED.filter((s) => s.why.includes(ONE_ANSWER))) expect([s.file, ONE_ANSWER_DOORS.includes(s.file)]).toEqual([s.file, true])
+  })
+  test('a site sanctioned for a trusted caller only is in a file that decides with isTrusted (#5069)', () => {
+    // esm.ts sends getDoc's opaqueError, which doc.ts decides.
+    const decidedIn = (file: string) => (file === 'src/esm.ts' ? 'src/doc.ts' : file)
+    for (const s of SANCTIONED.filter((s) => s.why.includes(TRUSTED))) {
+      expect([s.file, /\bisTrusted\(userRoles\)/.test(readFileSync(join(ROOT, decidedIn(s.file)), 'utf8'))]).toEqual([s.file, true])
+    }
+  })
+  test('the privileged 403 is gone: nothing decides an answer by which roles a caller holds (#5069)', () => {
+    const deciding = sourceFiles().filter((f) => /\b(?:hasPrivilegedRole|opaqueStatus|PRIVILEGED_ROLES|isPrivileged)\b/.test(readFileSync(join(ROOT, f), 'utf8')))
+    expect(deciding).toEqual([])
   })
 })
 

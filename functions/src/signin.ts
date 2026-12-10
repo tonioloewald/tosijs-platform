@@ -491,20 +491,23 @@ function signinPairing(deps: SigninDeps) {
       }
       const me = personWith(who, res)
       if (!me) return
-      // A role holder's session carries the role: approving a QR sign-in would
-      // hand it to whatever screen showed the code, and a phishing site can
-      // show a genuine one (0.8.0 review m10; the owner's decision).
-      // The same refusal as an agent's token gets: a privilege-shaped answer
-      // would tell a client which accounts hold roles (D35, #5061).
-      const held = me.roles.filter((r) => r !== 'public')
-      if (held.length) {
-        log.info(`signin: ${action} refused for account ${me.uid}: it holds ${held.join(', ')}`)
-        fail(res, 403, 'forbidden', NOT_THIS_SIGNIN)
-        return
-      }
       const uid = me.uid
       if (await sessionPredatesEnd(req, uid)) {
         fail(res, 401, 'unauthenticated', "this session ended (signed out everywhere, or the account's address was proven again): sign in again")
+        return
+      }
+      // A role holder's session carries the role: approving a QR sign-in would
+      // hand it to whatever screen showed the code, and a phishing site can
+      // show a genuine one (0.8.0 review m10; the owner's decision).
+      // The same refusal as an agent's token gets, and only for a sign-in that
+      // is waiting: a key or code that isn't one gets what anyone's does, so a
+      // random key can't tell a client which accounts hold roles (D35, #5069).
+      const held = me.roles.filter((r) => r !== 'public')
+      if (held.length) {
+        const seen = await inspectPairing(deps, by, uid)
+        if (typeof seen === 'string') return refused(res, seen)
+        log.info(`signin: ${action} refused for account ${uid}: it holds ${held.join(', ')}`)
+        fail(res, 403, 'forbidden', NOT_THIS_SIGNIN)
         return
       }
       if (action === 'inspect') {

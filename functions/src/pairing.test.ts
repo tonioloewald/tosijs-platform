@@ -201,6 +201,25 @@ describe('POST /signin: pairing', () => {
     expect((await h.call({ action: 'redeem', key, redeem })).status).toBe(202)
   })
 
+  test("a key or code that isn't waiting gets a role holder what it gets anyone, so a random key can't find who holds roles (#5069)", async () => {
+    const h = harness()
+    const owner = { uid: 'uid-owner', roles: ['owner'] }
+    const spent = (await h.call({ action: 'pair' })).body as Record<string, string>
+    await h.call({ action: 'approve', key: spent.key }, ada)
+    const asks = [
+      { key: 'k'.repeat(43) },
+      { code: '2222-2222' },
+      { key: spent.key }, // used
+    ]
+    for (const action of ['inspect', 'approve']) {
+      for (const by of asks) {
+        const anyone = await h.call({ action, ...by }, { uid: 'uid-bob' })
+        const holder = await h.call({ action, ...by }, owner)
+        expect([action, by, holder.status, holder.body]).toEqual([action, by, anyone.status, anyone.body])
+      }
+    }
+  })
+
   test('wrong codes count against the approver: ten an hour, then refused even when right', async () => {
     const h = harness()
     const { code } = (await h.call({ action: 'pair' })).body as Record<string, string>

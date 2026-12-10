@@ -35,7 +35,6 @@ import {
   getMethodAccess,
   getWriteAccess,
   ALL,
-  hasPrivilegedRole,
   type CollectionMap,
 } from './collections/access'
 import { collectionsFor } from './install/installed'
@@ -45,8 +44,8 @@ import { Response } from 'express'
 import { validateWriteSet } from './collections/write-set'
 import { commitTransactionally } from './commit'
 import {
+  denyOpaquely,
   fail,
-  notFound,
   noStore,
   oneAnswerIfUnsigned,
   rejectionStatus,
@@ -177,11 +176,7 @@ async function commitWriteSet(
     if (access === undefined) {
       // Opaque, matching /doc: the caller learns the commit failed, not which
       // collection they were not allowed to touch.
-      if (hasPrivilegedRole(userRoles)) {
-        fail(res, 403, 'forbidden', 'forbidden')
-      } else {
-        notFound(res)
-      }
+      denyOpaquely(res, userRoles)
       return
     }
   }
@@ -190,8 +185,7 @@ async function commitWriteSet(
     const outcome = await commitTransactionally(writes, collections, userRoles)
     if (outcome.status === 'refused' && outcome.refusal.reason === 'forbidden') {
       // A restricted grant refused one write: opaque, and the whole batch fails.
-      if (hasPrivilegedRole(userRoles)) fail(res, 403, 'forbidden', 'forbidden')
-      else notFound(res)
+      denyOpaquely(res, userRoles)
       return
     }
     if (outcome.status === 'refused') {
@@ -366,11 +360,7 @@ const answerDocs = async (
     // Opaque denial, matching `/doc`. A 403 here confirms the collection exists,
     // which defeats the point of `/doc` answering 404 for the same resource:
     // GET role/owner-role hid the collection while LIST role announced it.
-    // Privileged callers (admin/developer/owner) still get the real 403.
-    if (hasPrivilegedRole(userRoles)) {
-      fail(res, 403, 'forbidden', 'forbidden')
-    } else {
-      notFound(res)
-    }
+    // Only a trusted caller gets the real 403 (D35).
+    denyOpaquely(res, userRoles)
   }
 }

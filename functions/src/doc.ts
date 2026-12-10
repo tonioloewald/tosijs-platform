@@ -28,9 +28,8 @@ import {
   getWriteAccess,
   REST_METHOD,
   ALL,
-  hasPrivilegedRole,
-  opaqueStatus,
 } from './collections/access'
+import { isTrusted } from './collections/trusted'
 import { collectionsFor } from './install/installed'
 import { UserRoles } from './collections/roles'
 import {
@@ -40,6 +39,7 @@ import {
 import { storeFor, onDataStoreChange } from './datastore'
 export { storeFor }
 import {
+  denyOpaquely,
   fail,
   notFound,
   noStore,
@@ -96,22 +96,19 @@ export type DocResult =
   | { ok: true; data: any }
   | { ok: false; reason: string; status: number }
 
-/** Opaque: a 404 like a missing document, unless the caller holds a privileged role. */
-const denyOpaquely = (res: Response, userRoles: UserRoles): void => {
-  if (hasPrivilegedRole(userRoles)) fail(res, 403, 'forbidden', 'forbidden')
-  else notFound(res)
-}
-
+/**
+ * getDoc's refusal or failure: 'not found' and a 404, like a missing
+ * document, unless the caller is trusted (D35, `isTrusted`), who is told the
+ * real status and why.
+ */
 const opaqueError = (
   userRoles: UserRoles,
   reason: string,
   status: number
-): DocResult => ({
-  ok: false,
-  // Only show detailed error messages to admin/developer/owner roles
-  reason: hasPrivilegedRole(userRoles) ? reason : 'not found',
-  status: opaqueStatus(userRoles, status),
-})
+): DocResult =>
+  isTrusted(userRoles)
+    ? { ok: false, reason, status }
+    : { ok: false, reason: 'not found', status: 404 }
 
 export const getDoc = async (
   req: AuthenticatedRequest,
@@ -188,13 +185,14 @@ export const getDoc = async (
       const filtered = await access({ ...data, _path }, userRoles)
       // A filter refuses with an Error or with nothing (as joinAccess reads it).
       if (filtered instanceof Error || filtered == null) {
-        return opaqueError(userRoles, filtered.message, 403)
+        return opaqueError(userRoles, filtered instanceof Error ? filtered.message : 'refused', 403)
       }
       data = { ...filtered, _path }
     }
 
     return { ok: true, data }
   } catch (error) {
+    log.error(`getDoc ${path} failed:`, error)
     return opaqueError(userRoles, 'internal error', 500)
   }
 }
@@ -274,9 +272,9 @@ const answerDoc = async (
   const guards = Array.isArray(writeAccess) ? writeAccess : undefined
 
   if (!access && !guards) {
-    // Opaque denial: non-privileged callers get 404 so a protected resource is
-    // indistinguishable from a missing one (matches getDoc/opaqueError). Only
-    // admin/developer/owner see the real 403.
+    // Opaque denial: a 404, so a protected resource is indistinguishable from
+    // a missing one (matches getDoc/opaqueError). Only a trusted caller sees
+    // the real 403 (D35).
     denyOpaquely(res, userRoles)
     return
   }
@@ -309,8 +307,7 @@ const answerDoc = async (
           // `{_path}` (an Error has no enumerable fields), so a document the
           // caller may not see was confirmed to exist (#4449).
           if (filtered instanceof Error || filtered == null) {
-            if (hasPrivilegedRole(userRoles)) fail(res, 403, 'forbidden', 'forbidden')
-            else notFound(res)
+            denyOpaquely(res, userRoles)
             return
           }
           data = { ...filtered, _path: canonicalPath }
@@ -367,13 +364,9 @@ const answerDoc = async (
           fail(res, 500, 'internal', 'delete failed')
         }
       } else {
-        // Opaque for a non-privileged caller; the path is not echoed back
-        // either way.
-        if (hasPrivilegedRole(userRoles)) {
-          fail(res, 403, 'missing', 'no such document')
-        } else {
-          notFound(res)
-        }
+        // Opaque unless the caller is trusted (D35); the path is not echoed
+        // back either way.
+        denyOpaquely(res, userRoles, { status: 403, error: 'missing', message: 'no such document' })
       }
       break
     }

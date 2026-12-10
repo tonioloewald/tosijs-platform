@@ -83,26 +83,25 @@ describe('getUserRoles: the B1 defects stay fixed (#6)', () => {
 })
 
 describe('docs.ts LIST denials stay opaque', () => {
-  test('the denial branch is privilege-gated, not a bare 403', () => {
+  test('the denial branch goes through denyOpaquely, not a bare 403', () => {
     // The original regression: `res.status(403).send()` for a non-listable
     // collection, which confirmed the collection exists while /doc hid it.
-    // Since #20 the opacity is expressed by `notFound` rather than by
-    // `opaqueStatus`, but the property is identical — and the second
-    // assertion is what actually guards it.
-    expect(docsTs).toMatch(/hasPrivilegedRole\(userRoles\)/)
-    expect(docsTs).toMatch(/notFound\(res\)/)
+    // denyOpaquely sends `notFound`'s 404 unless the caller is trusted (D35,
+    // #5069; opacity.test.ts pins it).
+    expect(docsTs).toMatch(/denyOpaquely\(res, userRoles\)/)
+    expect(docsTs).not.toMatch(/hasPrivilegedRole/)
     expect(docsTs).not.toMatch(/res\.status\(403\)/)
   })
 })
 
 describe('doc.ts denial branches do not disclose existence', () => {
-  test('the access-gate denial is privilege-gated, not a bare 403', () => {
-    // Non-privileged callers must get 404 there. Since #20 the body is the
+  test('the access-gate denial goes through denyOpaquely, not a bare 403', () => {
+    // A caller who isn't trusted must get 404 there. Since #20 the body is the
     // shared shape, so the assertion is on the helper rather than the literal
     // — `notFound` is the ONLY thing that emits an opaque denial, and it
     // carries no detail by construction.
-    expect(docTs).toMatch(/hasPrivilegedRole\(userRoles\)/)
-    expect(docTs).toMatch(/notFound\(res\)/)
+    expect(docTs).toMatch(/denyOpaquely\(res, userRoles\)/)
+    expect(docTs).not.toMatch(/hasPrivilegedRole/)
     // A bare 404 built by hand would bypass the shared shape.
     expect(docTs).not.toMatch(/status\(404\)\.send/)
   })
@@ -112,10 +111,9 @@ describe('doc.ts denial branches do not disclose existence', () => {
       docTs.indexOf("case 'DELETE':"),
       docTs.indexOf("case 'POST':")
     )
-    // A non-privileged caller gets the opaque shape; only a privileged one is
+    // A caller who isn't trusted gets the opaque shape; only a trusted one is
     // told the document is simply not there.
-    expect(del).toMatch(/hasPrivilegedRole\(userRoles\)/)
-    expect(del).toMatch(/notFound\(res\)/)
+    expect(del).toMatch(/denyOpaquely\(res, userRoles, \{ status: 403, error: 'missing'/)
   })
 
   test('no DENIAL response reflects the caller-supplied path back', () => {

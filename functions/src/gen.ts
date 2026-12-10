@@ -4,6 +4,7 @@ import { log } from './log'
 import { GoogleGenerativeAI, SchemaType } from '@google/generative-ai'
 import compression from 'compression'
 import { optionsResponse, getUserRoles } from './utilities'
+import { isTrusted } from './collections/trusted'
 import { validate as schemaValidate } from 'tosijs-schema'
 
 const GEMINI_API_KEY = 'gemini-api-key'
@@ -150,6 +151,13 @@ const chatgptCompletion = async (
   return text
 }
 
+/**
+ * What a caller who isn't trusted (D35) is told when generation fails, for
+ * any reason: the provider's error, or a key the host hasn't set. The log has
+ * which.
+ */
+export const GENERATION_FAILED = 'generation failed'
+
 interface GenParams {
   modelId?: string
   prompt: string
@@ -180,28 +188,32 @@ export const handleGen: Handler = async (req, res) => {
     return
   }
 
+  // What the host lacks is told only to a trusted caller (D35); anyone else
+  // gets the same answer as a failure inside, and the log says which.
+  const unavailable = (setUp: string): void => {
+    log.error(`gen: ${setUp}`)
+    if (isTrusted(userRoles)) res.status(503).send(setUp)
+    else res.status(500).send(GENERATION_FAILED)
+  }
+
   try {
     let result: string | object
 
     if (modelId.startsWith('gemini-')) {
       const apiKey = secret(GEMINI_API_KEY)
       if (!apiKey) {
-        res
-          .status(503)
-          .send(
-            'Gemini API key not configured. Run: firebase functions:secrets:set gemini-api-key'
-          )
+        unavailable(
+          'Gemini API key not configured. Run: firebase functions:secrets:set gemini-api-key'
+        )
         return
       }
       result = await geminiCompletion(apiKey, modelId, prompt, schema)
     } else if (modelId.startsWith('gpt-')) {
       const apiKey = secret(CHATGPT_API_KEY)
       if (!apiKey) {
-        res
-          .status(503)
-          .send(
-            'ChatGPT API key not configured. Run: firebase functions:secrets:set chatgpt-api-key'
-          )
+        unavailable(
+          'ChatGPT API key not configured. Run: firebase functions:secrets:set chatgpt-api-key'
+        )
         return
       }
       result = await chatgptCompletion(apiKey, modelId, prompt, schema)
@@ -239,6 +251,7 @@ export const handleGen: Handler = async (req, res) => {
   } catch (e) {
     log.error('Generation failed:', e)
     const detail = e instanceof Error ? e.message : String(e)
-    res.status(500).send(`Generation failed: ${detail}`)
+    if (isTrusted(userRoles)) res.status(500).send(`Generation failed: ${detail}`)
+    else res.status(500).send(GENERATION_FAILED)
   }
 }

@@ -331,8 +331,8 @@ describe('D4 escalation: can a privileged user raise their OWN authority?', () =
   test('12. FIXED (D4): an admin can no longer write the role collection', async () => {
     if (guard()) return expect(true).toBe(true)
     // Was a tripwire asserting the escalation worked; `role.ts` is now
-    // owner-only and it flipped, exactly as designed. The denial is OPAQUE —
-    // an admin is not privileged for `role`, so it reads as 404 rather than 403.
+    // owner-only and it flipped, exactly as designed. The denial is OPAQUE:
+    // a 404 rather than a 403, since only a trusted caller is told (D35).
     const attempt = await doc(adminToken, 'PUT', ADMIN_ROLE, {
       name: 'lifecycle-admin-role',
       roles: ['admin', 'developer'], // self-elevation attempt

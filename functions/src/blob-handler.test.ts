@@ -74,7 +74,7 @@ function fakes(opts: { canSign?: boolean; commitRefuses?: boolean; commitThrows?
       hash: async (k) => createHash('sha256').update(must(objects.get(k)).bytes).digest('hex'),
     },
     sha256: (b) => createHash('sha256').update(b).digest('hex'),
-    isPrivileged: (r) => r.roles.includes(ROLES.admin as never),
+    isTrusted: (r) => r.roles.includes(ROLES.admin as never),
   }
   return { deps, objects, metas }
 }

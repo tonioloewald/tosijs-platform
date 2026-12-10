@@ -76,7 +76,8 @@ export interface BlobDeps {
   deleteMeta(docPath: string): Promise<void>
   objects: ObjectStore
   sha256(bytes: Uint8Array): string
-  isPrivileged(userRoles: UserRoles): boolean
+  /** D35's trusted caller (`isTrusted`): only it is told a refusal was a refusal. */
+  isTrusted(userRoles: UserRoles): boolean
 }
 
 export type BlobResponse =
@@ -135,7 +136,7 @@ const metaPath = (area: string, path: string) => `${area}/${blobDocId(path)}`
 function refused(r: BlobRefusal, deps: BlobDeps, userRoles: UserRoles): BlobResponse {
   switch (r.reason) {
     case 'forbidden':
-      return deps.isPrivileged(userRoles)
+      return deps.isTrusted(userRoles)
         ? { kind: 'error', status: 403, error: 'forbidden', message: 'forbidden' }
         : { kind: 'error', status: 404, error: 'not-found', message: 'not found' }
     case 'too-large':
@@ -318,7 +319,7 @@ export async function handleBlob(req: BlobRequest, deps: BlobDeps): Promise<Blob
       }
       const docPath = metaPath(area, path)
       const meta = await deps.getMeta(docPath)
-      if (!meta) return deps.isPrivileged(req.userRoles) ? { kind: 'error', status: 403, error: 'missing', message: 'no such file' } : notFound
+      if (!meta) return deps.isTrusted(req.userRoles) ? { kind: 'error', status: 403, error: 'missing', message: 'no such file' } : notFound
       // Metadata FIRST: once it is gone the file is unreachable; a crash
       // between the two leaves an orphaned object, never a dangling document.
       await deps.deleteMeta(docPath)

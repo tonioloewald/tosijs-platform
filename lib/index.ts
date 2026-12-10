@@ -82,10 +82,7 @@ export {
   accessMap,
   collectionPath,
   getMethodAccess,
-  hasPrivilegedRole,
-  opaqueStatus,
   setAccessLogger,
-  PRIVILEGED_ROLES,
   type AccessConfig,
   type AccessFilterFunc,
   type AccessLogger,
@@ -106,6 +103,14 @@ export {
   type UserContact,
   type UserRoles,
 } from '../functions/src/collections/roles.js'
+
+/**
+ * D35's trusted caller: only it is told which rule refused, which role is
+ * needed, or what failed inside. It replaces 0.8's `hasPrivilegedRole`,
+ * `opaqueStatus` and `PRIVILEGED_ROLES`. It says no to everyone until the
+ * platform can see how a request signed in (#5030).
+ */
+export { isTrusted } from '../functions/src/collections/trusted.js'
 
 export {
   BLOB_META_SCHEMA,

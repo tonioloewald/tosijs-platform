@@ -181,19 +181,25 @@ Authorization: Bearer <firebase-id-token>
 
 ### `/user` - Current User Info
 
-Get current user's roles and permissions.
+Get the caller's own roles.
 
 ```typescript
 // Client code
 const user = await fb.service.user.get()
 
-// Returns
+// Returns, signed in
 {
-  uid: 'user-id',
-  email: 'user@example.com',
-  roles: ['author', 'editor']
+  name: 'Ada',                      // the role document's name
+  roles: ['author', 'editor'],      // the caller's own roles
+  principal: { uid: 'user-id' },    // who signed in
+  accountToken: '…',                // StoreKit's appAccountToken (BETA.md)
 }
 ```
+
+A caller presenting a capability token also gets `token`, that token's own
+caveats. The role document's `userIds` and `contacts` are never returned: a
+document may be shared, and they are the other holders' accounts and addresses
+(D35, #5069).
 
 ## Security Model
 

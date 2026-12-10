@@ -13,7 +13,7 @@ import { createHash } from 'crypto'
 import { optionsResponse, getUserRoles, type AuthenticatedRequest } from './utilities'
 import { fail, noStore, oneAnswerIfUnsigned } from './errors'
 import { collectionsFor } from './install/installed'
-import { hasPrivilegedRole } from './collections/access'
+import { isTrusted } from './collections/trusted'
 import { dataStore } from './datastore'
 import { files } from './files'
 import { commitTransactionally } from './commit'
@@ -40,7 +40,7 @@ const deps: BlobDeps = {
   deleteMeta: (docPath) => dataStore.delete(docPath),
   objects,
   sha256: (bytes) => createHash('sha256').update(bytes).digest('hex'),
-  isPrivileged: hasPrivilegedRole,
+  isTrusted,
 }
 
 export const handleBlobEndpoint: Handler = async (request, response) => {

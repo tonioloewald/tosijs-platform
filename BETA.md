@@ -512,10 +512,13 @@ counter — a revocation does not wait for a cache to expire.
 
 ### Read this before you debug a 404
 
-**A `404` usually means "not allowed", not "not there".** Denials are opaque to
-non-privileged callers by design: a protected document and a missing one must
-be indistinguishable, or the error code itself becomes a way to enumerate what
-exists. Only `admin`/`developer`/`owner` see the real `403`.
+**A `404` usually means "not allowed", not "not there".** Denials are opaque by
+design: a protected document and a missing one must be indistinguishable, or
+the error code itself becomes a way to enumerate what exists. Since 0.9.0 that
+holds for an `admin`, `developer` or `owner` too (D35, #5069): only a trusted
+caller sees the real `403`, a role holder signed in with 2FA or better, and
+nobody is until the platform can tell how a request signed in (#5030). Until
+then, the server's log says what refused.
 
 So if a request 404s and you are sure the document exists, check in this order:
 
@@ -526,12 +529,9 @@ So if a request 404s and you are sure the document exists, check in this order:
 
 Post-authorization errors are *not* opaque, because by then you have already
 proved access: `403 document already exists`, `403 cannot update non-existent
-document`, and `400` with schema details all say what they mean. D35 changes
-some of this in 0.9.0: an unsigned caller will get one answer for every
-failure (#5064), and a privileged caller will no longer get a different status
-(#5069). The detail comes back only for a trusted caller, a role holder signed
-in with 2FA or better, once the platform can tell how a request signed in
-(#5030).
+document`, and `400` with schema details all say what they mean, to a
+signed-in caller. An unsigned caller gets one answer for every failure, the
+`404` above (D35, #5064).
 
 ### The rest of the request surface
 
@@ -557,10 +557,10 @@ Every error has the same shape, `{"error": "<code>", "message": "<prose>", …}`
 |---|---|---|---|
 | `bad-request` | 400 | The request is malformed: no `p`, a bad body, an unsupported method. | No: fix the request |
 | `unauthenticated` | 401 | The endpoint needs a principal and none was presented (`/install`, `/token`, `/claim`, `/authorize`). | After signing in |
-| `forbidden` | 403 | A **privileged** caller lacks this access. Non-privileged callers get `not-found` instead. | No |
+| `forbidden` | 403 | A **trusted** caller lacks this access: a role holder signed in with 2FA or better, which nobody is until #5030. Everyone else gets `not-found` instead. | No |
 | `not-found` | 404 | Missing, **or not visible to you**: opaque on purpose (see above). | No |
 | `exists` | 403 | `POST` to a document that exists. Use `PUT`, or an upsert through `POST /docs`. | No |
-| `missing` | 403 | `PUT`/`PATCH`/`DELETE` on a document that does not exist. | No |
+| `missing` | 403 | `PUT`/`PATCH` on a document that does not exist. A `DELETE` of one is `not-found`, unless the caller is trusted. | No |
 | `schema` | 400 | The body fails the collection's schema. `details` lists `{path, message}`. | No: fix the body |
 | `validate` | 400 | The collection's transform refused the write. | No |
 | `unique` | 400 | A `unique` field is missing, not a string or number, or already used. | No |
@@ -843,7 +843,9 @@ await post({ action: 'approve', key })   // → { approved: true }; or { code: "
   session. Nor can an account holding a role on the host (owner, configurator…):
   the role would go with the session to whatever screen showed the code. Sign
   in on that device yourself instead. Both get the same plain `403 forbidden`,
-  which names no role.
+  which names no role, and an account holding a role gets it only for a
+  sign-in that is waiting: a key or code that isn't one gets what anyone's
+  does, so a guess can't tell which accounts hold roles.
 - **Your approve screen is the defence against phishing.** A hostile site can
   show a genuine pairing QR. Show `requester.device` and the time, say "only
   approve a sign-in you just started, on a screen in front of you", and approve

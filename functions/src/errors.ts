@@ -47,17 +47,19 @@
  *   validation problems (not built yet).
  *
  * Which rule, role or failure it was goes to the server's log. D35's status
- * says how much of this is built. Not yet: `/doc`, `/docs`, `/blob` and `/esm`
- * still answer a privileged caller 403 where others get 404 (`denyOpaquely`,
- * `rejectionStatus` below); #5069 puts them behind the one trusted check.
- * `/doc`, `/docs`, `/blob`, `/outbound`, `/run` and `/signin` give an
- * unsigned caller one answer for every failure (`oneAnswerIfUnsigned` below,
- * #5064, #5065), and `/preview` has one answer for every caller.
- * `answer-doors.test.ts` reads every answer site and lists each one still
- * open with the card that closes it (#5070).
+ * says how much of this is built. `/doc`, `/docs`, `/blob`, `/outbound`,
+ * `/run` and `/signin` give an unsigned caller one answer for every failure
+ * (`oneAnswerIfUnsigned` below, #5064, #5065), and `/preview` has one answer
+ * for every caller. A refusal the rules made is `denyOpaquely`'s 404, and
+ * only a trusted caller (`isTrusted`, #5069) is told what refused or what
+ * failed inside. `answer-doors.test.ts` reads every answer site and says why each
+ * one that could disclose doesn't (#5070).
  */
 
 import type { Response } from 'express'
+
+import type { UserRoles } from './collections/roles'
+import { isTrusted } from './collections/trusted'
 
 /**
  * The closed set. Adding one is a contract change and should be deliberate;
@@ -137,6 +139,26 @@ const NOT_FOUND: ErrorBody = { error: 'not-found', message: 'not found' }
 export function notFound(res: Response, status = 404): void {
   noStore(res)
   res.status(status).json(NOT_FOUND)
+}
+
+/**
+ * A refusal the rules made, kept opaque (D35): the 404 a missing document
+ * gets, so the refusal can't confirm the document or collection exists. Only
+ * a trusted caller (`isTrusted`) is told it was refused, and why when the
+ * rule said: a role holder signed in with 2FA or better, which nobody is
+ * until #5030.
+ */
+export function denyOpaquely(
+  res: Response,
+  caller: UserRoles,
+  told: { status: number; error: ErrorCode; message: string } = {
+    status: 403,
+    error: 'forbidden',
+    message: 'forbidden',
+  }
+): void {
+  if (isTrusted(caller)) fail(res, told.status, told.error, told.message)
+  else notFound(res)
 }
 
 /**
@@ -225,7 +247,7 @@ export type RejectionReason =
 export function rejectionStatus(reason: RejectionReason): number {
   switch (reason) {
     // A restricted write grant refused (#4449): opaque, like the access gate
-    // (callers with a privileged role get 403 from `denyOpaquely`).
+    // (only a trusted caller gets a 403, from `denyOpaquely`).
     case 'forbidden':
       return 404
     case 'schema':
