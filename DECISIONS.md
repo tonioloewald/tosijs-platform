@@ -1227,16 +1227,28 @@ errors.** *(2026-12-09, owner; amended 2026-12-10, owner: a trusted caller's err
 - **Status:**
   - Done in 0.8.2: in `/signin`, `/run`, `/install`, the token mint and `cachedQuery`, a refusal
     or failure names no role or configuration and passes on no internal error.
+  - Done for 0.9.0 (#5064, #5065):
+    - `/doc`, `/docs`, `/blob`, `/outbound`, `/run` and `/signin` give an unsigned caller one
+      answer for every failure: the platform's 404 not-found. `/signin`'s must stay a 404 or a
+      410, because the podcast app's 1.0 build stops polling a pairing only on those.
+    - A public procedure's own error message, which the app's author writes, goes to the log
+      and not to an unsigned caller.
+    - `/preview`'s callers are all unsigned, so every failure there is one 503 with
+      `Retry-After`, and it no longer names `SITE_HOST`.
+    - `/outbound` no longer tells a signed-in caller which rule refused a URL.
+    - `/signin`'s 429s no longer state their limits.
+    - Not covered by the one answer: a body the host's parser refuses, the 403 for a method an
+      endpoint doesn't take, and the 405s from `/outbound` and `/preview`, which the deploy
+      check reads.
   - Not yet, 0.9.0:
     - the privilege-shaped answers (#5069), each to go behind one trusted check, which says no
       until #5030 can see sign-in levels: `GET /user` returns the caller's roles and its role
       document's co-holders; `/doc`, `/docs`, `/blob` and `/esm` answer a privileged caller 403
       where others get 404, with the rule's own refusal text; `/hello` returns roles; `/claim`
       answers `granted: 'configurator'`; a role mint succeeds exactly when the role is held;
-      `/gen` passes on its error and names its secret; `/preview` names `SITE_HOST`; a pairing
-      `inspect` with a random key answers a role holder 403 and others 404;
-    - 429s that state their limits (`/signin`, `/room`);
-    - the one answer for an unsigned caller's every failure (#5064, #5065);
+      `/gen` passes on its error and names its secret; a pairing `inspect` with a random key
+      answers a role holder 403 and others 404;
+    - `/room`'s 429 states its limit (#5069);
     - the relaxation (#5066).
   - **The stolen-session reasoning isn't met yet.** Until #5069, a client holding a privileged
     account's session learns it is privileged from `GET /user` or from `/doc`'s 403.
