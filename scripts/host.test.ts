@@ -162,7 +162,7 @@ test('no script reaches the (default) database by name, except the two that must
   // project; the emulator seeder only ever runs against demo projects.
   // sandbox-lib: ownProjectEvidence reads (default) to tell whether an own-project host may take it.
   const allowed = new Set(['scripts/provision-sandbox.js', 'scripts/seed-emulators.js', 'scripts/sandbox-lib.js'])
-  const files = execFileSync('git', ['ls-files', 'scripts'], { cwd: ROOT, encoding: 'utf8' })
+  const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', 'scripts'], { cwd: ROOT, encoding: 'utf8' })
     .split('\n')
     .filter((f) => /\.(js|ts)$/.test(f) && !f.endsWith('.test.ts') && !allowed.has(f))
   const hits = files.filter((f) => readFileSync(join(ROOT, f), 'utf8').includes('/databases/(default)'))
@@ -172,7 +172,7 @@ test('no script reaches the (default) database by name, except the two that must
 test('every script passes the alias it resolved to the host helpers (0.6.0 review M2)', () => {
   // A helper that re-derived the host picked a different one from the action,
   // and crashed on a project holding two hosts.
-  const files = execFileSync('git', ['ls-files', 'scripts'], { cwd: ROOT, encoding: 'utf8' })
+  const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', 'scripts'], { cwd: ROOT, encoding: 'utf8' })
     .split('\n')
     .filter((f) => /\.(js|ts)$/.test(f) && !f.endsWith('.test.ts'))
   const hits: string[] = []
@@ -197,7 +197,7 @@ test("no script reaches the project's default bucket, or runs a Firestore CLI co
     'scripts/seed-emulators.js': 'emulator demo projects only',
     'scripts/verify-blob.js': 'a probe of an own-project sandbox host (it refuses consumer hosts)',
   }
-  const files = execFileSync('git', ['ls-files', 'scripts'], { cwd: ROOT, encoding: 'utf8' })
+  const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', 'scripts'], { cwd: ROOT, encoding: 'utf8' })
     .split('\n')
     .filter((f) => /\.(js|ts)$/.test(f) && !f.endsWith('.test.ts'))
   const hits: string[] = []
@@ -313,7 +313,7 @@ describe('the one host rule (0.6.0 re-review MB)', () => {
   const WRITES = /resetCommand\(|firestore:delete|'(PATCH|POST|DELETE)'|method: '(PATCH|POST|DELETE)'|\.(set|update|delete|create|commit)\(|setCustomUserClaims|:commit|:batchWrite|deploy -P|fsq\(/
   const GUARD = /assertHost\(|assertProbeAllowed\(|preDeployRefusals\(/
   const scripts = () =>
-    execFileSync('git', ['ls-files', 'scripts'], { cwd: ROOT, encoding: 'utf8' })
+    execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', 'scripts'], { cwd: ROOT, encoding: 'utf8' })
       .split('\n')
       .filter((f) => /\.(js|ts)$/.test(f) && !f.endsWith('.test.ts'))
 

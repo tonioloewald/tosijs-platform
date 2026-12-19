@@ -26,7 +26,7 @@ const REQUEST =
 
 describe('server-side requests (#4889)', () => {
   test('only the listed files make one, each for a stated reason', () => {
-    const files = execFileSync('git', ['ls-files', 'src', 'shared'], { cwd: ROOT, encoding: 'utf8' })
+    const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', 'src', 'shared'], { cwd: ROOT, encoding: 'utf8' })
       .split('\n')
       .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && !f.endsWith('.isolated.ts') && !f.endsWith('.suite.ts'))
     const found: string[] = []

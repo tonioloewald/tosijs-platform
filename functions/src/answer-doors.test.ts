@@ -301,7 +301,7 @@ export function findAnswers(file: string, src: string): Finding[] {
 }
 
 function sourceFiles(): string[] {
-  return execFileSync('git', ['ls-files', 'src', 'shared'], { cwd: ROOT, encoding: 'utf8' })
+  return execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', 'src', 'shared'], { cwd: ROOT, encoding: 'utf8' })
     .split('\n')
     .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && !f.endsWith('.isolated.ts') && !f.endsWith('.suite.ts'))
 }
@@ -345,7 +345,13 @@ describe('answer doors (D35, #5070)', () => {
     }
   })
   test('the privileged 403 is gone: nothing decides an answer by which roles a caller holds (#5069)', () => {
-    const deciding = sourceFiles().filter((f) => /\b(?:hasPrivilegedRole|opaqueStatus|PRIVILEGED_ROLES|isPrivileged)\b/.test(readFileSync(join(ROOT, f), 'utf8')))
+    // Code only: trusted.ts's header says what it replaced, and history may.
+    const code = (f: string) =>
+      readFileSync(join(ROOT, f), 'utf8')
+        .split('\n')
+        .filter((line) => !/^\s*(\*|\/\*|\/\/)/.test(line))
+        .join('\n')
+    const deciding = sourceFiles().filter((f) => /\b(?:hasPrivilegedRole|opaqueStatus|PRIVILEGED_ROLES|isPrivileged)\b/.test(code(f)))
     expect(deciding).toEqual([])
   })
 })

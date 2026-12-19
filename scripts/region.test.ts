@@ -79,7 +79,7 @@ test("both .env.<alias> and .env.<projectId> is refused, as the CLI refuses it",
 
 test('no running code names us-central1 except the one default', () => {
   const root = resolve(import.meta.dir, '..')
-  const files = execFileSync('git', ['ls-files', 'scripts', 'src', 'lib', 'extensions', 'functions/src', 'functions/shared'], {
+  const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', 'scripts', 'src', 'lib', 'extensions', 'functions/src', 'functions/shared'], {
     cwd: root,
     encoding: 'utf8',
   })

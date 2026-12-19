@@ -93,7 +93,7 @@ describe('the adapters reach the host database and bucket', () => {
 
   test('nothing but app.ts opens Firestore or Storage directly (that would be the default, the app\'s on a shared project)', () => {
     const root = resolve(import.meta.dir, '..')
-    const files = execFileSync('git', ['ls-files', 'src', 'shared'], { cwd: root, encoding: 'utf8' })
+    const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', 'src', 'shared'], { cwd: root, encoding: 'utf8' })
       .split('\n')
       .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && !f.endsWith('.isolated.ts'))
       .filter((f) => f !== 'src/adapters/firebase/app.ts')
@@ -238,7 +238,7 @@ describe("a shared host never touches the project's Auth claims (0.6.0 review M4
       }],
     ]
     const root = resolve(import.meta.dir, '..')
-    const files = execFileSync('git', ['ls-files', 'src', 'shared'], { cwd: root, encoding: 'utf8' })
+    const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', 'src', 'shared'], { cwd: root, encoding: 'utf8' })
       .split('\n')
       .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && !f.endsWith('.isolated.ts'))
     const hits: string[] = []
