@@ -75,7 +75,7 @@ describe('a commit is all or nothing', () => {
       { p: 'note/new', data: { slug: 'new' } },
       { p: 'note/old', data: { slug: 'old', v: 2 } },
     ])
-    expect(outcome).toEqual({ status: 'committed', out: [{ p: 'note/new' }, { p: 'note/old' }] })
+    expect(outcome).toEqual({ status: 'committed', out: [{ p: 'note/new' }, { p: 'note/old' }], unchanged: [] })
     expect((await store.get('note/old')).data.v).toBe(2)
   })
 
@@ -115,12 +115,35 @@ describe('afterWrite runs AFTER the commit, like /doc', () => {
 })
 
 describe('sequenced collections (#14, #1184)', () => {
+  test('a retried commit names its no-ops with the seqs they were stored at, and takes no new ones (#5128)', async () => {
+    const { store, commit } = setup()
+    const writes = [
+      { p: 'log/a', data: { e: 1 } },
+      { p: 'log/b', data: { e: 2 } },
+    ]
+    expect(await commit(writes)).toEqual({ status: 'committed', out: [{ p: 'log/a', seq: 1 }, { p: 'log/b', seq: 2 }], unchanged: [] })
+    expect(await commit(writes)).toEqual({ status: 'committed', out: [], unchanged: [{ p: 'log/a', seq: 1 }, { p: 'log/b', seq: 2 }] })
+    // Part retry, part new: only the new one takes a seq.
+    expect(await commit([writes[1], { p: 'log/c', data: { e: 3 } }])).toEqual({
+      status: 'committed',
+      out: [{ p: 'log/c', seq: 3 }],
+      unchanged: [{ p: 'log/b', seq: 2 }],
+    })
+    expect((await store.get(`${SEQ_COLLECTION}/log`)).data.value).toBe(3)
+  })
+
+  test('a no-op in a collection without seq is named without one (#5128)', async () => {
+    const { commit } = setup({}, { 'note/same': { slug: 'same', v: 1 } })
+    expect(await commit([{ p: 'note/same', data: { slug: 'same', v: 1 } }])).toEqual({ status: 'committed', out: [], unchanged: [{ p: 'note/same' }] })
+  })
+
   test('a commit takes a CONTIGUOUS range from one counter', async () => {
     const { store, commit } = setup()
-    expect(await commit([{ p: 'log/a', data: { e: 1 } }])).toEqual({ status: 'committed', out: [{ p: 'log/a', seq: 1 }] })
+    expect(await commit([{ p: 'log/a', data: { e: 1 } }])).toEqual({ status: 'committed', out: [{ p: 'log/a', seq: 1 }], unchanged: [] })
     expect(await commit([{ p: 'log/b', data: { e: 2 } }, { p: 'log/c', data: { e: 3 } }])).toEqual({
       status: 'committed',
       out: [{ p: 'log/b', seq: 2 }, { p: 'log/c', seq: 3 }],
+      unchanged: [],
     })
     expect((await store.get(`${SEQ_COLLECTION}/log`)).data).toEqual({ value: 3, at: NOW })
     expect((await store.get('log/c')).data._seq).toBe(3)

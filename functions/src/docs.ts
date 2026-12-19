@@ -207,6 +207,8 @@ async function commitWriteSet(
       status: 'committed',
       written: outcome.out.length,
       results: outcome.out,
+      // The no-ops, with their stored seq: what a retried commit needs (#5128).
+      unchanged: outcome.unchanged,
     })
   } catch (e) {
     log.error('batch commit failed', e)

@@ -47,6 +47,13 @@ export type CommitOutcome =
       status: 'committed'
       /** What was written, in order; a no-op is absent. */
       out: Array<{ p: string; seq?: number }>
+      /**
+       * The writes that were no-ops (the document already held exactly this),
+       * in order, with the stored `_seq` where the collection keeps one. A
+       * retried commit answers `written: 0`, so without this a client learns
+       * each document's seq with a GET apiece (#5128).
+       */
+      unchanged: Array<{ p: string; seq?: number }>
     }
   | { status: 'refused'; refusal: Refusal }
 
@@ -82,6 +89,7 @@ export async function commitWrites(
   const now = (deps.now ?? (() => new Date().toJSON()))()
   let results: {
     out: Array<{ p: string; seq?: number }>
+    unchanged: Array<{ p: string; seq?: number }>
     committed: Array<{ w: TransactionalWrite; data: Record<string, unknown>; before?: Record<string, unknown> }>
   }
   try {
@@ -91,6 +99,8 @@ export async function commitWrites(
         data: Record<string, unknown>
         before?: Record<string, unknown>
       }> = []
+      // Made inside the body: a transaction that retries starts it afresh.
+      const unchanged: Array<{ p: string; seq?: number }> = []
 
       // ── PHASE 1: every read. ────────────────────────────────────────────
       const claims = new BatchUniqueClaims()
@@ -155,7 +165,12 @@ export async function commitWrites(
             details: (outcome as { details?: unknown }).details,
           })
         }
-        if (outcome.status === 'noop') continue
+        if (outcome.status === 'noop') {
+          // The snapshot phase 1 already read: no extra read for the seq.
+          const seq = snapshot.data._seq
+          unchanged.push(typeof seq === 'number' ? { p: w.p, seq } : { p: w.p })
+          continue
+        }
         // Too big for the store (#5052), `_seq` included when the commit adds
         // it below. Thrown, like any refusal, so nothing in the commit lands.
         const oversized = tooLarge(w.p, outcome.data, config?.seq && outcome.data._seq === undefined ? SEQ_FIELD_BYTES : 0)
@@ -204,7 +219,7 @@ export async function commitWrites(
       for (const { path, next } of counters.values()) {
         tx.set(path, { value: next - 1, at: now }, { merge: true })
       }
-      return { out, committed: prepared }
+      return { out, unchanged, committed: prepared }
     })
   } catch (e) {
     const refusal = (e as { refusal?: Refusal }).refusal
@@ -234,5 +249,5 @@ export async function commitWrites(
     }
   }
 
-  return { status: 'committed', out: results.out }
+  return { status: 'committed', out: results.out, unchanged: results.unchanged }
 }

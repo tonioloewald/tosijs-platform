@@ -55,7 +55,7 @@ function fakes(opts: { canSign?: boolean; commitRefuses?: boolean; commitThrows?
         return { status: 'refused', refusal: { p, reason: 'schema', message: 'nope' } }
       }
       metas.set(p, { ...meta, _by: { uid: 'u1' } })
-      return { status: 'committed', out: [{ p }] }
+      return { status: 'committed', out: [{ p }], unchanged: [] }
     },
     deleteMeta: async (p) => void metas.delete(p),
     objects: {

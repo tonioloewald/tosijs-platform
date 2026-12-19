@@ -483,8 +483,13 @@ Several documents, atomically:
 curl -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"writes":[{"p":"virta:event/e1","data":{...}},{"p":"virta:event/e2","data":{...}}]}' \
   .../docs
-# → { "status": "committed", "written": 2, "results": [{"p":"…","seq":58}, …] }
+# → { "status": "committed", "written": 2, "results": [{"p":"…","seq":58}, …], "unchanged": [] }
 ```
+
+`results` lists what was written. `unchanged` lists the writes that were no-ops,
+because the document already held exactly that, each with the `seq` it was
+stored at. So a retried commit answers `written: 0` and hands back every seq
+without a read per document (#5128).
 
 All or nothing: one invalid document and **nothing** is written, not even the
 valid ones beside it, and the sequence does not advance. Omit `method` and each
