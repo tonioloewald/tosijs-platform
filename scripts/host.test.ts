@@ -537,6 +537,46 @@ describe('every functions deploy makes the outbound log exclusion, or refuses (0
     expect(await run({ env: { GCLOUD_PROJECT: 'p' }, ensure: async (id, fns) => { asked.push([id, fns]); return { present: [], added: fns } }, ...quiet })).toBe(0)
     expect(asked).toEqual([['p', ['outbound', 'preview']]])
   })
+
+  test('a deploy by alias (-P <alias>) asks about the project the alias names, not projects/<alias> (#5116)', async () => {
+    const { run } = await import('./ensure-log-exclusion.js')
+    const quiet = { say: () => undefined, warn: () => undefined }
+    const rc = { projects: { default: 'prod-123', sandbox: 'sandbox-456' } }
+    const asked: string[] = []
+    const ensure = async (id: string, fns: string[]) => {
+      asked.push(id)
+      return { present: [], added: fns }
+    }
+    for (const target of ['sandbox', 'sandbox-456', 'default', 'unlisted-789']) {
+      expect(await run({ env: { GCLOUD_PROJECT: target }, rc, ensure, ...quiet })).toBe(0)
+    }
+    expect(asked).toEqual(['sandbox-456', 'sandbox-456', 'prod-123', 'unlisted-789'])
+  })
+})
+
+describe('every predeploy hook reads its target through deployTargetId (#5116)', () => {
+  test('an alias becomes its project id; an id, or a name .firebaserc lacks, stays as it is', async () => {
+    const { deployTargetId } = await import('./sandbox-lib.js')
+    const rc = { projects: { default: 'prod-123', sandbox: 'sandbox-456' } }
+    expect(deployTargetId('sandbox', rc)).toBe('sandbox-456')
+    expect(deployTargetId('default', rc)).toBe('prod-123')
+    expect(deployTargetId('sandbox-456', rc)).toBe('sandbox-456')
+    expect(deployTargetId('other', rc)).toBe('other')
+    expect(deployTargetId(undefined, rc)).toBeUndefined()
+    expect(deployTargetId('sandbox', {})).toBe('sandbox')
+  })
+
+  test('a script that reads GCLOUD_PROJECT for a deploy resolves it, or says why not', () => {
+    const NOT_A_HOOK: Record<string, string> = {}
+    const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', 'scripts'], { cwd: ROOT, encoding: 'utf8' })
+      .split('\n')
+      .filter((f) => /\.(js|ts)$/.test(f) && !f.endsWith('.test.ts') && f !== 'scripts/sandbox-lib.js')
+    const raw = files.filter((f) => {
+      const src = readFileSync(join(ROOT, f), 'utf8')
+      return /env\.GCLOUD_PROJECT/.test(src) && !/deployTargetId\(/.test(src) && !(f in NOT_A_HOOK)
+    })
+    expect(raw).toEqual([])
+  })
 })
 
 describe('the default bucket sits with its database (#4905: it was hard-coded to US)', () => {

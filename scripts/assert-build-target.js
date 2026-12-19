@@ -24,9 +24,10 @@
  * ## How
  *
  * Runs as a hosting `predeploy` hook, so it guards `firebase deploy` itself and
- * not merely the npm wrappers. firebase-tools sets `GCLOUD_PROJECT` to the
- * resolved deploy target; the built bundle names the project it was compiled
- * for. If they disagree, refuse and say exactly how to fix it.
+ * not merely the npm wrappers. firebase-tools sets `GCLOUD_PROJECT` to what
+ * `-P` named, the project id or an alias that .firebaserc turns into the id
+ * (#5116); the built bundle names the project it was compiled for. If they
+ * disagree, refuse and say exactly how to fix it.
  *
  * Refuses rather than silently rebuilding: a mismatch means the working tree is
  * pointed somewhere other than where you are deploying, and rebuilding would
@@ -36,14 +37,16 @@
 import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
+import { deployTargetId } from './sandbox-lib.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const projectRoot = path.resolve(__dirname, '..')
 
-const target =
+const target = deployTargetId(
   process.env.GCLOUD_PROJECT ||
   process.env.FIREBASE_PROJECT ||
   process.argv[2]
+)
 
 if (!target) {
   console.error(

@@ -37,6 +37,15 @@ export const readRc = (root = projectRoot) => {
   }
 }
 
+/**
+ * The project id a deploy targets. firebase-tools sets `GCLOUD_PROJECT` to
+ * whatever `-P` named, and that may be an alias from .firebaserc rather than
+ * the id (#5116: a deploy by alias was refused, because the Logging API was
+ * asked about `projects/<alias>`). Every predeploy hook reads its target
+ * through this.
+ */
+export const deployTargetId = (target, rc = readRc()) => (target && rc.projects?.[target]) || target
+
 export const writeRc = (rc, root = projectRoot) =>
   fs.writeFileSync(
     path.join(root, '.firebaserc'),

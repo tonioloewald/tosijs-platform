@@ -9,7 +9,8 @@
  * Until 0.7.0 only deploy.js and the provisioner made the exclusion, so a host
  * stood up the documented way logged every `?url=` it fetched (0.7.0 review M5).
  *
- * firebase-tools sets GCLOUD_PROJECT to the resolved target. The account
+ * firebase-tools sets GCLOUD_PROJECT to what `-P` named: the project id, or
+ * an alias, which .firebaserc turns into the id (#5116). The account
  * deploying needs `logging.sinks.update` (owners have it) and gcloud signed in.
  * firebase-tools runs predeploy hooks on `--dry-run` too, with no way to tell,
  * so a dry run also makes the exclusion (it is idempotent).
@@ -17,8 +18,8 @@
 import * as lib from './sandbox-lib.js'
 
 /** The hook, injectable for tests. Returns the exit code. */
-export async function run({ env = process.env, ensure = lib.ensureRequestLogExclusion, say = console.log, warn = console.error } = {}) {
-  const projectId = env.GCLOUD_PROJECT
+export async function run({ env = process.env, rc = lib.readRc(), ensure = lib.ensureRequestLogExclusion, say = console.log, warn = console.error } = {}) {
+  const projectId = lib.deployTargetId(env.GCLOUD_PROJECT, rc)
   if (!projectId) {
     warn('ensure-log-exclusion: GCLOUD_PROJECT is not set; run this as a firebase predeploy hook')
     return 1
