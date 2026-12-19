@@ -98,6 +98,32 @@ export const sha256Base64Url = (value: string): string =>
 /** A verifier for a CLI to keep. 256 bits. */
 export const newVerifier = (): string => randomBytes(32).toString('base64url')
 
+/** Crockford's base 32: no I, L, O or U, so a code read aloud is unambiguous. */
+const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+
+/**
+ * The short code a person matches between the consent page and the terminal
+ * that started the request (#5132), as `XXX-XXX`.
+ *
+ * The consent page showed only the label and caveats, which a requester sets
+ * to anything, including the name of the approver's own machine. So whoever
+ * got a consent link in front of a signed-in person could ask them to approve
+ * a stranger's terminal, which is how device-code phishing works. `start`
+ * returns this code, the starting client prints it, and the page says to
+ * approve only if they match.
+ *
+ * Derived, not stored: the first six bytes of SHA-256(requestId), each & 31,
+ * in Crockford base 32. That is the rule virta's CLI already prints (virta
+ * a0ffbca), so a client that computes it matches without a protocol change.
+ * It isn't a secret: the request id is in the consent URL. It only has to
+ * differ between two requests.
+ */
+export function userCodeFor(requestId: string): string {
+  const bytes = createHash('sha256').update(requestId).digest().subarray(0, 6)
+  const code = Array.from(bytes, (b) => CROCKFORD[b & 31]).join('')
+  return `${code.slice(0, 3)}-${code.slice(3)}`
+}
+
 export type StartDecision =
   | { status: 'started'; record: Omit<AuthorizeRequest, '_id'> }
   | { status: 'refused'; problems: string[] }

@@ -1129,6 +1129,13 @@ bun scripts/cli-login.js --host https://<region>-<project>.cloudfunctions.net \
 Opens a browser, you approve, the token lands in `~/local-secrets/` at `0600`.
 Add `--poll` on a machine with no browser — and read the warning it prints.
 
+It prints an approval code, such as `ZR8-H76`, and the consent page shows the
+same one. Approve only if they match. The label is the requester's to choose,
+so a stranger's request can carry your own machine's name, but not your code
+(#5132). `start` returns it as `userCode`, worked out from the request id: the
+first six bytes of SHA-256(requestId), each `& 31`, in Crockford base 32, as
+`XXX-XXX`. A client can print either.
+
 `scripts/cli-login.js` is a readable reference client, not a package, so you can
 reimplement the protocol in whatever language your agent is written in.
 

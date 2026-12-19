@@ -18,6 +18,7 @@ import {
   sha256Base64Url,
   newVerifier,
   loopbackRedirect,
+  userCodeFor,
   REQUEST_TTL_MS,
   type AuthorizeRequest,
 } from './authorize'
@@ -321,5 +322,27 @@ describe('the consent page with a hostile request (0.4.0 re-review)', () => {
     expect(html).not.toContain('<img')
     const script = html.slice(html.indexOf('<script'))
     expect(script.indexOf('</script>')).toBe(script.length - '</script>'.length)
+  })
+})
+
+describe('the approval code a person matches with their terminal (#5132)', () => {
+  test("virta's rule: SHA-256 of the request id, six bytes each & 31, Crockford base 32, XXX-XXX", () => {
+    // Worked out in the shell, apart from this code: printf %s r1 | shasum -a 256.
+    expect(userCodeFor('r1')).toBe('2K9-6NW')
+    expect(userCodeFor('Kp2mQ8vZ1xRt')).toBe('ZR8-H76')
+  })
+
+  test('six characters a person can read aloud (no I, L, O or U), and two requests differ', () => {
+    for (let i = 0; i < 200; i++) expect(userCodeFor(`request-${i}`)).toMatch(/^[0-9A-HJKMNP-TV-Z]{3}-[0-9A-HJKMNP-TV-Z]{3}$/)
+    expect(userCodeFor('request-1')).not.toBe(userCodeFor('request-2'))
+  })
+
+  test("the consent page shows its own request's code, in a stable element, and not another's", async () => {
+    const { consentPage } = await import('./consent-page')
+    const started = start() as { record: AuthorizeRequest }
+    const page = (id: string) => consentPage({ ...started.record, _id: id, status: 'pending' }, id)
+    expect(page('Kp2mQ8vZ1xRt')).toMatch(/<p class="user-code">[^<]*<code>ZR8-H76<\/code><\/p>/)
+    expect(page('r1')).toContain('<code>2K9-6NW</code>')
+    expect(page('r1')).not.toContain('ZR8-H76')
   })
 })

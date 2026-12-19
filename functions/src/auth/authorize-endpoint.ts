@@ -2,7 +2,9 @@
 # /authorize — the browser loop that gives a CLI its first token (B2, #6)
 
 ## actions
-- `POST ?action=start`    (no auth) begin a request; returns `requestId` + consent URL
+- `POST ?action=start`    (no auth) begin a request; returns `requestId`, the
+                           consent URL and `userCode`, which the client prints
+                           and the consent page shows (#5132)
 - `GET  ?request=<id>`    the consent page a human opens
 - `POST ?action=approve`  (authenticated) record who approved; body `{ requestId, approve }`
 - `POST ?action=exchange` (no auth) `{ requestId, verifier }` → `pending` or the token
@@ -46,6 +48,7 @@ import { Response } from 'express'
 import {
   decideStart,
   loopbackRedirect,
+  userCodeFor,
   AUTHORIZE_COLLECTION,
   POLL_INTERVAL_MS,
 } from './authorize'
@@ -139,6 +142,8 @@ export const handleAuthorize: Handler = async (request, response: Response) => {
         status: 'started',
         requestId,
         consentUrl: `${selfUrl(req)}?request=${requestId}`,
+        // Print it: the consent page shows the same code (#5132).
+        userCode: userCodeFor(requestId),
         expiresAt: decision.record.expiresAt,
         pollIntervalMs: POLL_INTERVAL_MS,
       })

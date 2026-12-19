@@ -72,6 +72,8 @@ loewald.com. Verified against a real deployed host by seven acceptance scripts
   written only through `/blob`. 25 MB ceiling. See BETA.md "Store files".
 - `/authorize` — the browser loop that gives a CLI its first token.
   `?action=start|approve|exchange|config`; `GET ?request=<id>` is the consent page.
+  `start` returns `userCode` (`XXX-XXX`), which the client prints and the consent page
+  shows, so the person can match the request to their terminal.
 - `/room` and the `/rooms` WebSocket — game rooms (D26, D27), on Bun hosts only (Cloud
   Functions cannot hold a socket). The rooms host serves them alone, with guest tokens;
   the client is `tosijs-rooms`.

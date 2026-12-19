@@ -111,7 +111,7 @@ if (started.status !== 200) {
   server?.close()
   process.exit(1)
 }
-const { requestId, consentUrl } = started.json
+const { requestId, consentUrl, userCode } = started.json
 
 console.log(`\n  ${LABEL}`)
 console.log(`  roles: ${ROLES.join(', ')}${COLLECTIONS ? `  collections: ${COLLECTIONS.join(', ')}` : ''}`)
@@ -122,6 +122,8 @@ if (POLL) {
   )
 }
 console.log(`\n  Open this to approve:\n\n    ${consentUrl}\n`)
+// The consent page shows the same code (#5132). A host before 0.9.0 sends none.
+if (userCode) console.log(`  Approve only if the page shows this code:  ${userCode}\n`)
 
 if (!POLL) {
   // Best effort — an SSH session has no opener and should just show the URL.
