@@ -803,9 +803,15 @@ roles resolve as for any signed-in person.
 - **Turning it on:** it's off until the host has a sender. Set one in
   `functions/.env.<alias>`:
   - `EMAIL_SENDER=test` sends nothing. It keeps each message in `system:outbox`
-    in the host's database, where `bun scripts/read-outbox.js --alias <host> --to
-    <email>` prints the latest. **Not for real users:** anyone with the
-    datastore can read their codes. A real provider comes before sign-in ships.
+    in the host's database for 15 minutes, longer than the code in it lasts,
+    where `bun scripts/read-outbox.js --alias <host> --to <email>` prints the
+    latest. Each send deletes older messages, and Firestore's TTL policy
+    (`firestore.indexes.json`) deletes the rest, usually within a day. **Not for
+    real users:** anyone with the datastore can read their codes, and anyone can
+    make the host keep an address for that while, since `send` is public. A real
+    provider comes before sign-in ships. Before 0.9.0 it kept every message for
+    good (#5171). `bun scripts/clear-outbox.js --alias <host>` counts what's
+    left, and `--apply` deletes it.
   - `SIGNIN_APP_NAME=<name>` (optional) names the app in the email's subject.
   - `SIGNIN_LINK_PAGE=https://<your site>/code` (optional) is the page that
     completes a sign-in from the link: an https URL with no query or fragment.
