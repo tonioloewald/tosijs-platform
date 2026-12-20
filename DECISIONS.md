@@ -1280,3 +1280,42 @@ owner: roles follow sign-in strength)*
 - **Lands in:** this repo: the first part in 0.8.2, the rest in 0.9.0.
 
 Board: #5061.
+
+## D36
+**Anyone may send a collection a report it can't read back: an add-only grant, and a private link
+that reads one report and its replies.** *(2026-12-20, owner; first use the support form)*
+
+- **What:** a manifest grant gains `create`. The caller may add a row and do nothing else: no read,
+  list, replace or delete, whatever else the grant says. The host makes the id. The answer is that
+  it was received, plus a reference code, and never the row. `accept` bounds the fields and their
+  lengths. The host stamps the time and keeps nothing about the sender (no uid, address or browser)
+  unless the manifest asks for it.
+- **The private link:** a collection may declare `receipt`. The answer then carries a 256-bit
+  secret, shown once, as a link with the secret after the `#` so it never reaches a server log or
+  a Referer header. Whoever holds the link may read that one row and its replies, add a reply, and
+  delete the row. The host keeps only the secret's hash. Losing the link loses the thread, and the
+  page says so.
+- **Contact details are optional.** The sender may add an email address or phone number, to be
+  told when there's a reply. A signed-in sender's report belongs to their account instead, and they
+  read replies in the app.
+- **Retention is declared:** the collection states how long rows are kept, and the host deletes
+  them on time (row expiry, #5242: a TTL policy plus a sweep). The support form keeps a report 90
+  days after it's dealt with (owner, 2026-12-20); one never dealt with goes 90 days after its last
+  reply. The privacy notice states the same number.
+- **Abuse:** rate limits per sender address and per collection, with a refusal that says only "try
+  again later". The address is used only for counting: hashed, short-lived, never stored with the
+  row. Per instance until #3796. A honeypot field, no CAPTCHA.
+- **Who reads:** the host's owner, or a role the manifest names, through an ordinary grant: list,
+  read, reply, mark dealt with, delete.
+- **Why:** a site's visitors have no account, and a mail address on the site is worse for them and
+  for us. Keeping less is the defence. A report that needs no contact details holds little
+  personal data. Under GDPR Art. 11, a controller that can't identify the sender needn't collect
+  more to answer access requests; the link page offers reading and deletion to whoever holds it.
+  Free text, screenshots and the sender's address can still be personal data, which is why the
+  address stays out of the row and retention is short.
+- **The notice, not consent:** handling a report is legitimate interest. The form's required box
+  acknowledges the notice and is not consent: consent to an optional purpose can't be a condition
+  of sending (Art. 7(4)). The wording still gets a legal review before the form launches.
+- **Lands in:** this repo, 0.10.0 (after 0.9.0's persons work).
+
+Board: #5129, #5622.
