@@ -64,10 +64,17 @@ export async function accountCollections(store: Pick<DataStore, 'get' | 'query'>
   return [...found].map(([collection, field]) => ({ collection, field }))
 }
 
-/** Delete (and release) everything the platform keeps for `uid`. How many rows went. */
-export async function deleteAccountData(store: AccountStore, uid: string): Promise<number> {
+/**
+ * Delete (and release) everything the platform keeps for `uid`. How many rows
+ * went. A row whose account field holds the sign-in's `person` (D34, #5031: a
+ * manifest that stamps the person) goes too.
+ */
+export async function deleteAccountData(store: AccountStore, uid: string, person?: string): Promise<number> {
   let rows = 0
-  for (const { collection, field } of await accountCollections(store)) rows += await deleteWhere(store, collection, field, uid)
+  const owners = person ? [uid, person] : [uid]
+  for (const { collection, field } of await accountCollections(store)) {
+    for (const owner of owners) rows += await deleteWhere(store, collection, field, owner)
+  }
 
   // The account token, and the index a store notification finds it by.
   const account = await store.get(`${ACCOUNT_COLLECTION}/${uid}`)

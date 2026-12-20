@@ -36,7 +36,7 @@ import {
   runWritePipeline,
   type WriteMethod,
 } from './collections/write-pipeline'
-import { storeFor, onDataStoreChange } from './datastore'
+import { dataStore, storeFor, onDataStoreChange } from './datastore'
 export { storeFor }
 import {
   denyOpaquely,
@@ -48,6 +48,7 @@ import {
   type RejectionReason,
 } from './errors'
 import { commitTransactionally, type CommitOutcome } from './commit'
+import { withPerson } from './persons'
 import { isDocumentTooLarge, refusalMessage, tooLarge } from './collections/document-size'
 
 // Schema validation moved into `runWritePipeline` at the 2026-09-16 cutover —
@@ -455,6 +456,8 @@ const answerDoc = async (
       const existing = doc.data
       // Single clock reading for the whole request (§4.1: no ambient time).
       const now = new Date().toJSON()
+      // A collection that stamps the caller's person makes it first (D34, #5031).
+      const writer = config.needsPerson ? await withPerson(dataStore, userRoles) : userRoles
 
       const outcome = await runWritePipeline(
         {
@@ -466,7 +469,7 @@ const answerDoc = async (
           exists: doc.exists,
           path: canonicalPath,
           config,
-          userRoles,
+          userRoles: writer,
           guards,
         },
         {

@@ -84,6 +84,14 @@ describe('deleting an account’s data', () => {
     expect((await store.get('system:purchase-claim/appstore-production-2')).data.uid).toBe('uid-b')
   })
 
+  test("rows stamped with the account's person go too (D34, #5031)", async () => {
+    const store = await host()
+    await store.set('shop:library/p1', { owner: 'person-a', title: 'by person' })
+    await store.set('shop:library/p2', { owner: 'person-b', title: 'someone else' })
+    await deleteAccountData(store, 'uid-a', 'person-a')
+    expect([await exists(store, 'shop:library/p1'), await exists(store, 'shop:library/p2')]).toEqual([false, true])
+  })
+
   test('safe to run again', async () => {
     const store = await host()
     await deleteAccountData(store, 'uid-a')
@@ -101,7 +109,7 @@ describe('declaring it', () => {
 })
 
 type Sent = { status: number; body: Record<string, unknown> }
-type Caller = { uid?: string; roles?: string[]; token?: boolean }
+type Caller = { uid?: string; roles?: string[]; token?: boolean; person?: string }
 
 async function harness({ without = [] as Array<'endSessions' | 'deleteUser'> } = {}) {
   const store = await host()
@@ -121,7 +129,7 @@ async function harness({ without = [] as Array<'endSessions' | 'deleteUser'> } =
     identity: () => provider,
     roles: async (req) => {
       const c = (req as unknown as { caller: Caller }).caller
-      return { name: '', contacts: [], roles: c.roles ?? [], userIds: c.uid ? [c.uid] : [], ...(c.uid ? { principal: { uid: c.uid } } : {}), ...(c.token ? { token: {} } : {}) } as never
+      return { name: '', contacts: [], roles: c.roles ?? [], userIds: c.uid ? [c.uid] : [], ...(c.uid ? { principal: { uid: c.uid } } : {}), ...(c.token ? { token: {} } : {}), ...(c.person ? { person: c.person } : {}) } as never
     },
   })
   const call = (body: Record<string, unknown>, caller: Caller = {}): Promise<Sent> =>
@@ -178,6 +186,27 @@ describe('POST /signin { action: "delete-account" }', () => {
     expect(await exists(h.store, 'system:sessions-ended/uid-a')).toBe(true)
     expect(await exists(h.store, 'shop:library/a1')).toBe(false)
     expect(await exists(h.store, 'shop:library/b1')).toBe(true)
+  })
+
+  test('its person goes with its last sign-in, and the rows that person holds (#5031)', async () => {
+    const h = await harness()
+    await h.store.set('system:person/person-a', { signIns: ['uid-a'], _created: 'x' })
+    await h.store.set('system:sign-in/uid-a', { person: 'person-a', _created: 'x' })
+    await h.store.set('shop:library/p1', { owner: 'person-a', title: 'by person' })
+    const r = await h.call({ action: 'delete-account', confirm: true }, { uid: 'uid-a', person: 'person-a' })
+    expect(r).toEqual({ status: 200, body: { deleted: true } })
+    expect(await exists(h.store, 'shop:library/p1')).toBe(false)
+    expect(await exists(h.store, 'system:sign-in/uid-a')).toBe(false)
+    expect(await exists(h.store, 'system:person/person-a')).toBe(false)
+  })
+
+  test('an account holding a role keeps its sign-in record and person: roles name persons (#5031)', async () => {
+    const h = await harness()
+    await h.store.set('system:person/person-a', { signIns: ['uid-a'], _created: 'x' })
+    await h.store.set('system:sign-in/uid-a', { person: 'person-a', _created: 'x' })
+    await h.call({ action: 'delete-account', confirm: true }, { uid: 'uid-a', roles: ['owner'], person: 'person-a' })
+    expect(await exists(h.store, 'system:sign-in/uid-a')).toBe(true)
+    expect(await exists(h.store, 'system:person/person-a')).toBe(true)
   })
 
   test('an account holding a role loses its records and keeps what gives the role (the owner, #4982)', async () => {

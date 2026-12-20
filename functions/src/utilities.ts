@@ -367,7 +367,8 @@ async function syncRolesToCustomClaims(
  */
 async function getUserRoles(req: AuthenticatedRequest): Promise<UserRoles> {
   return resolvePrincipal(req.headers.authorization, {
-    store: { query: dataStore.query },
+    // The store itself, not a fresh wrapper: the person cache is kept per store.
+    store: dataStore,
     verify: async (idToken) => {
       const decoded = await verifyFirebaseIdToken(idToken)
       if (!decoded) return null

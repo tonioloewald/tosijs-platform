@@ -283,17 +283,17 @@ Rules worth knowing before you write one:
   schema uses one, the install is refused rather than accepted-and-unenforced.
 - **`derive` fills fields on each write**, in order: `slug` (`to`, `from`,
   `when`: `"absent"` or `"always"`), `shortId` (`to`, `length` 1 to 64), `now`
-  (`to`), `principal` (`to`, `field`: `"uid"`, `"name"` or `"roleId"`, and
-  `required`) and `constant` (`to`, `value`). All but `constant` fill only an
+  (`to`), `principal` (`to`, `field`: `"uid"`, `"name"`, `"roleId"` or
+  `"person"`, and `required`) and `constant` (`to`, `value`). All but `constant` fill only an
   empty field. With `"required": true`, `principal` refuses a write that would
   leave the field empty: a byline must name someone. Each op takes only its
   own keys, so a misspelled one is refused at install, not ignored.
   - **The schema may require a derived field.** The caller's content is
     checked with the derived fields not required (their types still are),
     and the whole schema is checked again on what the derive filled.
-- **`account` names the field that holds a row's account uid** (`"account":
-  "owner"`), so the rows go when that account is deleted (`delete-account`,
-  §5d). Declared, never guessed: a field that only records who created a shared
+- **`account` names the field that holds a row's account** (`"account":
+  "owner"`): a uid, or a person id (below). The rows go when that account is
+  deleted (`delete-account`, §5d). Declared, never guessed: a field that only records who created a shared
   row must not take the row with it. Not on storage areas yet.
   Adding, changing or removing it in an upgrade waits for approval, since it
   changes what deleting an account removes.
@@ -307,6 +307,13 @@ Rules worth knowing before you write one:
   grant with that rule is enough for per-account data; anonymous matches
   nothing. A rule with a key the platform doesn't know, or a comparison with
   nothing to compare to, is refused at install.
+- **`"principal": "person"` compares a row to the caller's person** (D34): the
+  id the platform keeps for someone, separate from any one sign-in. A
+  collection whose rule or `derive` (`"field": "person"`) names it makes the
+  caller's person on their first write there, and two first writes that race
+  make one. A row that holds a person id doesn't hold a sign-in's uid, so it
+  stays with the person. A sign-in that proves nothing (Firebase's anonymous
+  sign-in) gets no person and matches no such rule.
 - **Every level of a rule takes only its own keys**: a rule `role`, `read`,
   `list`, `write`; a read or list grant `visible` and `project`; a write grant
   `visible` and `accept`; a visibility node is one leaf, one `all` or one

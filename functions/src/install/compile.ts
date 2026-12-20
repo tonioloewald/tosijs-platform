@@ -70,6 +70,26 @@ export function compileVisibility(
  */
 export const ID_FIELD = '_id'
 
+/**
+ * Does this collection stamp or compare the caller's person (D34, #5031)? A
+ * derive `principal` op with `field: 'person'`, or a rule anywhere in its
+ * access (read, list, a write guard's `visible`) with `principal: 'person'`.
+ */
+export function namesPerson(collection: { derive?: unknown; access?: unknown }): boolean {
+  const derives = Array.isArray(collection.derive) ? collection.derive : []
+  if (derives.some((op) => (op as { op?: unknown; field?: unknown })?.op === 'principal' && (op as { field?: unknown }).field === 'person')) {
+    return true
+  }
+  const seen = (node: unknown): boolean => {
+    if (Array.isArray(node)) return node.some(seen)
+    if (node === null || typeof node !== 'object') return false
+    const o = node as Record<string, unknown>
+    if (o.principal === 'person' && typeof o.field === 'string') return true
+    return Object.values(o).some(seen)
+  }
+  return seen(collection.access)
+}
+
 function fieldOf(row: Record<string, unknown> | undefined, field: string): unknown {
   if (field !== ID_FIELD) return row?.[field]
   const path = row?._path
@@ -97,11 +117,13 @@ function compileNode(v: Visibility): (row: Record<string, unknown>, who?: UserRo
   if ('principal' in v) {
     // Compared to the CALLER (#4449). The uid is the verified credential's own
     // (`UserRoles.principal`), never `userIds[0]`, which for a contact match or
-    // a shared role document is someone else (#28). No uid, no match, whatever
-    // the op: an anonymous caller must never satisfy a rule about "you".
+    // a shared role document is someone else (#28). The person is the one the
+    // request found from its sign-in (D34, #5031). No uid or person, no match,
+    // whatever the op: an anonymous caller must never satisfy a rule about "you".
     const { field, op } = v
+    const ofCaller = v.principal === 'person' ? (who?: UserRoles | null) => who?.person : (who?: UserRoles | null) => who?.principal?.uid
     return (row, who) => {
-      const uid = who?.principal?.uid
+      const uid = ofCaller(who)
       if (typeof uid !== 'string' || uid === '') return false
       if (idUnknown(row, field)) return false
       const held = fieldOf(row, field)
@@ -238,7 +260,7 @@ export interface DeriveContext {
    * produced `''` for everyone, a declared feature wired to nothing. The
    * principal now arrives with the call.
    */
-  principal?: { uid?: string; name?: string; roleId?: string }
+  principal?: { uid?: string; name?: string; roleId?: string; person?: string }
 }
 
 /**
@@ -262,7 +284,7 @@ export function compileDerive(
   ctx: DeriveContext
 ): (
   data: Record<string, unknown>,
-  principal?: { uid?: string; name?: string; roleId?: string }
+  principal?: { uid?: string; name?: string; roleId?: string; person?: string }
 ) => Record<string, unknown> | Error {
   const problems = ops.flatMap((op, i) => deriveOpProblems(op, `derive[${i}]`))
   if (problems.length) {
@@ -440,7 +462,7 @@ export function compileCollection(
       if (derive) {
         // The same identity provenance records — never the role document's
         // first uid (#28; 0.2.1 review, B1).
-        const derived = derive(out, { ...principalIdentity(r), roleId: r?._id })
+        const derived = derive(out, { ...principalIdentity(r), roleId: r?._id, person: r?.person })
         if (derived instanceof Error) return derived
         out = derived
       }
@@ -454,6 +476,8 @@ export function compileCollection(
   // sends (#4875: a schema requiring a derived owner refused every write that
   // left it to the derive).
   if (collection.derive?.length) config.derived = [...new Set(collection.derive.map((op) => op.to))]
+  // A write here needs the caller's person, made first if they have none (#5031).
+  if (namesPerson(collection)) config.needsPerson = true
   if (collection.blob) {
     config.blob = { ...collection.blob }
     // A storage area's metadata documents are written only by /blob, which

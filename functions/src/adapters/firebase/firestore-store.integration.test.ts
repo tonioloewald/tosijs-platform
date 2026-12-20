@@ -20,6 +20,7 @@
 import { test, expect, beforeAll, afterAll } from 'bun:test'
 
 import { storeConformance } from '../../collections/store.suite'
+import { personsConformance } from '../../persons.suite'
 import { firestoreSet, firestoreStoreFor } from './firestore-store'
 import type { CollectionMap } from '../../collections/access'
 
@@ -97,4 +98,8 @@ if (!running) {
     },
     15000
   )
+
+  // Persons on Firestore's own transactions (D34, #5031): racing first writes
+  // make one person here too.
+  personsConformance('Firestore (emulator)', async () => firestoreStoreFor({}), 15000)
 }

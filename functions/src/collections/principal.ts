@@ -22,6 +22,7 @@ import {
   type RoleRecord,
 } from './join-roles'
 import { NO_SIGN_IN, signInLevel } from '../auth/sign-in-level'
+import { personOf } from '../persons'
 import {
   TOKEN_PREFIX,
   hashToken,
@@ -39,8 +40,12 @@ export interface Credential {
 }
 
 export interface PrincipalDeps {
-  /** Reads `role` and `token`. Nothing here writes (see `findRoleDocs`). */
-  store: Pick<Store, 'query'>
+  /**
+   * Reads `role`, `token` and the caller's sign-in record (its person).
+   * Nothing here writes (see `findRoleDocs`). Pass the same object on every
+   * call: the person cache is kept per store (persons.ts).
+   */
+  store: Pick<Store, 'query' | 'get'>
   /**
    * Verify a sign-in token. `null` for anything that is not a valid, unrevoked
    * credential — including a transient provider outage: an unverifiable token
@@ -162,8 +167,11 @@ async function rolesForToken(
     return anonymousUser
   }
 
+  const person = await personOf(deps.store, record.principalUid)
   return {
     ...principal,
+    // The token acts for its owner's person (#5031), when they have one.
+    ...(person ? { person } : {}),
     // The token's OWNER authenticated, named as they name themselves (#28).
     principal: {
       uid: record.principalUid,
@@ -220,6 +228,10 @@ export async function resolvePrincipal(
   const principal = { uid: credential.uid, ...(name ? { name } : {}) }
   // How strongly it signed in, from the same verified credential (D34, #5030).
   const signIn = signInLevel(credential)
+  // Its person, when it has one (D34, #5031). A sign-in that proves nothing
+  // can't have one made, but is looked up all the same: cheap, and honest.
+  const person = await personOf(deps.store, credential.uid)
+  const found = person ? { person } : {}
 
   // No role document: no roles, so only `public` grants apply, exactly as for
   // anonymous. But still WHO they are, so a public rule can say "your own
@@ -227,11 +239,11 @@ export async function resolvePrincipal(
   // a signed-in caller without a role document was the shared anonymous
   // identity, and an app whose accounts never get one (a podcast player's
   // library) had no way to keep each account's rows to itself.
-  if (userRole === anonymousUser) return { ...anonymousUser, principal, signIn }
+  if (userRole === anonymousUser) return { ...anonymousUser, principal, signIn, ...found }
 
   if (userRole.roles?.length > 0) {
     await deps.onResolved?.(credential.uid, userRole.roles)
   }
 
-  return { ...userRole, principal, signIn }
+  return { ...userRole, principal, signIn, ...found }
 }

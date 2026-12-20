@@ -252,6 +252,12 @@ export interface CollectionConfig {
    * the whole schema is checked again on what the transform returns (#4875).
    */
   derived?: string[]
+  /**
+   * The collection stamps or compares the caller's person (D34, #5031), so a
+   * write here makes the caller's person first if they have none (the host's
+   * `withPerson`, persons.ts). Set by the manifest compiler.
+   */
+  needsPerson?: boolean
   unique?: string[]
   tagFields?: string[] // fields that support array-contains queries via tagField=<value> syntax
   validate?: (

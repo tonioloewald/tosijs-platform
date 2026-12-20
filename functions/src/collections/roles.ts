@@ -86,6 +86,13 @@ export interface UserRoles {
    * trusted caller reads it.
    */
   signIn?: SignIn
+  /**
+   * The person this request acts as (D34, #5031): found from the sign-in by
+   * role resolution, absent until the person holds something. A write that
+   * needs one makes it first (persons.ts `withPerson`). A capability token
+   * carries its owner's.
+   */
+  person?: string
 }
 
 /** The request's sign-in, `none` when it has none (anonymous, or a kernel consumer that sets none). */

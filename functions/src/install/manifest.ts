@@ -58,7 +58,7 @@ export type DeriveOp =
    * never-an-email name `_by` records). With `required`, a write that leaves
    * `to` empty is refused: a post's byline must name someone.
    */
-  | { op: 'principal'; to: string; field: 'uid' | 'name' | 'roleId'; required?: boolean }
+  | { op: 'principal'; to: string; field: 'uid' | 'name' | 'roleId' | 'person'; required?: boolean }
   | { op: 'constant'; to: string; value: string | number | boolean }
 
 export const DERIVE_OPS = ['slug', 'shortId', 'now', 'principal', 'constant']
@@ -90,7 +90,11 @@ const DERIVE_KEYS: Record<string, Record<string, { required?: true; ok: (v: unkn
     now: { to: target },
     principal: {
       to: target,
-      field: { required: true, ok: (v) => v === 'uid' || v === 'name' || v === 'roleId', expect: '"uid", "name" or "roleId"' },
+      field: {
+        required: true,
+        ok: (v) => v === 'uid' || v === 'name' || v === 'roleId' || v === 'person',
+        expect: '"uid", "name", "roleId" or "person"',
+      },
       required: { ok: (v) => typeof v === 'boolean', expect: 'true or false' },
     },
     constant: {
@@ -154,6 +158,11 @@ export type Visibility =
  * the first uid on a role document, which can be someone else (#28). A caller
  * with no uid (anonymous) matches nothing, whatever the op.
  *
+ * `person` is the caller's person (D34, #5031): the id rows belong to, found
+ * from the sign-in. A caller with no person matches nothing. A collection
+ * whose rules or derive name it makes the caller's person on their first
+ * write there (persons.ts).
+ *
  * Principal attributes (`attr.org`, set by whoever grants the role) are the
  * next operand; until they exist a manifest naming one is refused rather than
  * compiled to something that never matches.
@@ -162,8 +171,8 @@ export type Visibility =
  * principal too. Nothing enforces capabilities yet; whatever does must
  * evaluate it with `compileVisibility` AND the caller, or it never matches.
  */
-export type PrincipalOperand = 'uid'
-export const PRINCIPAL_OPERANDS: readonly string[] = ['uid']
+export type PrincipalOperand = 'uid' | 'person'
+export const PRINCIPAL_OPERANDS: readonly string[] = ['uid', 'person']
 /** The ops that take a principal operand: membership and equality. */
 export const PRINCIPAL_OPS: readonly string[] = ['eq', 'includes']
 /** The ops that test the field alone, with no value or principal. */

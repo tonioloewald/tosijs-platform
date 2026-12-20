@@ -692,7 +692,7 @@ describe('derive ops take a closed set of keys (0.4.0 review D5)', () => {
       { op: 'shortId', to: 'code', length: 0 },
       { op: 'constant', to: 'kind', value: { nested: true } },
     ])
-    expect(got).toContain('derive[0].field: must be "uid", "name" or "roleId"')
+    expect(got).toContain('derive[0].field: must be "uid", "name", "roleId" or "person"')
     expect(got).toContain('derive[1].required: must be true or false')
     expect(got).toContain('derive[2].when: must be "absent" or "always"')
     expect(got).toContain('derive[3].length: must be a whole number from 1 to 64')

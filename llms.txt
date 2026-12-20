@@ -141,7 +141,10 @@ loewald.com. Verified against a real deployed host by seven acceptance scripts
   `{"field": "owner", "op": "eq", "principal": "uid"}` is "your own rows". A
   signed-in caller with no role document has a uid and no roles, so a `public`
   rule like that one is all an app with per-account data needs. Anonymous
-  matches no principal rule. Each level takes only its own keys (a node is
+  matches no principal rule. `principal: "person"` compares to the caller's
+  person instead (D34): the id the platform keeps for someone apart from any
+  one sign-in, made on their first write to a collection whose rule or derive
+  names it. Each level takes only its own keys (a node is
   one leaf, one `all` or one `any`; a write grant needs both `visible` and
   `accept`), and a grant that breaks that admits nothing. Writes take the
   same rule: `write: {"visible":
@@ -154,7 +157,7 @@ loewald.com. Verified against a real deployed host by seven acceptance scripts
   with a closed set of keys (a misspelled key is refused at install):
   `{op: "slug", to, from, when?: "absent"|"always"}`, `{op: "shortId", to,
   length?: 1-64}`, `{op: "now", to}`, `{op: "principal", to, field:
-  "uid"|"name"|"roleId", required?: true}` and `{op: "constant", to, value}`.
+  "uid"|"name"|"roleId"|"person", required?: true}` and `{op: "constant", to, value}`.
   Each but `constant` fills only an empty field. `principal` with `required`
   refuses a write that would leave `to` empty (a byline must name someone).
 - **A role pre-assigned by contact email resolves only for a VERIFIED email.**

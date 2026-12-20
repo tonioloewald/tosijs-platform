@@ -63,7 +63,8 @@ describe('getUserRoles: the B1 defects stay fixed (#6)', () => {
     // attribution are behaviour tests in principal.test.ts now. They only
     // protect production if production calls the resolver.
     expect(utilities).toMatch(/return resolvePrincipal\(req\.headers\.authorization, \{/)
-    expect(utilities).toMatch(/store: \{ query: dataStore.query \}/)
+    // The store itself, so the person cache (persons.ts, #5031) is kept per store.
+    expect(utilities).toMatch(/store: dataStore,/)
     expect(utilities).toMatch(/verifyFirebaseIdToken\(idToken\)/)
     // No second, inline resolution path left behind by a partial revert.
     expect(utilities).not.toMatch(/joinRoleDocs\(/)
@@ -405,7 +406,9 @@ describe('rejectionStatus — the one refusal-to-status map (0.2.0 review)', () 
     // Behaviour: commit.test.ts ("afterWrite runs AFTER the commit"). Here:
     // the Firestore binding is the kernel commit, and /docs calls it.
     const commitTs = src('commit.ts')
-    expect(commitTs).toMatch(/return commitWrites\(dataStore, writes, collections, userRoles,/)
+    // `caller`: the request's principal, with its person made first when a
+    // collection written needs one (#5031).
+    expect(commitTs).toMatch(/return commitWrites\(dataStore, writes, collections, caller,/)
     const kernel = src('collections/commit.ts')
     const afterTx = kernel.slice(kernel.indexOf('await store.transaction'))
     // Since D23 the change (before/after) is passed too, for render on store.

@@ -67,6 +67,7 @@ import { identity, type IdentityProvider } from './identity'
 import { getUserRoles, optionsResponse, overRateLimit } from './utilities'
 import type { UserRoles } from './collections/roles'
 import { deleteAccountData } from './account-delete'
+import { forgetSignIn } from './persons'
 import { MINTED_AT, SESSIONS_ENDED_COLLECTION, recordSessionsEnded } from './sessions-ended'
 import {
   PAIRING_TTL_MS,
@@ -431,7 +432,7 @@ function signinPairing(deps: SigninDeps) {
       await recordSessionsEnded(deps.store, me.uid, (deps.now ?? Date.now)())
       let rows: number
       try {
-        rows = await deleteAccountData(deps.store, me.uid)
+        rows = await deleteAccountData(deps.store, me.uid, who.person)
       } catch (e) {
         log.error(`signin: deleting account ${me.uid} stopped partway (${e instanceof Error ? e.message : typeof e})`)
         fail(res, 500, 'internal', 'part of the account was deleted; sign in again and delete it again to finish')
@@ -444,6 +445,9 @@ function signinPairing(deps: SigninDeps) {
         return
       }
       await provider.deleteUser(me.uid)
+      // Its sign-in record goes with it, and its person when that was its
+      // last sign-in (#5031). A role holder's stay, above: roles name persons.
+      await forgetSignIn(deps.store, me.uid)
       log.info(`signin: account ${me.uid} deleted (${rows} rows)`)
       res.status(200).json({ deleted: true })
       return

@@ -179,6 +179,20 @@ describe('who is calling', () => {
     expect((await resolvePrincipal('Bearer stranger', deps)).signIn).toEqual({ level: 'basic', at: 1_766_000_000_000 })
   })
 
+  test('the request carries its person, once the sign-in has one (D34, #5031)', async () => {
+    const seed = {
+      'role/r': role('2026-01-01', { roles: ['author'], userIds: ['u1'] }),
+      'system:sign-in/u1': { person: 'p-1', _created: '2026-12-01' },
+      'system:sign-in/u2': { person: 'p-2', _created: '2026-12-01' },
+    }
+    const { deps } = setup(seed, { one: { uid: 'u1' }, two: { uid: 'u2' }, three: { uid: 'u3' } })
+    expect((await resolvePrincipal('Bearer one', deps)).person).toBe('p-1')
+    // No role document: still their person.
+    expect((await resolvePrincipal('Bearer two', deps)).person).toBe('p-2')
+    // No person yet: none, and no key at all.
+    expect('person' in (await resolvePrincipal('Bearer three', deps))).toBe(false)
+  })
+
   test('onResolved (the Firebase custom-claims sync) gets the joined roles', async () => {
     const { deps, synced } = setup(
       { 'role/r': role('2026-01-01', { roles: ['author'], userIds: ['u1'] }) },
@@ -233,6 +247,11 @@ describe('capability tokens (B2, #6)', () => {
       expect(await resolvePrincipal(`Bearer ${SECRET}`, deps)).toBe(anonymousUser)
       expect(logs).toContain(`warn token k refused: ${reason}`)
     }
+  })
+
+  test("a capability token carries its owner's person (#5031)", async () => {
+    const { deps } = setup({ ...human, 'token/k': token(), 'system:sign-in/u1': { person: 'p-1', _created: '2026-12-01' } })
+    expect((await resolvePrincipal(`Bearer ${SECRET}`, deps)).person).toBe('p-1')
   })
 
   test('a capability token is no sign-in: its principal carries none (#5030)', async () => {

@@ -194,7 +194,8 @@ describe("a shared host never touches the project's Auth claims (0.6.0 review M4
     } as IdentityProvider)
     const role = { _id: 'r-ada', _path: 'role/r-ada', userIds: ['ada'], roles: ['admin'] }
     const store = {
-      get: async () => null,
+      // Nothing stored but the role: the sign-in has no person (#5031).
+      get: async (path: string) => ({ path, exists: false, data: {} }),
       set: async () => undefined,
       delete: async () => undefined,
       query: async (collection: string) => (collection === 'role' ? [{ path: role._path, data: role }] : []),
