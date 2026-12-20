@@ -7,7 +7,8 @@
 import { describe, test, expect } from 'bun:test'
 import { spawnSync } from 'child_process'
 import { join } from 'path'
-import { devIdentities, devToken, DEV_TOKEN_PREFIX } from './identity'
+import { devIdentities, devSignIn, devToken, DEV_TOKEN_PREFIX } from './identity'
+import { SIGN_IN_LEVELS, signInLevel } from '../../auth/sign-in-level'
 
 const ids = devIdentities()
 const unsigned = (claims: object) => DEV_TOKEN_PREFIX + Buffer.from(JSON.stringify(claims)).toString('base64url')
@@ -17,6 +18,16 @@ describe('dev identity tokens', () => {
     const who = await ids.verifyIdToken(devToken({ sub: 'alice', email: 'alice@example.invalid' }))
     expect(who.uid).toBe('alice')
     expect(who.email).toBe('alice@example.invalid')
+  })
+
+  test('a dev token signs in at the level asked for, and at basic when none is (#5030)', async () => {
+    for (const level of SIGN_IN_LEVELS) {
+      const who = await ids.verifyIdToken(devToken({ sub: 'alice', ...devSignIn(level) }))
+      expect([level, signInLevel(who).level]).toEqual([level, level])
+    }
+    const plain = await ids.verifyIdToken(devToken({ sub: 'alice' }))
+    expect(signInLevel(plain).level).toBe('basic')
+    expect(signInLevel(plain).at).toBeGreaterThan(Date.now() - 60_000)
   })
 
   test('an unsigned token, the old format, is refused', async () => {

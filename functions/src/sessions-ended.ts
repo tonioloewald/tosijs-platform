@@ -20,14 +20,13 @@
  * link) carry no `MINTED_AT`, and revocation alone ends them.
  */
 import type { DataStore } from './datastore'
+import { MINTED_AT } from './auth/sign-in-level'
+
+// Defined beside the sign-in claim it travels with (auth/sign-in-level.ts),
+// which imports nothing, so the published library's roles.ts can reach it.
+export { MINTED_AT }
 
 export const SESSIONS_ENDED_COLLECTION = 'system:sessions-ended'
-/**
- * The claim the platform's custom tokens carry, in ms. Namespaced: a project's
- * user pool is shared with its apps, and an app minting its own `mintedAt` (in
- * seconds, say) must not make its accounts anonymous here (0.8.0 re-review n7).
- */
-export const MINTED_AT = 'tosijs_minted_at'
 /** A burst of requests from one session reads the record once in this long. */
 const CACHE_MS = 10_000
 

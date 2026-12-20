@@ -11,7 +11,8 @@
  */
 import type { Express, Request, Response } from 'express'
 import { dataStore } from '../../datastore'
-import { devToken } from './identity'
+import { devSignIn, devToken } from './identity'
+import { SIGN_IN_LEVELS, type SignInLevel } from '../../auth/sign-in-level'
 
 export const DEV_LOGIN_PATH = '/__dev/login'
 export const DEV_TOKEN_KEY = 'dev-identity-token'
@@ -19,8 +20,14 @@ export const DEV_TOKEN_KEY = 'dev-identity-token'
 const escape = (s: unknown) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
-const tokenFor = (uid: string, email?: string, name?: string) =>
-  devToken({ sub: uid, ...(email ? { email, email_verified: true } : {}), ...(name ? { name } : {}) })
+const tokenFor = (uid: string, email?: string, name?: string, level: SignInLevel = 'basic') =>
+  devToken({ sub: uid, ...devSignIn(level), ...(email ? { email, email_verified: true } : {}), ...(name ? { name } : {}) })
+
+const levelOptions = SIGN_IN_LEVELS.map((l) => `<option${l === 'basic' ? ' selected' : ''}>${l}</option>`).join('')
+
+/** `?level=`, one of D34's levels (#5030); `basic` when absent or unknown. */
+const levelFrom = (value: unknown): SignInLevel =>
+  (SIGN_IN_LEVELS as readonly string[]).includes(String(value)) ? (value as SignInLevel) : 'basic'
 
 /** Store `token` (or clear it), then go to the site. */
 const apply = (token: string | null) => `<script>
@@ -37,7 +44,7 @@ async function page(req: Request, res: Response) {
   if (uid) {
     const email = typeof req.query.email === 'string' ? req.query.email.trim() : ''
     const name = typeof req.query.name === 'string' ? req.query.name.trim() : ''
-    return void res.send(apply(tokenFor(uid, email, name)))
+    return void res.send(apply(tokenFor(uid, email, name, levelFrom(req.query.level))))
   }
 
   const roles = await dataStore.query('role', { orderBy: '~', limit: 200 })
@@ -53,7 +60,7 @@ async function page(req: Request, res: Response) {
         ...(email ? { email } : {}),
         name: String(data.name ?? ''),
       })}`
-      return `<tr><td><a href="${escape(href)}">${escape(data.name ?? as)}</a></td>
+      return `<tr><td><a data-as href="${escape(href)}">${escape(data.name ?? as)}</a></td>
         <td>${escape(((data.roles as string[] | undefined) ?? []).join(', '))}</td>
         <td>${escape(as || '(by email)')}</td><td>${escape(email ?? '')}</td></tr>`
     })
@@ -63,6 +70,11 @@ async function page(req: Request, res: Response) {
 input{font:inherit}</style>
 <h1>Dev sign-in</h1>
 <p>Local host only: anyone who reaches this page can sign in as anyone. Pick a role document to act as its user.</p>
+<p><label>Sign in at <select id="level">${levelOptions}</select></label> (D34's levels; the links below use it)</p>
+<script>document.addEventListener('click', (e) => {
+  const a = e.target.closest('a[data-as]'); if (!a) return
+  e.preventDefault(); const u = new URL(a.href); u.searchParams.set('level', document.getElementById('level').value); location.href = u
+})</script>
 <table><tr><th>Role</th><th>Roles</th><th>uid</th><th>email</th></tr>
 ${rows || '<tr><td colspan="4">No role documents on this host.</td></tr>'}
 </table>
@@ -71,6 +83,7 @@ ${rows || '<tr><td colspan="4">No role documents on this host.</td></tr>'}
 <label>uid <input name="uid" required></label>
 <label>email <input name="email" type="email"></label>
 <label>name <input name="name"></label>
+<label>level <select name="level">${levelOptions}</select></label>
 <button>Sign in</button></form>
 <p><a href="${DEV_LOGIN_PATH}?signout">Sign out</a> · <a href="/">Site</a></p>`)
 }

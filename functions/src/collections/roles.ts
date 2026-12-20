@@ -1,3 +1,5 @@
+import { NO_SIGN_IN, type SignIn } from '../auth/sign-in-level.js'
+
 export const ROLES = {
   owner: 'owner',
   /**
@@ -77,7 +79,17 @@ export interface UserRoles {
    * so a kernel consumer that does not set it gets the old behaviour.
    */
   principal?: { uid: string; name?: string }
+  /**
+   * How strongly this request signed in, and when (D34, #5030): set by role
+   * resolution from the verified credential. Absent means no sign-in
+   * (`signInOf` reads it as `none`). Nothing grants or refuses on it yet; D35's
+   * trusted caller reads it.
+   */
+  signIn?: SignIn
 }
+
+/** The request's sign-in, `none` when it has none (anonymous, or a kernel consumer that sets none). */
+export const signInOf = (caller: Pick<UserRoles, 'signIn'> | null | undefined): SignIn => caller?.signIn ?? NO_SIGN_IN
 
 export const anonymousUser: UserRoles = Object.freeze({
   name: 'unknown',

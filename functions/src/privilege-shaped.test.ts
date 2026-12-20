@@ -8,8 +8,8 @@
  * sessions learnt the account was privileged. `GET /user` returned the role
  * document's other holders and their addresses, and `/hello` the caller's
  * whole record and the request's headers. Trusted is a role holder signed in
- * with 2FA or better, and nobody is until #5030, so here every caller, an
- * owner included, gets the ordinary answer.
+ * with 2FA or better (#5030). The dev identities here sign in at `basic`, so
+ * every caller, an owner included, gets the ordinary answer.
  *
  * Driven through the Bun host (real endpoints, SQLite, dev identities), so
  * the answers are the bytes a client receives. The pairing inspect and
@@ -23,7 +23,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { serveLocal, type LocalHost } from './adapters/bun/serve'
 import { dataStore } from './datastore'
-import { devToken } from './adapters/local/identity'
+import { devSignIn, devToken } from './adapters/local/identity'
 import { installAsOperator } from './install/operator'
 import type { Manifest } from './install/manifest'
 import { GEN_SECRETS, GENERATION_FAILED } from './gen'
@@ -126,6 +126,16 @@ describe('a refusal a privilege causes looks like any other (D35, #5069)', () =>
     }
     // And nothing was written.
     expect((await dataStore.get('d69:closed/secret')).data).toMatchObject({ title: 'hidden' })
+  })
+
+  test('the same owner signed in with an authenticator app is trusted, and told; a strong sign-in without a role is not (#5030)', async () => {
+    const at = (sub: string, level: 'provider' | 'two-factor') =>
+      devToken({ sub, email: `${sub}@example.invalid`, email_verified: true, ...devSignIn(level) })
+    const url = `${fn('doc')}?p=d69:closed/secret`
+    expect(await call('GET', url, at(BOSS, 'provider'))).toEqual(NOT_FOUND)
+    expect(await call('GET', url, at('d69-reader', 'two-factor'))).toEqual(NOT_FOUND)
+    const told = await call('GET', url, at(BOSS, 'two-factor'))
+    expect(told).toEqual({ status: 403, body: { error: 'forbidden', message: 'forbidden' } })
   })
 
   test('/blob: a refused file, and a delete of one that isn\'t there, are the 404 for an owner too', async () => {

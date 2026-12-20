@@ -38,9 +38,9 @@
  * - no answer names a role, says which rule refused, names the host's
  *   configuration, or passes on an internal error, unless the caller is
  *   trusted: it holds a role AND signed in at D34's `two-factor` or
- *   `passkey` (owner, 2026-12-10). That decides only what an error says,
- *   never what a role may do, and nobody is trusted until the platform can
- *   see sign-in levels (#5030);
+ *   `passkey` (owner, 2026-12-10), read from the credential (#5030,
+ *   auth/sign-in-level.ts). That decides only what an error says, never
+ *   what a role may do;
  * - no answer, even to a trusted caller, says who holds a role or whether
  *   an address has an account;
  * - a collection may relax the first point explicitly, for its own
@@ -145,8 +145,7 @@ export function notFound(res: Response, status = 404): void {
  * A refusal the rules made, kept opaque (D35): the 404 a missing document
  * gets, so the refusal can't confirm the document or collection exists. Only
  * a trusted caller (`isTrusted`) is told it was refused, and why when the
- * rule said: a role holder signed in with 2FA or better, which nobody is
- * until #5030.
+ * rule said: a role holder signed in with 2FA or better.
  */
 export function denyOpaquely(
   res: Response,

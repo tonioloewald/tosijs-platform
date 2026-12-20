@@ -521,9 +521,10 @@ counter — a revocation does not wait for a cache to expire.
 design: a protected document and a missing one must be indistinguishable, or
 the error code itself becomes a way to enumerate what exists. Since 0.9.0 that
 holds for an `admin`, `developer` or `owner` too (D35, #5069): only a trusted
-caller sees the real `403`, a role holder signed in with 2FA or better, and
-nobody is until the platform can tell how a request signed in (#5030). Until
-then, the server's log says what refused.
+caller sees the real `403`: a role holder signed in with 2FA or better, which
+means an authenticator app as the second factor (#5030). Google alone or a text
+message isn't enough. Anyone else gets the 404, and the server's log says what
+refused.
 
 So if a request 404s and you are sure the document exists, check in this order:
 
@@ -562,7 +563,7 @@ Every error has the same shape, `{"error": "<code>", "message": "<prose>", …}`
 |---|---|---|---|
 | `bad-request` | 400 | The request is malformed: no `p`, a bad body, an unsupported method. | No: fix the request |
 | `unauthenticated` | 401 | The endpoint needs a principal and none was presented (`/install`, `/token`, `/claim`, `/authorize`). | After signing in |
-| `forbidden` | 403 | A **trusted** caller lacks this access: a role holder signed in with 2FA or better, which nobody is until #5030. Everyone else gets `not-found` instead. | No |
+| `forbidden` | 403 | A **trusted** caller lacks this access: a role holder signed in with 2FA or better. Everyone else gets `not-found` instead. | No |
 | `not-found` | 404 | Missing, **or not visible to you**: opaque on purpose (see above). | No |
 | `exists` | 403 | `POST` to a document that exists. Use `PUT`, or an upsert through `POST /docs`. | No |
 | `missing` | 403 | `PUT`/`PATCH` on a document that does not exist. A `DELETE` of one is `not-found`, unless the caller is trusted. | No |

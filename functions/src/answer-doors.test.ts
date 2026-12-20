@@ -63,8 +63,8 @@ interface Sanction {
 /** Cards that remove an entry when they land. */
 /** Reaches a signed-in caller only: the file calls oneAnswerIfUnsigned first (ONE_ANSWER_DOORS). */
 const ONE_ANSWER = "a signed-in caller's only: an unsigned caller's every failure is the endpoint's one answer (oneAnswerIfUnsigned, #5064, #5065)"
-/** Reaches a trusted caller only (D35, #5069): the file decides with isTrusted, which says no to everyone until #5030. */
-const TRUSTED = "a trusted caller's only (isTrusted: a role holder signed in with 2FA or better, nobody until #5030); anyone else gets the ordinary answer"
+/** Reaches a trusted caller only (D35, #5069): the file decides with isTrusted. */
+const TRUSTED = "a trusted caller's only (isTrusted: a role holder signed in with 2FA or better); anyone else gets the ordinary answer"
 
 const SANCTIONED: Sanction[] = [
   // --- Detail for a trusted caller (D35's amendment, #5069). ---

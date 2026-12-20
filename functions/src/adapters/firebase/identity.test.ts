@@ -5,6 +5,7 @@
 import { describe, expect, test } from 'bun:test'
 import { signInByEmailWith, type EmailSignInAuth } from './identity'
 import { MINTED_AT } from '../../sessions-ended'
+import { SIGNED_IN_BY, signInLevel } from '../../auth/sign-in-level'
 
 type User = {
   uid: string
@@ -108,9 +109,25 @@ describe('signInByEmailWith', () => {
   })
 })
 
-describe('every token the platform mints carries the minted-at claim (0.8.0 re-review R2)', () => {
-  const minted = (calls: Array<[string, ...unknown[]]>) =>
-    calls.filter(([op]) => op === 'createCustomToken').map(([, , claims]) => (claims as Record<string, unknown> | undefined)?.[MINTED_AT])
+describe('every token the platform mints says when and how it was earned (0.8.0 re-review R2; #5030)', () => {
+  const mintedClaims = (calls: Array<[string, ...unknown[]]>) =>
+    calls.filter(([op]) => op === 'createCustomToken').map(([, , claims]) => (claims ?? {}) as Record<string, unknown>)
+  const minted = (calls: Array<[string, ...unknown[]]>) => mintedClaims(calls).map((claims) => claims[MINTED_AT])
+
+  test('an emailed code: each token says so, and the sign-in it starts is basic', async () => {
+    for (const [user, reads] of [
+      [null, []],
+      [{ uid: 'u1', emailVerified: true, disabled: false, providerData: [] }, []],
+      [{ uid: 'u2', emailVerified: false, disabled: false, providerData: [] }, [{ uid: 'u2', providerData: [] }]],
+    ] as const) {
+      const { auth, calls } = stubAuth(user as never, reads as never)
+      await signInByEmailWith(auth, 'ada@example.test', { note: () => undefined })
+      const [claims] = mintedClaims(calls)
+      expect(claims[SIGNED_IN_BY]).toBe('email-code')
+      // What Firebase's ID token for it carries: these claims, provider `custom`.
+      expect(signInLevel({ ...claims, firebase: { sign_in_provider: 'custom' } }).level).toBe('basic')
+    }
+  })
 
   test('a new account, a verified one, and a takeover: each token is stamped with when it was minted', async () => {
     const before = Date.now()
@@ -128,7 +145,7 @@ describe('every token the platform mints carries the minted-at claim (0.8.0 re-r
     }
   })
 
-  test('no call mints a token without it, anywhere in the source (a new mint site fails this)', async () => {
+  test('no call mints a token without them, anywhere in the source (a new mint site fails this)', async () => {
     const { readFileSync, readdirSync, statSync } = await import('fs')
     const { join } = await import('path')
     const root = join(import.meta.dir, '..', '..')
@@ -145,6 +162,8 @@ describe('every token the platform mints carries the minted-at claim (0.8.0 re-r
       (readFileSync(f, 'utf8').match(/createCustomToken\([^)]*\)/g) ?? []).map((call) => [f.slice(root.length), call])
     )
     expect(sites.length).toBeGreaterThanOrEqual(3)
-    for (const [file, call] of sites) expect([file, call.includes('[MINTED_AT]')]).toEqual([file, true])
+    // mintClaims stamps both MINTED_AT and SIGNED_IN_BY, with a method its type
+    // names, so a site that builds its own claims can't drop either.
+    for (const [file, call] of sites) expect([file, /mintClaims\('[a-z-]+'/.test(call)]).toEqual([file, true])
   })
 })

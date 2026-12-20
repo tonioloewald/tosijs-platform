@@ -21,6 +21,7 @@ import {
   MAX_ROLE_DOCS,
   type RoleRecord,
 } from './join-roles'
+import { NO_SIGN_IN, signInLevel } from '../auth/sign-in-level'
 import {
   TOKEN_PREFIX,
   hashToken,
@@ -171,6 +172,9 @@ async function rolesForToken(
     // ATTENUATED. Never the principal's roles: that would hand the agent the
     // human's full authority, which is what this design exists to prevent.
     roles: authority.roles,
+    // A capability token is no sign-in: it records none of the person's
+    // (#5030). What a token minted from a weak sign-in may carry is #5037's.
+    signIn: NO_SIGN_IN,
     token: {
       id: authority.tokenId,
       label: authority.label,
@@ -214,6 +218,8 @@ export async function resolvePrincipal(
   // someone else (#28). Never the email (0.2.1 review, B2).
   const name = credentialName(credential)
   const principal = { uid: credential.uid, ...(name ? { name } : {}) }
+  // How strongly it signed in, from the same verified credential (D34, #5030).
+  const signIn = signInLevel(credential)
 
   // No role document: no roles, so only `public` grants apply, exactly as for
   // anonymous. But still WHO they are, so a public rule can say "your own
@@ -221,11 +227,11 @@ export async function resolvePrincipal(
   // a signed-in caller without a role document was the shared anonymous
   // identity, and an app whose accounts never get one (a podcast player's
   // library) had no way to keep each account's rows to itself.
-  if (userRole === anonymousUser) return { ...anonymousUser, principal }
+  if (userRole === anonymousUser) return { ...anonymousUser, principal, signIn }
 
   if (userRole.roles?.length > 0) {
     await deps.onResolved?.(credential.uid, userRole.roles)
   }
 
-  return { ...userRole, principal }
+  return { ...userRole, principal, signIn }
 }

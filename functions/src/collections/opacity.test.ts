@@ -10,7 +10,7 @@
  * Until #5069 an admin, developer or owner got the real 403
  * (`hasPrivilegedRole`), so a client holding one of their sessions learnt the
  * account was privileged. D35: only a trusted caller is told, a role holder
- * signed in with 2FA or better, and nobody is until #5030.
+ * signed in with 2FA or better (#5030 reads the level from the credential).
  *
  * Run: cd functions && bun test src/collections/opacity.test.ts
  */
@@ -21,6 +21,7 @@ import { denyOpaquely } from '../errors'
 import { isTrusted } from './trusted'
 import { ROLES } from './roles'
 import type { UserRoles } from './roles'
+import { SIGN_IN_LEVELS, type SignInLevel } from '../auth/sign-in-level'
 
 const withRoles = (roles: string[], more: Partial<UserRoles> = {}): UserRoles =>
   ({ name: 'u', contacts: [], roles, userIds: ['u1'], ...more } as unknown as UserRoles)
@@ -44,19 +45,37 @@ const sent = () => {
   return { res: res as unknown as Response, out }
 }
 
+const at = (level: SignInLevel) => ({ principal: { uid: 'u1' }, signIn: { level, at: 1 } })
+
 describe('who is trusted (D35)', () => {
-  test('nobody, until #5030 can see how a request signed in: not an owner, not every role at once', () => {
-    const everyRole = Object.values(ROLES) as string[]
-    for (const roles of [...everyRole.map((r) => [r]), everyRole, []]) {
-      expect([roles, isTrusted(withRoles(roles, { principal: { uid: 'u1' } }))]).toEqual([roles, false])
+  test('a role holder signed in at two-factor or passkey, and no weaker sign-in, an owner included', () => {
+    const everyRole = (Object.values(ROLES) as string[]).filter((r) => r !== ROLES.public)
+    for (const roles of [...everyRole.map((r) => [r]), everyRole]) {
+      expect(SIGN_IN_LEVELS.map((level) => [level, isTrusted(withRoles(roles, at(level)))])).toEqual([
+        ['none', false],
+        ['paired', false],
+        ['basic', false],
+        ['provider', false],
+        ['two-factor', true],
+        ['passkey', true],
+      ])
     }
   })
 
-  test('an anonymous caller, or an agent token, is not', () => {
+  test('a strong sign-in without a role is not: it proves who someone is, not that the host trusts them', () => {
+    expect(isTrusted(withRoles([], at('passkey')))).toBe(false)
+    expect(isTrusted(withRoles([ROLES.public], at('passkey')))).toBe(false)
+  })
+
+  test('a role holder whose sign-in is unknown (no signIn) is not', () => {
+    expect(isTrusted(withRoles([ROLES.owner], { principal: { uid: 'u1' } }))).toBe(false)
+  })
+
+  test('an anonymous caller, or an agent token, is not, even one claiming a strong sign-in', () => {
     expect(isTrusted(withRoles([]))).toBe(false)
-    expect(
-      isTrusted(withRoles([ROLES.owner], { principal: { uid: 'u1' }, token: { id: 't', label: 'm × r', methods: ['GET'] } }))
-    ).toBe(false)
+    const token = { id: 't', label: 'm × r', methods: ['GET'] }
+    expect(isTrusted(withRoles([ROLES.owner], { principal: { uid: 'u1' }, token }))).toBe(false)
+    expect(isTrusted(withRoles([ROLES.owner], { ...at('passkey'), token }))).toBe(false)
   })
 })
 
@@ -76,7 +95,13 @@ describe('denyOpaquely', () => {
 
   test('what a trusted caller would be told never reaches anyone else', () => {
     const { res, out } = sent()
-    denyOpaquely(res, withRoles([ROLES.owner]), { status: 403, error: 'missing', message: 'no such document' })
+    denyOpaquely(res, withRoles([ROLES.owner], at('provider')), { status: 403, error: 'missing', message: 'no such document' })
     expect([out.status, out.body]).toEqual([404, { error: 'not-found', message: 'not found' }])
+  })
+
+  test('a trusted caller is told', () => {
+    const { res, out } = sent()
+    denyOpaquely(res, withRoles([ROLES.owner], at('two-factor')), { status: 403, error: 'missing', message: 'no such document' })
+    expect([out.status, out.body]).toEqual([403, { error: 'missing', message: 'no such document' }])
   })
 })

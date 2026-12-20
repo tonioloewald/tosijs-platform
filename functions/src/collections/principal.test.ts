@@ -11,6 +11,7 @@ import { MemoryStore } from './store'
 import { resolvePrincipal, type Credential, type PrincipalDeps } from './principal'
 import { anonymousUser } from './roles'
 import { hashToken } from '../auth/token'
+import { NO_SIGN_IN, SIGNED_IN_BY } from '../auth/sign-in-level'
 
 const NOW = Date.parse('2026-10-22T12:00:00Z')
 const SECRET = 'tsp_test-secret'
@@ -70,7 +71,7 @@ describe('who is calling', () => {
     const { deps, synced } = setup({}, { t: { uid: 'nobody', name: 'Nobody' } })
     const got = await resolvePrincipal('Bearer t', deps)
     // No roles: only `public` grants apply, exactly as for anonymous…
-    expect(got).toEqual({ ...anonymousUser, principal: { uid: 'nobody', name: 'Nobody' } })
+    expect(got).toEqual({ ...anonymousUser, principal: { uid: 'nobody', name: 'Nobody' }, signIn: NO_SIGN_IN })
     expect(got.roles).toEqual([])
     expect(got.userIds).toEqual([])
     // …but a public rule can now compare a row to their uid.
@@ -123,8 +124,8 @@ describe('who is calling', () => {
     })
     expect((await resolvePrincipal('Bearer ok', deps)).roles).toEqual(['author'])
     // No role: anonymous authority, under their own uid only.
-    expect(await resolvePrincipal('Bearer bad', deps)).toEqual({ ...anonymousUser, principal: { uid: 'u2' } })
-    expect(await resolvePrincipal('Bearer falsy', deps)).toEqual({ ...anonymousUser, principal: { uid: 'u3' } })
+    expect(await resolvePrincipal('Bearer bad', deps)).toEqual({ ...anonymousUser, principal: { uid: 'u2' }, signIn: NO_SIGN_IN })
+    expect(await resolvePrincipal('Bearer falsy', deps)).toEqual({ ...anonymousUser, principal: { uid: 'u3' }, signIn: NO_SIGN_IN })
   })
 
   test('a contact stored with its original case still matches', async () => {
@@ -149,7 +150,7 @@ describe('who is calling', () => {
       { 'role/r': role('2026-01-01', { roles: ['admin'], userIds: ['u1'], _deleted: true }) },
       { t: { uid: 'u1' } }
     )
-    expect(await resolvePrincipal('Bearer t', deps)).toEqual({ ...anonymousUser, principal: { uid: 'u1' } })
+    expect(await resolvePrincipal('Bearer t', deps)).toEqual({ ...anonymousUser, principal: { uid: 'u1' }, signIn: NO_SIGN_IN })
   })
 
   test('the principal is WHO AUTHENTICATED, named by their credential, never their email (#28, B2)', async () => {
@@ -160,6 +161,22 @@ describe('who is calling', () => {
     })
     expect((await resolvePrincipal('Bearer named', deps)).principal).toEqual({ uid: 'u1', name: 'Tonio' })
     expect((await resolvePrincipal('Bearer unnamed', deps)).principal).toEqual({ uid: 'u1' })
+  })
+
+  test('the request carries how strongly it signed in, from the same credential (D34, #5030)', async () => {
+    const seed = { 'role/r': role('2026-01-01', { roles: ['owner'], userIds: ['u1'] }) }
+    const { deps } = setup(seed, {
+      google: { uid: 'u1', auth_time: 1_766_000_000, firebase: { sign_in_provider: 'google.com', sign_in_second_factor: 'totp' } },
+      paired: { uid: 'u1', auth_time: 1_766_000_000, firebase: { sign_in_provider: 'custom' }, [SIGNED_IN_BY]: 'pairing' },
+      stranger: { uid: 'u9', auth_time: 1_766_000_000, firebase: { sign_in_provider: 'password' } },
+    })
+    // A role holder, whatever their level: nothing is withheld yet (#5037).
+    const google = await resolvePrincipal('Bearer google', deps)
+    expect([google.roles, google.signIn]).toEqual([['owner'], { level: 'two-factor', at: 1_766_000_000_000 }])
+    const paired = await resolvePrincipal('Bearer paired', deps)
+    expect([paired.roles, paired.signIn]).toEqual([['owner'], { level: 'paired', at: 1_766_000_000_000 }])
+    // Someone with no role document carries theirs too.
+    expect((await resolvePrincipal('Bearer stranger', deps)).signIn).toEqual({ level: 'basic', at: 1_766_000_000_000 })
   })
 
   test('onResolved (the Firebase custom-claims sync) gets the joined roles', async () => {
@@ -216,6 +233,11 @@ describe('capability tokens (B2, #6)', () => {
       expect(await resolvePrincipal(`Bearer ${SECRET}`, deps)).toBe(anonymousUser)
       expect(logs).toContain(`warn token k refused: ${reason}`)
     }
+  })
+
+  test('a capability token is no sign-in: its principal carries none (#5030)', async () => {
+    const { deps } = setup({ ...human, 'token/k': token() })
+    expect((await resolvePrincipal(`Bearer ${SECRET}`, deps)).signIn).toEqual(NO_SIGN_IN)
   })
 
   test("the principal is the token's OWNER, named as at mint (#28)", async () => {

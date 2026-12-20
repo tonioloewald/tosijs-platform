@@ -22,18 +22,20 @@
  * the real 403 however they had signed in, so a client holding one of their
  * sessions learnt the account was privileged (#5069).
  */
-import { ROLES, type UserRoles } from './roles.js'
+import { ROLES, signInOf, type UserRoles } from './roles.js'
+import { atLeast } from '../auth/sign-in-level.js'
 
 export function isTrusted(caller: UserRoles): boolean {
-  return holdsARole(caller) && signedInStrongly()
+  return holdsARole(caller) && !caller.token && signedInStrongly(caller)
 }
 
 const holdsARole = (caller: UserRoles): boolean =>
   caller.roles.some((role) => role !== ROLES.public)
 
 /**
- * Whether the request signed in at `two-factor` or `passkey`. The platform
- * can't see how a request signed in until #5030, which fills this in. Until
- * then no request qualifies, so nobody is trusted, an owner included.
+ * Whether the request signed in at `two-factor` or `passkey` (#5030 works the
+ * level out from the credential; sign-in-level.ts). A capability token is no
+ * sign-in (its principal carries `none`), and `isTrusted` refuses one outright
+ * as well, so an agent is never trusted.
  */
-const signedInStrongly = (): boolean => false
+const signedInStrongly = (caller: UserRoles): boolean => atLeast(signInOf(caller).level, 'two-factor')

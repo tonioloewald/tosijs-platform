@@ -19,18 +19,43 @@
  *
  * Custom claims live in memory: they only mirror roles for Storage rules,
  * which a local host does not have.
+ *
+ * A sign-in level (D34, #5030) comes from the same Firebase-shaped claims a
+ * real token carries, so `signInLevel` reads both the same way. A token made
+ * without them signs in at `basic` (a password), now; `devSignIn(level)` gives
+ * the claims for any level:
+ *
+ *   devToken({ sub: 'alice', ...devSignIn('two-factor') })
  */
 import { createHmac, randomBytes, timingSafeEqual } from 'crypto'
 import type { IdentityProvider, VerifiedIdentity } from '../../identity'
+import { SIGNED_IN_BY, type SignInLevel } from '../../auth/sign-in-level'
 
 export const DEV_TOKEN_PREFIX = 'dev.'
 
 const DEV_KEY = randomBytes(32)
 const sign = (payload: string) => createHmac('sha256', DEV_KEY).update(payload).digest('base64url')
 
-/** A dev token for these claims, signed by this process. */
+/** The Firebase-shaped claims of a sign-in at each level, for dev tokens. */
+const DEV_SIGN_INS: Record<SignInLevel, Record<string, unknown>> = {
+  none: { firebase: { sign_in_provider: 'anonymous' } },
+  paired: { firebase: { sign_in_provider: 'custom' }, [SIGNED_IN_BY]: 'pairing' },
+  basic: { firebase: { sign_in_provider: 'password' } },
+  provider: { firebase: { sign_in_provider: 'google.com' } },
+  'two-factor': { firebase: { sign_in_provider: 'google.com', sign_in_second_factor: 'totp' } },
+  passkey: { firebase: { sign_in_provider: 'custom' }, [SIGNED_IN_BY]: 'passkey' },
+}
+
+/** The claims a dev token needs to sign in at `level`, proven now. */
+export const devSignIn = (level: SignInLevel, now = Date.now()): Record<string, unknown> => ({
+  ...DEV_SIGN_INS[level],
+  auth_time: Math.floor(now / 1000),
+})
+
+/** A dev token for these claims, signed by this process. Without sign-in claims it signs in at `basic`, now. */
 export const devToken = (claims: { sub?: string; uid?: string; [claim: string]: unknown }): string => {
-  const payload = Buffer.from(JSON.stringify(claims)).toString('base64url')
+  const signedIn = 'firebase' in claims ? claims : { ...devSignIn('basic'), ...claims }
+  const payload = Buffer.from(JSON.stringify(signedIn)).toString('base64url')
   return `${DEV_TOKEN_PREFIX}${payload}.${sign(payload)}`
 }
 

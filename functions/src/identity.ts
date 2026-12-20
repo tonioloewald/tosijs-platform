@@ -37,15 +37,16 @@ export interface IdentityProvider {
    * their account, created verified if there is none, and a custom token the
    * client exchanges for a session (`signInWithCustomToken`). Optional: a
    * provider without it has no email sign-in. Rejects for a disabled account.
-   * The token MUST carry the `MINTED_AT` claim (sessions-ended.ts), or ending
-   * the account's sessions can't reach it.
+   * The token MUST carry `mintClaims('email-code')` (auth/sign-in-level.ts):
+   * `MINTED_AT`, or ending the account's sessions can't reach it
+   * (sessions-ended.ts), and `SIGNED_IN_BY`, or its sign-in has no level.
    */
   signInByEmail?(email: string): Promise<{ uid: string; customToken: string; created: boolean; tookOver?: boolean }>
   /**
    * A custom token for an EXISTING account, for a device it approved (D33
    * pairing). Optional: without it, no pairing. Rejects for a disabled account
-   * (`code: 'auth/user-disabled'`) or one that doesn't exist. MUST carry the
-   * `MINTED_AT` claim, as signInByEmail's does.
+   * (`code: 'auth/user-disabled'`) or one that doesn't exist. MUST carry
+   * `mintClaims('pairing')`, as signInByEmail's carries its own.
    */
   tokenFor?(uid: string): Promise<string>
   /** End every session of the account at once (D33 end-all). Optional. */
