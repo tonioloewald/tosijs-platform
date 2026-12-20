@@ -156,3 +156,33 @@ describe('credentialName — never an email address (#28; 0.2.1 review, B2)', ()
     expect(credentialName({})).toBeUndefined()
   })
 })
+
+describe('principal attributes (#4868)', () => {
+  test("each name's values are unioned across documents, deduped", () => {
+    const got = joinRoleDocs([
+      doc({ _id: 'a', attributes: { org: ['acme'], team: ['red'] } }),
+      doc({ _id: 'b', attributes: { org: ['acme', 'globex'] } }),
+    ])
+    expect(got.attributes).toEqual({ org: ['acme', 'globex'], team: ['red'] })
+  })
+
+  test('no attributes, no key', () => {
+    expect('attributes' in joinRoleDocs([doc()])).toBe(false)
+    expect('attributes' in joinRoleDocs([doc({ attributes: {} })])).toBe(false)
+  })
+
+  test('a name a rule could not use, a value that is not a string, and names past the limit are dropped, with a warning', () => {
+    const warnings: string[] = []
+    const many = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`a${i}`, ['x']]))
+    const got = joinRoleDocs([doc({ attributes: { Org: ['x'], 'org.unit': ['x'], org: ['acme', 7, null], ...many } })], (m) => warnings.push(m))
+    expect(Object.keys(got.attributes ?? {})).toEqual(['org', 'a0', 'a1', 'a2', 'a3', 'a4', 'a5', 'a6'])
+    expect(got.attributes?.org).toEqual(['acme'])
+    expect(warnings.filter((w) => w.includes('not a name'))).toHaveLength(2)
+    expect(warnings.filter((w) => w.includes('more than 8'))).toHaveLength(3)
+  })
+
+  test('attributes that are not a map are ignored', () => {
+    expect('attributes' in joinRoleDocs([doc({ attributes: ['org'] as never })])).toBe(false)
+    expect('attributes' in joinRoleDocs([doc({ attributes: 'org' as never })])).toBe(false)
+  })
+})

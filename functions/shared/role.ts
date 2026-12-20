@@ -44,6 +44,15 @@ export const RoleSchema = s
       .array(s.string)
       .title('User IDs')
       .describe('Firebase UIDs matched to this role (auto-populated)'),
+    // Principal attributes (#4868; owner, 2026-12-05): a few named values,
+    // such as `org`, that rules compare a row field to (`principal:
+    // 'attr.org'`). Set by whoever may write role documents (the owner, D4);
+    // agent tokens inherit them. Names are checked where they are read
+    // (join-roles.ts).
+    attributes: s
+      .record(s.array(s.string.max(128)).max(16))
+      .optional.title('Attributes')
+      .describe('Named values rules compare rows to, e.g. org'),
   })
   .title('Role')
   .describe('User role assignment configuration')

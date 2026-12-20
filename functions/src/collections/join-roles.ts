@@ -29,6 +29,42 @@ export interface RoleRecord {
   roles?: string[]
   userIds?: string[]
   contacts?: Array<{ type: string; value: string }>
+  /** Principal attributes (#4868): a few named values rules compare rows to. */
+  attributes?: Record<string, unknown>
+}
+
+/** An attribute's name: what a rule's `principal: 'attr.<name>'` may name. */
+export const ATTRIBUTE_NAME = /^[a-z][a-zA-Z0-9_]{0,31}$/
+/** How many attributes one principal may hold, across every role document. */
+export const MAX_ATTRIBUTES = 8
+
+/**
+ * The attributes of every document, joined as roles are: each name's values
+ * UNIONED. A name that isn't one (`ATTRIBUTE_NAME`), a value that isn't a
+ * string, and names past `MAX_ATTRIBUTES` are dropped, with a warning: the
+ * schema bounds what an owner writes, and this bounds what a rule can read.
+ */
+function joinAttributes(docs: RoleRecord[], warn: (message: string) => void): Record<string, string[]> | undefined {
+  const joined = new Map<string, Set<string>>()
+  for (const doc of docs) {
+    const attributes = doc.attributes
+    if (!attributes || typeof attributes !== 'object' || Array.isArray(attributes)) continue
+    for (const [name, values] of Object.entries(attributes)) {
+      if (!ATTRIBUTE_NAME.test(name)) {
+        warn(`role document ${doc._id ?? '?'}: attribute "${name}" is not a name a rule can use; ignored`)
+        continue
+      }
+      if (!joined.has(name) && joined.size >= MAX_ATTRIBUTES) {
+        warn(`role document ${doc._id ?? '?'}: more than ${MAX_ATTRIBUTES} attributes; "${name}" ignored`)
+        continue
+      }
+      const set = joined.get(name) ?? new Set<string>()
+      for (const value of Array.isArray(values) ? values : []) if (typeof value === 'string') set.add(value)
+      joined.set(name, set)
+    }
+  }
+  if (!joined.size) return undefined
+  return Object.fromEntries([...joined].map(([name, values]) => [name, [...values]]))
 }
 
 /**
@@ -71,12 +107,14 @@ export function joinRoleDocs(
       })
     }
   }
+  const attributes = joinAttributes(docs, warn)
   return {
     _id: docs[0]._id,
     name: docs[0].name || 'unknown',
     contacts,
     roles: [...roles] as UserRoles['roles'],
     userIds: [...userIds],
+    ...(attributes ? { attributes } : {}),
   }
 }
 

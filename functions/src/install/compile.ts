@@ -105,6 +105,25 @@ function fieldOf(row: Record<string, unknown> | undefined, field: string): unkno
 const idUnknown = (row: Record<string, unknown> | undefined, field: string): boolean =>
   field === ID_FIELD && fieldOf(row, field) === undefined
 
+/**
+ * What a principal operand names about the caller, as a list of non-empty
+ * strings: `uid` (the verified credential's own), `person` (D34, #5031), or
+ * `attr.<name>` (the attribute's values, #4868). Anything else names nothing.
+ */
+function ofCaller(operand: string): (who?: UserRoles | null) => string[] {
+  const one = (v: unknown): string[] => (typeof v === 'string' && v !== '' ? [v] : [])
+  if (operand === 'uid') return (who) => one(who?.principal?.uid)
+  if (operand === 'person') return (who) => one(who?.person)
+  if (operand.startsWith('attr.')) {
+    const name = operand.slice('attr.'.length)
+    return (who) => {
+      const values = who?.attributes && Object.prototype.hasOwnProperty.call(who.attributes, name) ? who.attributes[name] : undefined
+      return Array.isArray(values) ? values.filter((x): x is string => typeof x === 'string' && x !== '') : []
+    }
+  }
+  return () => []
+}
+
 function compileNode(v: Visibility): (row: Record<string, unknown>, who?: UserRoles | null) => boolean {
   if ('all' in v) {
     const parts = v.all.map(compileNode)
@@ -121,17 +140,19 @@ function compileNode(v: Visibility): (row: Record<string, unknown>, who?: UserRo
     // request found from its sign-in (D34, #5031). No uid or person, no match,
     // whatever the op: an anonymous caller must never satisfy a rule about "you".
     const { field, op } = v
-    const ofCaller = v.principal === 'person' ? (who?: UserRoles | null) => who?.person : (who?: UserRoles | null) => who?.principal?.uid
+    const callerValues = ofCaller(String(v.principal))
     return (row, who) => {
-      const uid = ofCaller(who)
-      if (typeof uid !== 'string' || uid === '') return false
+      // The caller's values for this operand: one uid or person, or an
+      // attribute's values. None, no match.
+      const mine = callerValues(who)
+      if (!mine.length) return false
       if (idUnknown(row, field)) return false
       const held = fieldOf(row, field)
       switch (op) {
         case 'eq':
-          return held === uid
+          return typeof held === 'string' && mine.includes(held)
         case 'includes':
-          return Array.isArray(held) && held.includes(uid)
+          return Array.isArray(held) && held.some((h) => typeof h === 'string' && mine.includes(h))
         default:
           // Unreachable via the validator, and a DENY if it ever were.
           return false

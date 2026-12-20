@@ -301,9 +301,12 @@ describe('a principal operand compares a row to the caller (#4449)', () => {
     ).toEqual([])
   })
 
-  test('an attribute is refused until attributes exist, rather than compiled to never-matches', () => {
-    expect(text(validateVisibility({ field: 'org', op: 'eq', principal: 'attr.org' }, 'v'))).toContain('unknown principal')
-    expect(text(validateVisibility({ field: 'org', op: 'eq', principal: '' }, 'v'))).toContain('unknown principal')
+  test('a principal attribute is attr.<name>, a name a role document can hold (#4868)', () => {
+    expect(validateVisibility({ field: 'org', op: 'eq', principal: 'attr.org' }, 'v')).toEqual([])
+    expect(validateVisibility({ field: 'teams', op: 'includes', principal: 'attr.team_2' }, 'v')).toEqual([])
+    for (const bad of ['', 'attr.', 'attr.Org', 'attr.1org', 'attr.org.unit', `attr.${'a'.repeat(33)}`, 'attr', 'org']) {
+      expect([bad, text(validateVisibility({ field: 'org', op: 'eq', principal: bad }, 'v'))]).toEqual([bad, expect.stringContaining('unknown principal')])
+    }
   })
 
   test('value and principal together are ambiguous, so refused', () => {

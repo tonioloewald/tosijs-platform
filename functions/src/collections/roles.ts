@@ -93,6 +93,13 @@ export interface UserRoles {
    * carries its owner's.
    */
   person?: string
+  /**
+   * Principal attributes (#4868): each name's values, joined from the role
+   * documents that granted authority (join-roles.ts). A capability token
+   * inherits its owner's. Rules compare a row field to them with
+   * `principal: 'attr.<name>'`.
+   */
+  attributes?: Record<string, string[]>
 }
 
 /** The request's sign-in, `none` when it has none (anonymous, or a kernel consumer that sets none). */

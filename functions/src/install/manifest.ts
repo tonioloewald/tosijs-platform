@@ -163,16 +163,23 @@ export type Visibility =
  * whose rules or derive name it makes the caller's person on their first
  * write there (persons.ts).
  *
- * Principal attributes (`attr.org`, set by whoever grants the role) are the
- * next operand; until they exist a manifest naming one is refused rather than
- * compiled to something that never matches.
+ * `attr.<name>` is one of the caller's principal attributes (#4868; owner,
+ * 2026-12-05): named values on their role documents, such as `org`, set by
+ * whoever may write role documents and inherited by their agent tokens. `eq`
+ * holds when the row's field is one of the caller's values; `includes`, when
+ * the row's list holds one of them. A caller without the attribute matches
+ * nothing.
  *
  * A capability's `use.visible` passes the same validator, so it may carry a
  * principal too. Nothing enforces capabilities yet; whatever does must
  * evaluate it with `compileVisibility` AND the caller, or it never matches.
  */
-export type PrincipalOperand = 'uid' | 'person'
+export type PrincipalOperand = 'uid' | 'person' | `attr.${string}`
 export const PRINCIPAL_OPERANDS: readonly string[] = ['uid', 'person']
+/** `attr.<name>`, a name `ATTRIBUTE_NAME` (join-roles.ts) allows. */
+export const ATTRIBUTE_OPERAND = /^attr\.[a-z][a-zA-Z0-9_]{0,31}$/
+const isPrincipalOperand = (v: unknown): boolean =>
+  typeof v === 'string' && (PRINCIPAL_OPERANDS.includes(v) || ATTRIBUTE_OPERAND.test(v))
 /** The ops that take a principal operand: membership and equality. */
 export const PRINCIPAL_OPS: readonly string[] = ['eq', 'includes']
 /** The ops that test the field alone, with no value or principal. */
@@ -514,11 +521,11 @@ export function validateVisibility(v: unknown, where: string): Error[] {
     if ('value' in node) {
       return [new Error(`${where}: give "value" or "principal", not both`)]
     }
-    if (!PRINCIPAL_OPERANDS.includes(node.principal as string)) {
+    if (!isPrincipalOperand(node.principal)) {
       return [
         new Error(
           `${where}: unknown principal "${String(node.principal)}" — expected one of ` +
-            `${PRINCIPAL_OPERANDS.join(', ')} (principal attributes are not supported yet, #4449)`
+            `${PRINCIPAL_OPERANDS.join(', ')} or attr.<name> (a lowercase-first name, up to 32 letters, digits or _)`
         ),
       ]
     }

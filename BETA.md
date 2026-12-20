@@ -314,6 +314,17 @@ Rules worth knowing before you write one:
   make one. A row that holds a person id doesn't hold a sign-in's uid, so it
   stays with the person. A sign-in that proves nothing (Firebase's anonymous
   sign-in) gets no person and matches no such rule.
+- **`"principal": "attr.<name>"` compares a row to one of the caller's
+  attributes**: named values on their role document, such as
+  `"attributes": {"org": ["acme"]}`. Only the owner writes role documents, so
+  only the owner sets attributes, and an agent token inherits its owner's.
+  `eq` holds when the row's field is one of the caller's values, and
+  `includes` when the row's list holds one. A caller without the attribute
+  matches nothing. So `{"all": [{"field": "org", "op": "eq", "principal":
+  "attr.org"}, {"field": "audience", "op": "includes", "value": "external"}]}`
+  shows outside requesters only their own organisation's rows marked for them.
+  A name starts with a lowercase letter and has up to 32 letters, digits or
+  `_`; a principal holds at most 8 attributes of up to 16 values each.
 - **Every level of a rule takes only its own keys**: a rule `role`, `read`,
   `list`, `write`; a read or list grant `visible` and `project`; a write grant
   `visible` and `accept`; a visibility node is one leaf, one `all` or one

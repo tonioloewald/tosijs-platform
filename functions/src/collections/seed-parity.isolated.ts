@@ -146,6 +146,12 @@ const SCHEMA_FIXTURES: Record<string, Array<Record<string, unknown>>> = {
     { name: 'r', contacts: [{ type: 'email', value: 'a@b.org', extra: 1 }], roles: [], userIds: [] },
     { name: 'r', contacts: ['a@b.org'], roles: [], userIds: [] },
     { name: 'r', roles: [], userIds: [] },
+    // Principal attributes (#4868).
+    { name: 'r', contacts: [], roles: [], userIds: [], attributes: { org: ['acme'] } },
+    { name: 'r', contacts: [], roles: [], userIds: [], attributes: { org: 'acme' } },
+    { name: 'r', contacts: [], roles: [], userIds: [], attributes: { org: [7] } },
+    { name: 'r', contacts: [], roles: [], userIds: [], attributes: { org: ['x'.repeat(129)] } },
+    { name: 'r', contacts: [], roles: [], userIds: [], attributes: { org: Array.from({ length: 17 }, (_, i) => `o${i}`) } },
   ],
   module: [
     { name: 'm', source: 's', version: '1.0.0' },

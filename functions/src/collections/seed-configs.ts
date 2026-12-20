@@ -134,6 +134,11 @@ export const PLATFORM_CONFIGS: StoredCollectionConfig[] = [
           },
           roles: { type: 'array', items: { type: 'string' } },
           userIds: { type: 'array', items: { type: 'string' } },
+          // Exactly RoleSchema's attributes (shared/role.ts, #4868).
+          attributes: {
+            type: ['object', 'null'],
+            additionalProperties: { type: 'array', items: { type: 'string', maxLength: 128 }, maxItems: 16 },
+          },
           _created: { type: 'string' },
           _modified: { type: 'string' },
         },

@@ -144,7 +144,11 @@ loewald.com. Verified against a real deployed host by seven acceptance scripts
   matches no principal rule. `principal: "person"` compares to the caller's
   person instead (D34): the id the platform keeps for someone apart from any
   one sign-in, made on their first write to a collection whose rule or derive
-  names it. Each level takes only its own keys (a node is
+  names it. `principal: "attr.<name>"` compares to one of the caller's
+  attributes, named values the owner sets on their role document
+  (`"attributes": {"org": ["acme"]}`; tokens inherit them): `eq` when the
+  row's field is one of them, `includes` when the row's list holds one. Each
+  level takes only its own keys (a node is
   one leaf, one `all` or one `any`; a write grant needs both `visible` and
   `accept`), and a grant that breaks that admits nothing. Writes take the
   same rule: `write: {"visible":
