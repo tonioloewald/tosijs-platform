@@ -723,9 +723,11 @@ export async function functionsAccount(projectId, { region, probe = 'user', apiF
  * one signs its test person in as the operator, which takes the "Service
  * Account Token Creator" role on that one account: a grant to make on a
  * sandbox, never on production, whose callers refuse it before they get here.
- * `provenAt` (ms) makes it a sign-in from earlier, for acts that need a fresh one.
+ * `provenAt` (ms) makes it a sign-in from earlier, for acts that need a fresh
+ * one. `by: null` leaves out how it was earned, as every token minted before
+ * 0.9.0 did.
  */
-export async function operatorSignIn(projectId, { region, uid, apiKey, provenAt = Date.now(), apiFn = api, exchange } = {}) {
+export async function operatorSignIn(projectId, { region, uid, apiKey, provenAt = Date.now(), by = 'operator', apiFn = api, exchange } = {}) {
   const account = await functionsAccount(projectId, { region, apiFn })
   const now = Date.now()
   const iat = Math.floor(now / 1000)
@@ -736,7 +738,7 @@ export async function operatorSignIn(projectId, { region, uid, apiKey, provenAt 
     iat,
     exp: iat + 600,
     uid,
-    claims: { [MINTED_AT]: provenAt, [SIGNED_IN_BY]: 'operator' },
+    claims: { [MINTED_AT]: provenAt, ...(by ? { [SIGNED_IN_BY]: by } : {}) },
   })
   const signed = await apiFn('POST', `https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${account}:signJwt`, { payload })
   if (!signed.ok) {
