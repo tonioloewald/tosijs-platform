@@ -81,7 +81,13 @@ try {
   ok('and no role', noRoles(await rolesOf(device)), await rolesOf(device))
 
   // What the podcast app's 1.0 does to change an address, and what a phished pairing would try.
-  const linked = (await firebase('signUp', { ...credential, idToken: device, returnSecureToken: true })).json
+  // Firebase now and then refuses this ("verify the new email before changing
+  // email") with nothing changed, and allows it seconds later (2026-12-23).
+  let linked = null
+  for (let tries = 0; !linked?.idToken && tries < 4; tries++) {
+    if (tries) await new Promise((done) => setTimeout(done, 3000))
+    linked = (await firebase('signUp', { ...credential, idToken: device, returnSecureToken: true })).json
+  }
   // Without a token there is nothing to check below, and "no roles" would be true of nobody.
   if (!linked?.idToken) throw new Error(`Firebase did not add the address: ${linked?.error?.message}`)
   const after = claimsOf(linked.idToken)
