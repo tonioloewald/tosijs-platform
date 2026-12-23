@@ -38,13 +38,14 @@ export function denyRequest(store: Pick<Store, 'transaction'>, id: string): Prom
 export function approveRequest(
   store: Pick<Store, 'transaction'>,
   id: string,
-  approver: { uid: string; name?: string },
+  /** Who approves, and the roles their request can use (never more than its session's). */
+  approver: { uid: string; name?: string; roles: readonly string[] },
   now: Date
 ): Promise<{ decision: ReturnType<typeof decideApprove>; record: AuthorizeRequest | null }> {
   return store.transaction(async (tx) => {
     const doc = id ? await tx.get(requestPath(id)) : null
     const record = asRequest(id, doc?.exists ? doc.data : null)
-    const decision = decideApprove(record, approver.uid, now.getTime(), now.toJSON(), approver.name)
+    const decision = decideApprove(record, approver.uid, now.getTime(), now.toJSON(), approver.name, approver.roles)
     if (decision.status === 'approved') tx.set(requestPath(id), decision.patch, { merge: true })
     return { decision, record }
   })
@@ -65,7 +66,8 @@ export type ExchangeOutcome =
 /**
  * Exchange an approved request for a token, at most once.
  *
- * The mint uses the approver's LIVE roles (`rolesOf`), read at exchange time,
+ * The mint uses the approver's LIVE roles (`rolesOf`) that the approving
+ * request could use itself (`approvedWith`), read at exchange time,
  * not at approval — so a revocation between approving and collecting takes
  * effect. That read cannot be inside the transaction (it is a query over a
  * different collection, and the decision it feeds is pure), so the request is
@@ -84,7 +86,7 @@ export async function exchangeRequest(
 
   const mint = decideMint({
     principalUid: first.principalUid,
-    principalRoles: await deps.rolesOf(first.principalUid),
+    principalRoles: (await deps.rolesOf(first.principalUid)).filter((role) => first.approvedWith.includes(role)),
     viaToken: false,
     label: first.label,
     caveats: first.caveats,

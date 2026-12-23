@@ -3,9 +3,11 @@
  *
  * The requesting device (say a website) asks for a pairing and shows its QR
  * (a link carrying `key`) and an eight-character `code` for typing. A
- * signed-in device inspects it (what browser, when), approves it, and that
- * binds its account. The requesting device, polling with `redeem`, gets a
- * custom token for that account, once.
+ * signed-in device inspects it (what browser, when) and approves it. The
+ * requesting device, polling with `redeem`, then gets a sign-in of its own on
+ * the approver's PERSON (D34, #5063), once: at level `paired`, which reaches
+ * what the person holds and no role, whoever approved it. So a phishing site
+ * showing a genuine QR reaches a library, never the host.
  *
  * - **Three secrets, three holders.** `key` (in the QR, 256 bits) and `code`
  *   (typed, 40 bits) let a signed-in person approve. `redeem` (256 bits) never
@@ -203,14 +205,14 @@ export async function approvePairing(deps: PairingDeps, by: By, uid: string): Pr
 }
 
 /**
- * The requester's poll: still `pending`, the account it was `approved` for
- * (spent by this answer), or why not. Only `key` with its `redeem` reaches it.
+ * The requester's poll: still `pending`, the sign-in that `approved` it and
+ * when (spent by this answer), or why not. Only `key` with its `redeem` reaches it.
  */
 export async function redeemPairing(
   deps: PairingDeps,
   key: string,
   redeem: string
-): Promise<{ status: 'pending'; expiresInSeconds: number } | { status: 'approved'; uid: string } | 'none' | 'gone'> {
+): Promise<{ status: 'pending'; expiresInSeconds: number } | { status: 'approved'; approver: string; approvedAt: number } | 'none' | 'gone'> {
   const now = (deps.now ?? Date.now)()
   const path = pairingPath(key)
   const outcome = await deps.store.transaction(async (tx) => {
@@ -227,8 +229,9 @@ export async function redeemPairing(
     const endedAt = ended.exists && typeof ended.data.at === 'number' ? ended.data.at : null
     tx.set(path, { status: 'redeemed' }, { merge: true })
     // At or before: an approval in the same millisecond as the end is ended too.
-    if (endedAt !== null && !(Date.parse(pairing.approvedAt ?? '') > endedAt)) return 'gone' as const
-    return { status: 'approved' as const, uid: pairing.uid as string }
+    const approvedAt = Date.parse(pairing.approvedAt ?? '')
+    if (endedAt !== null && !(approvedAt > endedAt)) return 'gone' as const
+    return { status: 'approved' as const, approver: pairing.uid as string, approvedAt }
   })
   return outcome
 }

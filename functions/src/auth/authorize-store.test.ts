@@ -33,7 +33,7 @@ const request = (over: Partial<AuthorizeRequest> = {}) =>
   }) as unknown as Record<string, unknown>
 
 const approved = (over: Partial<AuthorizeRequest> = {}) =>
-  request({ status: 'approved', approvedBy: 'human', approvedByName: 'Ada', ...over } as Partial<AuthorizeRequest>)
+  request({ status: 'approved', approvedBy: 'human', approvedByName: 'Ada', approvedWith: ['author', 'editor'], ...over } as Partial<AuthorizeRequest>)
 
 const deps = (roles: string[] = ['author', 'editor']) => ({ rolesOf: async () => roles, now: () => NOW })
 const tokens = (store: MemoryStore) => store.paths().filter((p) => p.startsWith(`${TOKEN_COLLECTION}/`))
@@ -50,16 +50,16 @@ describe('readRequest', () => {
 describe('approve and deny', () => {
   test('approval records who, and does not mint', async () => {
     const store = new MemoryStore({ [PATH]: request() })
-    const { decision } = await approveRequest(store, 'r1', { uid: 'human', name: 'Ada' }, NOW)
+    const { decision } = await approveRequest(store, 'r1', { uid: 'human', name: 'Ada', roles: ['author'] }, NOW)
     expect(decision.status).toBe('approved')
-    expect((await store.get(PATH)).data).toMatchObject({ status: 'approved', approvedBy: 'human', approvedByName: 'Ada' })
+    expect((await store.get(PATH)).data).toMatchObject({ status: 'approved', approvedBy: 'human', approvedByName: 'Ada', approvedWith: ['author'] })
     expect(tokens(store)).toEqual([])
   })
 
   test('approval racing a denial: exactly one lands', async () => {
     const store = new MemoryStore({ [PATH]: request() })
     const [a, d] = await Promise.all([
-      approveRequest(store, 'r1', { uid: 'human' }, NOW),
+      approveRequest(store, 'r1', { uid: 'human', roles: ['author'] }, NOW),
       denyRequest(store, 'r1'),
     ])
     expect([a.decision.status === 'approved', d].filter(Boolean)).toHaveLength(1)
@@ -89,6 +89,16 @@ describe('exchangeRequest', () => {
     expect((await exchangeRequest(store, 'r1', VERIFIER, deps([]))).status).toBe('mint-refused')
     expect(tokens(store)).toEqual([])
     expect((await store.get(PATH)).data.usedAt).toBeUndefined()
+  })
+
+  test('a session that could not use the role cannot mint it, whatever its person holds (D34, #5063)', async () => {
+    // Approved from a paired sign-in, which carries no role; and a request that doesn't say.
+    for (const approvedWith of [[], ['editor'], undefined]) {
+      const store = new MemoryStore({ [PATH]: approved({ approvedWith }) })
+      const out = await exchangeRequest(store, 'r1', VERIFIER, deps(['author', 'editor', 'owner']))
+      expect([approvedWith, out.status]).toEqual([approvedWith, 'mint-refused'])
+      expect(tokens(store)).toEqual([])
+    }
   })
 
   test('single use: a second exchange is refused', async () => {

@@ -104,11 +104,13 @@ describe('starting a request', () => {
 
 describe('approving records WHO, and does not mint', () => {
   test('a pending request is approved', () => {
-    const d = decideApprove(request(), 'u1', NOW_MS, NOW)
+    const d = decideApprove(request(), 'u1', NOW_MS, NOW, undefined, ['author'])
     expect(d).toMatchObject({ status: 'approved' })
     expect((d as { patch: Partial<AuthorizeRequest> }).patch).toEqual({
       status: 'approved',
       approvedBy: 'u1',
+      // What the approving request could use: the most the token may carry (#5063).
+      approvedWith: ['author'],
       approvedAt: NOW,
     })
   })
@@ -125,6 +127,7 @@ describe('approving records WHO, and does not mint', () => {
     expect(Object.keys(patch).sort()).toEqual([
       'approvedAt',
       'approvedBy',
+      'approvedWith',
       'status',
     ])
   })

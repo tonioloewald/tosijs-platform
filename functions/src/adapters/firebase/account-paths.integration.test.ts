@@ -53,7 +53,7 @@ if (!running) {
     await store.set('system:account/person-a', { tokens: { shop: TOKEN } })
     await store.set(`system:account-token/${TOKEN}`, { person: 'person-a', app: 'shop' })
     await store.set('system:purchase-claim/appstore-production-1', { person: 'person-a', app: 'shop', at: 'x', revoked: { pro: { revokedAt: 'r', asOf: 'r' } } })
-    expect(await deleteAccountData(store, { uid: 'uid-a', person: 'person-a' })).toBeGreaterThanOrEqual(2)
+    expect(await deleteAccountData(store, { person: 'person-a', signIns: ['uid-a'] })).toBeGreaterThanOrEqual(2)
     for (const gone of ['shop:library/a1', 'shop:ent/person-a_pro', 'system:account/person-a', `system:account-token/${TOKEN}`]) expect((await store.get(gone)).exists).toBe(false)
     expect((await store.get('shop:library/b1')).exists).toBe(true)
     const claim = (await store.get('system:purchase-claim/appstore-production-1')).data
@@ -66,7 +66,7 @@ if (!running) {
     const a = await createPairing(deps, 'Safari on macOS')
     expect(await approvePairing(deps, { code: a.code.replace('-', '') }, 'uid-ada')).toBe('approved')
     expect(await approvePairing(deps, { key: a.key }, 'uid-eve')).toBe('gone')
-    expect(await redeemPairing(deps, a.key, a.redeem)).toEqual({ status: 'approved', uid: 'uid-ada' })
+    expect(await redeemPairing(deps, a.key, a.redeem)).toMatchObject({ status: 'approved', approver: 'uid-ada' })
     expect(await redeemPairing(deps, a.key, a.redeem)).toBe('gone')
     const b = await createPairing(deps, 'Chrome on Android')
     await approvePairing(deps, { key: b.key }, 'uid-ada')

@@ -8,7 +8,8 @@
  *
  * - `system:person/<id>`: `{ signIns: [uid…], _created }`;
  * - `system:sign-in/<uid>`: `{ person, _created }`, how a request finds its
- *   person.
+ *   person. One a pairing made also says so, and who approved it:
+ *   `{ by: 'pairing', approvedBy: <uid> }` (#5063).
  *
  * Neither has a collection config, so `/doc`, `/docs` and every other door
  * refuse them (deny by default); only the platform's own code here writes them.
@@ -39,6 +40,7 @@ import type { Store, Tx, StoredDoc } from './collections/store'
 import { isInvitation, namesEmail, type RoleRecord } from './collections/join-roles'
 import { signInOf, type UserRoles } from './collections/roles'
 import { atLeast } from './auth/sign-in-level'
+import { SESSIONS_ENDED_COLLECTION } from './sessions-ended'
 import { dataStore, onDataStoreChange } from './datastore'
 
 export const PERSON_COLLECTION = 'system:person'
@@ -52,6 +54,8 @@ export interface PersonRecord {
 export interface SignInRecord {
   person: string
   _created: string
+  by?: 'pairing'
+  approvedBy?: string
 }
 
 const CACHE_MS = 10_000
@@ -183,6 +187,50 @@ export async function withPerson(store: Pick<Store, 'transaction'>, caller: User
   if (!uid) return caller
   if (!caller.token && !atLeast(signInOf(caller).level, 'paired')) return caller
   return { ...caller, person: await ensurePerson(store, uid) }
+}
+
+/** Every sign-in of `person`, read fresh. */
+export async function signInsOf(store: Pick<Store, 'get'>, person: string): Promise<string[]> {
+  return signInsIn(await store.get(`${PERSON_COLLECTION}/${person}`))
+}
+
+const signInsIn = (doc: { exists: boolean; data: Record<string, unknown> }): string[] =>
+  doc.exists && Array.isArray(doc.data.signIns) ? doc.data.signIns.filter((s): s is string => typeof s === 'string' && s !== '') : []
+
+/**
+ * A device the sign-in `approver` let in by pairing gets a sign-in of its own,
+ * `uid`, on the approver's person (D34, #5063), made if they have none.
+ * Returns the person, or null when the approver's sessions ended since
+ * `approvedAt`, or `uid` already belongs to someone.
+ *
+ * The end is read in this transaction, against `end-all`, which records the
+ * end and then reads the person's sign-ins again: whichever comes first, the
+ * new sign-in is refused here or ended there, and none outlives the end.
+ */
+export async function addPairedSignIn(
+  store: Pick<Store, 'transaction'>,
+  { approver, approvedAt, uid }: { approver: string; approvedAt: number; uid: string },
+  { now = () => new Date(), newId = newPersonId }: { now?: () => Date; newId?: () => string } = {}
+): Promise<string | null> {
+  const person = await store.transaction(async (tx) => {
+    const ended = await tx.get(`${SESSIONS_ENDED_COLLECTION}/${approver}`)
+    if (ended.exists && typeof ended.data.at === 'number' && !(approvedAt > ended.data.at)) return null
+    if ((await tx.get(`${SIGN_IN_COLLECTION}/${uid}`)).exists) return null
+    const held = await personIn(tx, approver)
+    const at = now().toJSON()
+    const id = held ?? newId()
+    if (held) {
+      const others = signInsIn(await tx.get(`${PERSON_COLLECTION}/${held}`))
+      tx.set(`${PERSON_COLLECTION}/${held}`, { signIns: [...new Set([...others, approver, uid])] }, { merge: true })
+    } else {
+      tx.set(`${PERSON_COLLECTION}/${id}`, { signIns: [approver, uid], _created: at })
+      tx.set(`${SIGN_IN_COLLECTION}/${approver}`, { person: id, _created: at })
+    }
+    tx.set(`${SIGN_IN_COLLECTION}/${uid}`, { person: id, _created: at, by: 'pairing', approvedBy: approver } satisfies SignInRecord)
+    return id
+  })
+  if (person) remember(store, approver, person, Date.now())
+  return person
 }
 
 /**

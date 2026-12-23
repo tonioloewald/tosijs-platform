@@ -878,7 +878,8 @@ roles resolve as for any signed-in person.
 
 A device that is signed in signs in another: the new one shows a QR code (and
 an eight-character code for typing), the signed-in one approves, and the new
-one has a session for the same account. Set `SIGNIN_PAIR_PAGE=https://<your
+one has a sign-in of its own, on the same person: the same library, purchases
+and rows (D34). It carries **no role**, whoever approves it. Set `SIGNIN_PAIR_PAGE=https://<your
 site>/pair` (the page your QR opens) in `functions/.env.<alias>`; pairing is off
 without it. It needs no email sender.
 
@@ -901,19 +902,24 @@ await post({ action: 'approve', key })   // → { approved: true }; or { code: "
   minute.
 - **A person approves, never an agent:** a capability token (§6) can't inspect,
   approve or end sessions, since approving would make a scoped token a whole
-  session. Nor can an account holding a role on the host (owner, configurator…):
-  the role would go with the session to whatever screen showed the code. Sign
-  in on that device yourself instead. Both get the same plain `403 forbidden`,
-  which names no role, and an account holding a role gets it only for a
-  sign-in that is waiting: a key or code that isn't one gets what anyone's
-  does, so a guess can't tell which accounts hold roles.
+  session. A **paired sign-in** can't inspect or approve either: it can't add
+  another way in. Both get the same plain `403 forbidden`.
+- **What a paired sign-in can do:** reach what its person holds. Someone who
+  holds a role on the host (owner, configurator…) may approve one like anyone
+  else, and on that device they are an ordinary listener: no answer there
+  mentions the role, and a token approved from it carries none. To use a role on
+  that device, sign in there yourself.
+- **Its Auth user has no address and no provider.** Leave Identity Platform's
+  automatic clean-up of anonymous users off on a host that uses pairing:
+  Firebase doesn't say whether it counts such a user as anonymous.
 - **Your approve screen is the defence against phishing.** A hostile site can
   show a genuine pairing QR. Show `requester.device` and the time, say "only
   approve a sign-in you just started, on a screen in front of you", and approve
   only on a tap.
 - **Sign out everywhere:** `{ action: "end-all" }`, signed in as a person, ends
-  every session of the account at once, this device's included (every request
-  checks revocation), and any approved pairing not yet redeemed. Tokens the
+  every session of every way they sign in at once, paired devices' and this
+  one's included (every request checks revocation), and any approved pairing not
+  yet redeemed. Tokens the
   platform mints (pairing, an emailed code) carry a `tosijs_minted_at` claim,
   and `end-all` records when it ran, so a token minted, or a pairing approved,
   before it can't start a session after it. Proving an email address that sits
@@ -932,20 +938,22 @@ App Review (5.1.1(v)) requires that an app which creates accounts lets people
 delete them from inside it. `POST /signin { action: "delete-account", confirm:
 true }`, with the person's ID token, answers `{ deleted: true }`:
 
-1. every session of the sign-in ends, so no other device writes meanwhile;
+1. every session of the person ends, whichever way they signed in, so no other
+   device writes meanwhile;
 2. the person's rows go: in every installed collection that declares `account`,
    and in every entitlement capability's collection. Their account tokens and
-   the sign-in's approved pairings go too;
+   approved pairings go too;
 3. their **purchase claims are released, not deleted:** each keeps what it knows
    of refunds, so a refunded purchase claimed again by a new account is not
    granted, and the store's later notifications for it find no account;
-4. the account itself is deleted. No recent sign-in is needed.
+4. their sign-ins are deleted, the paired devices' included. No recent sign-in
+   is needed.
 
-- **A person's sign-in, never an agent's token.** An account holding a role
-  on the host (owner, configurator…) keeps what gives the role, its role
-  document and the sign-in it names, and loses everything else. The answer is
+- **A person's sign-in, never an agent's token.** Someone holding a role on the
+  host (owner, configurator…) keeps what gives the role, their role document
+  and sign-ins, and loses everything else, whichever sign-in asks. The answer is
   `{ deleted: true }` either way, since saying a role was kept would point at
-  the account. Its sessions end either way too, so the app signs out as it
+  the account. Their sessions end either way too, so the app signs out as it
   would after any deletion. A host can't lose its owner this way.
 - **`confirm: true`** is required: it can't be undone.
 - **Finishing a partial run:** if it stops partway (500), sign in again and

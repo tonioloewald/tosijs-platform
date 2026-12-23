@@ -3,7 +3,7 @@
  * accounts must let them be deleted from inside it). `/signin`'s
  * `delete-account` calls this, then deletes the account itself.
  *
- * What goes is the PERSON's (D34, #5033), whichever of their sign-ins asked:
+ * What goes is the PERSON's (D34, #5033), whichever of their sign-ins asks:
  * - **Rows in installed collections that declare `account`** (the field that
  *   says whose a row is): every row whose field is this person, in the version
  *   each grant serves (revoked grants too: their rows still exist).
@@ -11,7 +11,7 @@
  *   collection (`person`).
  * - **Their account tokens** (`system:account/<person>` and the reverse index).
  *
- * And the sign-in's own: **approved pairings** and its count of wrong pairing
+ * And each sign-in's own: **approved pairings** and its count of wrong pairing
  * codes.
  *
  * What is RELEASED, not deleted: a **purchase claim** loses its person and keeps
@@ -67,12 +67,14 @@ export async function accountCollections(store: Pick<DataStore, 'get' | 'query'>
 }
 
 /**
- * Delete (and release) everything the platform keeps for `person`, asked for
- * by their sign-in `uid`. How many rows went. A sign-in with no person holds
- * nothing but its own pairings.
+ * Delete (and release) everything the platform keeps for `person` and their
+ * `signIns`. How many rows went. A sign-in with no person holds nothing but
+ * its own pairings.
  */
-export async function deleteAccountData(store: AccountStore, { uid, person }: { uid: string; person?: string }): Promise<number> {
-  return (person ? await deleteHoldings(store, person) : 0) + (await forgetAccountPairings(store, uid))
+export async function deleteAccountData(store: AccountStore, { person, signIns }: { person?: string; signIns: string[] }): Promise<number> {
+  let rows = person ? await deleteHoldings(store, person) : 0
+  for (const uid of signIns) rows += await forgetAccountPairings(store, uid)
+  return rows
 }
 
 async function deleteHoldings(store: AccountStore, person: string): Promise<number> {

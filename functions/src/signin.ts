@@ -36,25 +36,28 @@
  *   POST /signin { action: "inspect", key | code }     → { requester: { device, at }, expiresInSeconds }   (signed in)
  *   POST /signin { action: "approve", key | code }     → { approved: true }                                 (signed in)
  *   POST /signin { action: "redeem", key, redeem }     → 202 { pending: true } | 200 { customToken } | 410
+ *                                                        (a NEW sign-in of the approver's person, level `paired`)
  *   POST /signin { action: "end-all" }                 → { ended: true }                                    (signed in)
  *
  * - `link` is `<SIGNIN_PAIR_PAGE>#k=<key>`, for the QR; pairing is off without
  *   SIGNIN_PAIR_PAGE. `redeem` stays in the requesting page.
  * - **Approving and ending sessions take a person's sign-in** (a Firebase ID
  *   token), never an agent's capability token: approving would turn a scoped
- *   token into a whole session on the account.
- * - `end-all` ends every session of the caller's account at once, its own
- *   included (each request checks revocation).
+ *   token into a whole session on the account. Approving takes more than a
+ *   paired sign-in, too: one can't add another way in (D34). Holding a role is
+ *   no bar, since what it lets in carries none (#5063).
+ * - `end-all` ends every session of every one of the person's sign-ins at once,
+ *   the caller's included (each request checks revocation).
  *
  * Deleting an account (#4982, App Review 5.1.1(v)):
  *
  *   POST /signin { action: "delete-account", confirm: true }  → { deleted: true }   (signed in)
  *
- * It ends every session first (so no other device writes meanwhile), deletes
- * and releases the platform's records of the account (account-delete.ts), then
- * deletes the account itself. A person only. An account holding a role on the
- * host keeps what gives the role, its role document and the sign-in it names,
- * and loses everything else (the owner, #4982: "delete everything except the
+ * It ends every session of the person first (so no other device writes
+ * meanwhile), deletes and releases what they hold (account-delete.ts), then
+ * deletes their sign-ins, and with the last the person. A person only. One
+ * holding a role on the host keeps what gives the role, their role document,
+ * person and sign-ins, and loses everything else (the owner, #4982: "delete everything except the
  * stuff that gives me roles"). The answer is { deleted: true } either way: an
  * answer never says an account holds a role (D35, #5061); the log does.
  * If it fails partway, signing in again and deleting again finishes it.
@@ -65,9 +68,11 @@ import { dataStore, type DataStore } from './datastore'
 import { emailSender, type EmailSender } from './email'
 import { identity, type IdentityProvider } from './identity'
 import { getUserRoles, optionsResponse, overRateLimit } from './utilities'
-import type { UserRoles } from './collections/roles'
+import { signInOf, type UserRoles } from './collections/roles'
+import { rolesOfSignIn } from './collections/principal'
+import { atLeast } from './auth/sign-in-level'
 import { deleteAccountData } from './account-delete'
-import { forgetSignIn } from './persons'
+import { addPairedSignIn, forgetSignIn, personOf, signInsOf } from './persons'
 import { MINTED_AT, SESSIONS_ENDED_COLLECTION, recordSessionsEnded } from './sessions-ended'
 import {
   PAIRING_TTL_MS,
@@ -220,9 +225,9 @@ const PAIRS_PER_MINUTE = { windowMs: 60_000, maxRequests: 10 }
 
 /**
  * The one refusal for a sign-in that may not approve a pairing, end sessions
- * or delete an account: an agent's token, or (approving) an account holding a
- * role. One answer, so it never tells a client which accounts are privileged
- * (D35, #5061). Which it was goes to the log.
+ * or delete an account: an agent's token, or (approving) a paired sign-in. One
+ * answer, the same whether or not the account is privileged (D35, #5061).
+ * Which it was goes to the log.
  */
 export const NOT_THIS_SIGNIN = "this sign-in can't do that: sign in with your own account, on the device that needs it"
 
@@ -378,8 +383,8 @@ function signinPairing(deps: SigninDeps) {
     const authTime = claims.auth_time
     return typeof authTime === 'number' && (authTime + 1) * 1000 <= endedAt
   }
-  /** The signed-in PERSON's uid (and roles), or the answer already sent. */
-  const personWith = (who: UserRoles, res: Parameters<Handler>[1]): { uid: string; roles: string[] } | null => {
+  /** The uid of someone signed in themselves, or null with the answer already sent. */
+  const signedIn = (who: UserRoles, res: Parameters<Handler>[1]): string | null => {
     const uid = who.principal?.uid
     if (!uid) {
       fail(res, 401, 'unauthenticated', 'sign in on this device first')
@@ -390,9 +395,34 @@ function signinPairing(deps: SigninDeps) {
       fail(res, 403, 'forbidden', NOT_THIS_SIGNIN)
       return null
     }
-    return { uid, roles: [...who.roles] }
+    return uid
   }
-  const person = (who: UserRoles, res: Parameters<Handler>[1]): string | null => personWith(who, res)?.uid ?? null
+  /**
+   * End every session of every sign-in of this caller's person (D34), and
+   * record it. The caller's own is last. Resolves to all of them.
+   *
+   * Revoked, THEN recorded, as of after the revocation: anything approved or
+   * minted while it ran is older than the end (0.8.0 re-review R1; redeem and
+   * approval check it). The list is read again after recording, until it holds
+   * nothing new: a device being paired meanwhile is either refused, its
+   * approver's end being recorded, or on the list by now (persons.ts
+   * `addPairedSignIn`).
+   */
+  const endEverySession = async (endSessions: (uid: string) => Promise<void>, uid: string): Promise<string[]> => {
+    const ended = new Set<string>()
+    for (;;) {
+      // The person too: pairing a device may have made them just now.
+      const person = await personOf(deps.store, uid)
+      const all = [...(person ? await signInsOf(deps.store, person) : []).filter((s) => s !== uid), uid]
+      const more = all.filter((s) => !ended.has(s))
+      if (!more.length) return all
+      for (const signIn of more) await endSessions(signIn)
+      for (const signIn of more) {
+        await recordSessionsEnded(deps.store, signIn, (deps.now ?? Date.now)())
+        ended.add(signIn)
+      }
+    }
+  }
   const byOf = (body: Record<string, unknown>): By | null => {
     const key = keyOf(body.key)
     if (key) return { key }
@@ -420,35 +450,40 @@ function signinPairing(deps: SigninDeps) {
         fail(res, 400, 'bad-request', 'confirm: true. Deleting an account cannot be undone')
         return
       }
-      const me = personWith(who, res)
-      if (!me) return
-      // What gives a role stays (its role document, and the sign-in it names),
-      // so a host never loses its owner this way; everything else goes.
-      const keepsRoles = me.roles.some((r) => r !== 'public')
-      // Revoked, then recorded (as end-all does), and the record is kept after
-      // the account is gone: exchanging a custom token for a deleted uid would
-      // make the account again (sessions-ended.ts).
-      await provider.endSessions(me.uid)
-      await recordSessionsEnded(deps.store, me.uid, (deps.now ?? Date.now)())
+      const uid = signedIn(who, res)
+      if (!uid) return
+      // What gives a role stays (the role document, and the person and sign-ins
+      // it is reached by), so a host never loses its owner this way; everything
+      // else goes. Asked of what the person HOLDS, not of what this request can
+      // use: a paired sign-in carries no role, and must not delete the sign-ins
+      // that do.
+      const { held } = await rolesOfSignIn(deps.store, uid)
+      const keepsRoles = held.roles.some((r) => r !== 'public')
+      // The records of the end are kept after the account is gone: exchanging a
+      // custom token for a deleted uid would make the account again
+      // (sessions-ended.ts).
+      const signIns = await endEverySession(provider.endSessions, uid)
       let rows: number
       try {
-        rows = await deleteAccountData(deps.store, { uid: me.uid, person: who.person })
+        rows = await deleteAccountData(deps.store, { person: who.person, signIns })
       } catch (e) {
-        log.error(`signin: deleting account ${me.uid} stopped partway (${e instanceof Error ? e.message : typeof e})`)
+        log.error(`signin: deleting account ${uid} stopped partway (${e instanceof Error ? e.message : typeof e})`)
         fail(res, 500, 'internal', 'part of the account was deleted; sign in again and delete it again to finish')
         return
       }
       if (keepsRoles) {
-        log.info(`signin: account ${me.uid}'s records deleted (${rows} rows); its roles and sign-in kept`)
+        log.info(`signin: account ${uid}'s records deleted (${rows} rows); its roles and sign-ins kept`)
         // The same answer as any deletion: naming the role would point at the account (#5061).
         res.status(200).json({ deleted: true })
         return
       }
-      await provider.deleteUser(me.uid)
-      // Its sign-in record goes with it, and its person when that was its
-      // last sign-in (#5031). A role holder's stay, above: roles name persons.
-      await forgetSignIn(deps.store, me.uid)
-      log.info(`signin: account ${me.uid} deleted (${rows} rows)`)
+      // The caller's own last, so a run that stops partway can be asked again.
+      // Each takes its record with it, and the last one the person (#5031).
+      for (const signIn of signIns) {
+        await provider.deleteUser(signIn)
+        await forgetSignIn(deps.store, signIn)
+      }
+      log.info(`signin: account ${uid} deleted (${rows} rows, ${signIns.length} sign-ins)`)
       res.status(200).json({ deleted: true })
       return
     }
@@ -458,19 +493,15 @@ function signinPairing(deps: SigninDeps) {
         fail(res, 404, 'not-found', 'ending sessions is not available on this host')
         return
       }
-      const uid = person(who, res)
+      const uid = signedIn(who, res)
       if (!uid) return
-      // Revoke, THEN record, as of after the revocation: anything approved or
-      // minted while it ran is older than the end (0.8.0 re-review R1; redeem
-      // and approval check it).
-      await provider.endSessions(uid)
-      await recordSessionsEnded(deps.store, uid, (deps.now ?? Date.now)())
+      await endEverySession(provider.endSessions, uid)
       log.info('signin: every session of an account was ended')
       res.status(200).json({ ended: true })
       return
     }
 
-    if (!deps.pairPage || !provider.tokenFor) {
+    if (!deps.pairPage || !provider.pairDevice) {
       log.info(`signin: pairing is off (${!deps.pairPage ? (deps.pairPageProblem ?? 'no SIGNIN_PAIR_PAGE') : 'the identity provider cannot mint tokens'})`)
       fail(res, 404, 'not-found', 'signing in by pairing is not available on this host')
       return
@@ -493,25 +524,18 @@ function signinPairing(deps: SigninDeps) {
         fail(res, 400, 'bad-request', 'key (from the QR) or code (the eight characters shown)')
         return
       }
-      const me = personWith(who, res)
-      if (!me) return
-      const uid = me.uid
-      if (await sessionPredatesEnd(req, uid)) {
-        fail(res, 401, 'unauthenticated', "this session ended (signed out everywhere, or the account's address was proven again): sign in again")
+      const uid = signedIn(who, res)
+      if (!uid) return
+      // A pairing adds a way in, which a paired sign-in can't do (D34):
+      // otherwise a phished one could let in more after it is found out. The
+      // refusal an agent's token gets, whoever the person is.
+      if (!atLeast(signInOf(who).level, 'basic')) {
+        log.info(`signin: ${action} refused for account ${uid}: signed in at ${signInOf(who).level}`)
+        fail(res, 403, 'forbidden', NOT_THIS_SIGNIN)
         return
       }
-      // A role holder's session carries the role: approving a QR sign-in would
-      // hand it to whatever screen showed the code, and a phishing site can
-      // show a genuine one (0.8.0 review m10; the owner's decision).
-      // The same refusal as an agent's token gets, and only for a sign-in that
-      // is waiting: a key or code that isn't one gets what anyone's does, so a
-      // random key can't tell a client which accounts hold roles (D35, #5069).
-      const held = me.roles.filter((r) => r !== 'public')
-      if (held.length) {
-        const seen = await inspectPairing(deps, by, uid)
-        if (typeof seen === 'string') return refused(res, seen)
-        log.info(`signin: ${action} refused for account ${uid}: it holds ${held.join(', ')}`)
-        fail(res, 403, 'forbidden', NOT_THIS_SIGNIN)
+      if (await sessionPredatesEnd(req, uid)) {
+        fail(res, 401, 'unauthenticated', "this session ended (signed out everywhere, or the account's address was proven again): sign in again")
         return
       }
       if (action === 'inspect') {
@@ -522,7 +546,7 @@ function signinPairing(deps: SigninDeps) {
       }
       const approved = await approvePairing(deps, by, uid)
       if (approved !== 'approved') return refused(res, approved)
-      log.info('signin: a pairing was approved')
+      log.info(`signin: a pairing was approved by ${uid}`)
       res.status(200).json({ approved: true })
       return
     }
@@ -539,10 +563,15 @@ function signinPairing(deps: SigninDeps) {
       res.status(202).json({ pending: true, expiresInSeconds: outcome.expiresInSeconds })
       return
     }
+    let device: { uid: string; customToken: string } | null = null
+    let person: string | null = null
     try {
-      const customToken = await provider.tokenFor(outcome.uid)
-      log.info('signin: a pairing was redeemed')
-      res.status(200).json({ customToken })
+      device = await provider.pairDevice(outcome.approver)
+      person = await addPairedSignIn(deps.store, { ...outcome, uid: device.uid })
+      // The approver's sessions ended meanwhile.
+      if (!person) return refused(res, 'gone')
+      log.info(`signin: a pairing approved by ${outcome.approver} was redeemed as sign-in ${device.uid}`)
+      res.status(200).json({ customToken: device.customToken })
     } catch (e) {
       if ((e as { code?: string }).code === 'auth/user-disabled') fail(res, 403, 'forbidden', 'this account is disabled')
       else {
@@ -550,6 +579,8 @@ function signinPairing(deps: SigninDeps) {
         fail(res, 500, 'internal', 'the sign-in was approved but could not finish: start again')
       }
     } finally {
+      // An identity made a moment ago that nobody came to own goes again.
+      if (device && !person) await provider.deleteUser?.(device.uid).catch(() => undefined)
       await forgetPairing(deps, key)
     }
   }

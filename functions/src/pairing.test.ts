@@ -10,6 +10,8 @@ import { describe, test, expect } from 'bun:test'
 import type { HttpRequest, HttpResponse } from './http'
 import type { IdentityProvider } from './identity'
 import { MemoryStore } from './collections/store'
+import type { SignInLevel } from './auth/sign-in-level'
+import { PERSON_COLLECTION, SIGN_IN_COLLECTION, ensurePerson, signInsOf } from './persons'
 import { NOT_THIS_SIGNIN, SIGNIN_ONE_ANSWER, signinHandler } from './signin'
 
 /** An unsigned caller's every failure (D35, #5065). */
@@ -39,7 +41,7 @@ describe('codes and devices', () => {
 type Sent = { status: number; headers: Record<string, string>; body: Record<string, unknown> }
 
 /** A caller: signed in as `uid` (with an agent `token` when set), or anonymous. */
-type Caller = { uid?: string; token?: boolean; ua?: string; ip?: string; roles?: string[]; claims?: Record<string, unknown> }
+type Caller = { uid?: string; token?: boolean; ua?: string; ip?: string; roles?: string[]; claims?: Record<string, unknown>; level?: SignInLevel; person?: string }
 
 // Each harness its own client address (198.18.0.0/15, the benchmarking block,
 // which no other test uses): the pairing limit is counted per address,
@@ -47,6 +49,8 @@ type Caller = { uid?: string; token?: boolean; ua?: string; ip?: string; roles?:
 let harnesses = 0
 
 function harness({ pairPage = 'https://app.example/pair' as string | null, mints = true, takeover = false, endGate = null as Promise<void> | null } = {}) {
+  let whileMinting: (() => Promise<unknown>) | null = null
+  const deleted: string[] = []
   const ip = `198.18.0.${10 + (harnesses++ % 200)}`
   const store = new MemoryStore()
   const ended: string[] = []
@@ -65,11 +69,15 @@ function harness({ pairPage = 'https://app.example/pair' as string | null, mints
     signInByEmail: async () => ({ uid: 'uid-ada', customToken: 'token-by-email', created: false, tookOver: takeover }),
     ...(mints
       ? {
-          tokenFor: async (uid: string) => {
-            if (uid === 'disabled-uid') throw Object.assign(new Error('disabled'), { code: 'auth/user-disabled' })
-            minted.push(uid)
-            return `token-for-${uid}`
+          // A new identity each time, named for its approver here.
+          pairDevice: async (approver: string) => {
+            if (approver === 'disabled-uid') throw Object.assign(new Error('disabled'), { code: 'auth/user-disabled' })
+            minted.push(approver)
+            const uid = `${approver}-device-${minted.length}`
+            if (whileMinting) await whileMinting()
+            return { uid, customToken: `token-for-${uid}` }
           },
+          deleteUser: async (uid: string) => void deleted.push(uid),
         }
       : {}),
   } as IdentityProvider
@@ -83,7 +91,14 @@ function harness({ pairPage = 'https://app.example/pair' as string | null, mints
     claimsOf: async (req) => (req as unknown as { caller: Caller }).caller.claims ?? {},
     roles: async (req) => {
       const c = (req as unknown as { caller: Caller }).caller
-      return { name: '', contacts: [], roles: c.roles ?? [], ...(c.uid ? { principal: { uid: c.uid } } : {}), ...(c.token ? { token: {} } : {}) } as never
+      return {
+        name: '',
+        contacts: [],
+        roles: c.roles ?? [],
+        ...(c.uid ? { principal: { uid: c.uid }, signIn: { level: c.level ?? 'basic', at: 1 } } : {}),
+        ...(c.person ? { person: c.person } : {}),
+        ...(c.token ? { token: {} } : {}),
+      } as never
     },
   })
   const call = (body: Record<string, unknown>, caller: Caller = {}): Promise<Sent> =>
@@ -118,7 +133,7 @@ function harness({ pairPage = 'https://app.example/pair' as string | null, mints
       void handler(req as unknown as HttpRequest, res as unknown as HttpResponse)
     })
   const lastCode = () => /code is (\d{6})/.exec(outbox.at(-1) ?? '')?.[1] ?? ''
-  return { call, store, ended, minted, lastCode, tick: (ms: number) => (clock += ms), now: () => clock }
+  return { call, store, ended, minted, deleted, during: (f: () => Promise<unknown>) => (whileMinting = f), lastCode, tick: (ms: number) => (clock += ms), now: () => clock }
 }
 
 const ada: Caller = { uid: 'uid-ada' }
@@ -138,12 +153,17 @@ describe('POST /signin: pairing', () => {
     expect(seen.body).toMatchObject({ requester: { device: 'Safari on macOS' }, expiresInSeconds: 180 })
     expect((await h.call({ action: 'approve', code: code.toLowerCase() }, ada)).body).toEqual({ approved: true })
 
-    expect(await h.call({ action: 'redeem', key, redeem })).toMatchObject({ status: 200, body: { customToken: 'token-for-uid-ada' } })
+    expect(await h.call({ action: 'redeem', key, redeem })).toMatchObject({ status: 200, body: { customToken: 'token-for-uid-ada-device-1' } })
     expect(h.minted).toEqual(['uid-ada'])
     // Spent: neither the requester nor anyone with the QR gets another.
     expect(await h.call({ action: 'redeem', key, redeem })).toMatchObject(ONE)
     expect((await h.call({ action: 'approve', key }, { uid: 'uid-eve' })).status).toBe(404)
     expect(h.minted).toEqual(['uid-ada'])
+    // A sign-in of its own, on the approver's person, saying how it came to be (D34, #5063).
+    const device = (await h.store.get(`${SIGN_IN_COLLECTION}/uid-ada-device-1`)).data
+    expect(device).toMatchObject({ by: 'pairing', approvedBy: 'uid-ada' })
+    expect(device.person).toBe((await h.store.get(`${SIGN_IN_COLLECTION}/uid-ada`)).data.person as string)
+    expect((await h.store.get(`${PERSON_COLLECTION}/${device.person}`)).data.signIns).toEqual(['uid-ada', 'uid-ada-device-1'])
   })
 
   test('the QR and the code approve; only the page that asked can redeem', async () => {
@@ -160,7 +180,7 @@ describe('POST /signin: pairing', () => {
     const { key, redeem } = (await h.call({ action: 'pair' })).body as Record<string, string>
     await h.call({ action: 'approve', key }, ada)
     expect((await h.call({ action: 'approve', key }, { uid: 'uid-eve' })).status).toBe(410)
-    expect((await h.call({ action: 'redeem', key, redeem })).body).toEqual({ customToken: 'token-for-uid-ada' })
+    expect((await h.call({ action: 'redeem', key, redeem })).body).toEqual({ customToken: 'token-for-uid-ada-device-1' })
   })
 
   test('three minutes, then gone, approved or not', async () => {
@@ -187,37 +207,30 @@ describe('POST /signin: pairing', () => {
     expect(agent.body).toEqual({ error: 'forbidden', message: "this sign-in can't do that: sign in with your own account, on the device that needs it" })
   })
 
-  test('an account holding a role on the host can\'t inspect or approve a pairing (0.8.0 review m10), and the refusal doesn\'t say why (#5061)', async () => {
+  test('holding a role is no bar: the device it lets in is a sign-in of its own (D34, #5063)', async () => {
+    const h = harness()
+    const { key, redeem } = (await h.call({ action: 'pair' })).body as Record<string, string>
+    const owner = { uid: 'uid-owner', roles: ['owner'] }
+    expect((await h.call({ action: 'inspect', key }, owner)).body).toMatchObject({ requester: { device: 'Safari on macOS' } })
+    expect((await h.call({ action: 'approve', key }, owner)).body).toEqual({ approved: true })
+    expect((await h.call({ action: 'redeem', key, redeem })).body).toEqual({ customToken: 'token-for-uid-owner-device-1' })
+  })
+
+  test("a paired sign-in can't let in another (D34): the refusal an agent's token gets, whatever the key and whoever the person", async () => {
     const h = harness()
     const { key, redeem } = (await h.call({ action: 'pair' })).body as Record<string, string>
     const agent = await h.call({ action: 'approve', key }, { uid: 'uid-ada', token: true })
-    const owner = { uid: 'uid-owner', roles: ['owner'] }
-    for (const action of ['inspect', 'approve']) {
-      const r = await h.call({ action, key }, owner)
-      // Exactly what an agent's token gets: no privilege-shaped answer.
-      expect([r.status, r.body]).toEqual([agent.status, agent.body])
-      expect(JSON.stringify(r.body)).not.toMatch(/owner|role/i)
-    }
-    expect((await h.call({ action: 'redeem', key, redeem })).status).toBe(202)
-  })
-
-  test("a key or code that isn't waiting gets a role holder what it gets anyone, so a random key can't find who holds roles (#5069)", async () => {
-    const h = harness()
-    const owner = { uid: 'uid-owner', roles: ['owner'] }
-    const spent = (await h.call({ action: 'pair' })).body as Record<string, string>
-    await h.call({ action: 'approve', key: spent.key }, ada)
-    const asks = [
-      { key: 'k'.repeat(43) },
-      { code: '2222-2222' },
-      { key: spent.key }, // used
-    ]
-    for (const action of ['inspect', 'approve']) {
-      for (const by of asks) {
-        const anyone = await h.call({ action, ...by }, { uid: 'uid-bob' })
-        const holder = await h.call({ action, ...by }, owner)
-        expect([action, by, holder.status, holder.body]).toEqual([action, by, anyone.status, anyone.body])
+    for (const level of ['paired', 'none'] as const) {
+      for (const roles of [[], ['owner']]) {
+        for (const action of ['inspect', 'approve']) {
+          for (const by of [{ key }, { key: 'k'.repeat(43) }, { code: '2222-2222' }]) {
+            const r = await h.call({ action, ...by }, { uid: 'uid-tablet', level, roles })
+            expect([level, roles, action, r.status, r.body]).toEqual([level, roles, action, agent.status, agent.body])
+          }
+        }
       }
     }
+    expect((await h.call({ action: 'redeem', key, redeem })).status).toBe(202)
   })
 
   test('wrong codes count against the approver: ten an hour, then refused even when right', async () => {
@@ -365,6 +378,50 @@ describe('POST /signin: end-all', () => {
     expect((await h.call({ action: 'end-all' }, ada)).body).toEqual({ ended: true })
     expect(await h.call({ action: 'redeem', key, redeem })).toMatchObject(ONE)
     expect(h.minted).toEqual([])
+  })
+
+  test("ends every sign-in of the person, the paired devices' included, whichever one asks (D34)", async () => {
+    const h = harness()
+    const { key, redeem } = (await h.call({ action: 'pair' })).body as Record<string, string>
+    await h.call({ action: 'approve', key }, ada)
+    await h.call({ action: 'redeem', key, redeem })
+    const person = (await h.store.get(`${SIGN_IN_COLLECTION}/uid-ada`)).data.person as string
+    h.tick(1_000)
+    // From the paired device itself.
+    expect((await h.call({ action: 'end-all' }, { uid: 'uid-ada-device-1', level: 'paired', person })).body).toEqual({ ended: true })
+    expect([...h.ended].sort()).toEqual(['uid-ada', 'uid-ada-device-1'])
+    for (const uid of h.ended) expect((await h.store.get(`system:sessions-ended/${uid}`)).data.at).toBe(h.now())
+  })
+
+  test('a device being paired while every session ends is refused or ended, never left in', async () => {
+    // The approval was read as live; then every session ended, before the new sign-in was recorded.
+    const h = harness()
+    const person = await ensurePerson(h.store, 'uid-ada')
+    const { key, redeem } = (await h.call({ action: 'pair' })).body as Record<string, string>
+    await h.call({ action: 'approve', key }, ada)
+    h.tick(5)
+    h.during(() => h.call({ action: 'end-all' }, { ...ada, person }))
+    expect(await h.call({ action: 'redeem', key, redeem })).toMatchObject(ONE)
+    expect(await signInsOf(h.store, person)).toEqual(['uid-ada'])
+    expect((await h.store.get(`${SIGN_IN_COLLECTION}/uid-ada-device-1`)).exists).toBe(false)
+    // The identity made for it goes again.
+    expect(h.deleted).toEqual(['uid-ada-device-1'])
+  })
+
+  test('...and one recorded while the others were being revoked is ended with them, even when it made the person', async () => {
+    let open: () => void = () => undefined
+    const gate = new Promise<void>((resolve) => (open = resolve))
+    const h = harness({ endGate: gate })
+    const { key, redeem } = (await h.call({ action: 'pair' })).body as Record<string, string>
+    await h.call({ action: 'approve', key }, ada)
+    const ending = h.call({ action: 'end-all' }, ada)
+    await new Promise((r) => setTimeout(r, 10))
+    expect((await h.call({ action: 'redeem', key, redeem })).status).toBe(200)
+    h.tick(5)
+    open()
+    expect((await ending).body).toEqual({ ended: true })
+    expect([...h.ended].sort()).toEqual(['uid-ada', 'uid-ada-device-1'])
+    expect((await h.store.get('system:sessions-ended/uid-ada-device-1')).data.at).toBe(h.now())
   })
 
   test("ends every session of the caller's own account; a person only", async () => {

@@ -10,7 +10,8 @@
 // @ts-ignore - bun:test types intermittently available
 import { describe, test, expect } from 'bun:test'
 import type { Store } from './collections/store'
-import { PERSON_COLLECTION, SIGN_IN_COLLECTION, ensurePerson, forgetSignIn, personOf } from './persons'
+import { PERSON_COLLECTION, SIGN_IN_COLLECTION, addPairedSignIn, ensurePerson, forgetSignIn, personOf, signInsOf } from './persons'
+import { recordSessionsEnded } from './sessions-ended'
 import { resolvePrincipal } from './collections/principal'
 import { claimConfigurator } from './install/claim-ceremony'
 import { CLAIM_PATH } from './install/claim'
@@ -163,6 +164,31 @@ export function personsConformance(name: string, make: () => Promise<PersonStore
       timeout
     )
 
+    test(
+      "devices paired at once each get a sign-in of their own on the approver's person (#5063); none does once the approver's sessions end",
+      async () => {
+        const store = await make()
+        const approver = uid('approver')
+        const device = (n: number) => uid(`device${n}`)
+        // The approver has no person yet: the pairings that race make one.
+        const people = await Promise.all([1, 2, 3].map((n) => addPairedSignIn(store, { approver, approvedAt: 1_000, uid: device(n) })))
+        const person = await personOf(store, approver)
+        expect(people).toEqual([person, person, person])
+        expect((await signInsOf(store, person as string)).sort()).toEqual([approver, device(1), device(2), device(3)].sort())
+        expect((await store.get(`${SIGN_IN_COLLECTION}/${device(1)}`)).data).toMatchObject({ person, by: 'pairing', approvedBy: approver })
+
+        // An identity that is someone's already is never moved.
+        await ensurePerson(store, uid('bystander'))
+        expect(await addPairedSignIn(store, { approver, approvedAt: 1_000, uid: uid('bystander') })).toBeNull()
+        // Approved at or before the end: refused. After it: let in.
+        await recordSessionsEnded(store, approver, 2_000)
+        expect(await addPairedSignIn(store, { approver, approvedAt: 2_000, uid: device(4) })).toBeNull()
+        expect((await store.get(`${SIGN_IN_COLLECTION}/${device(4)}`)).exists).toBe(false)
+        expect(await addPairedSignIn(store, { approver, approvedAt: 2_001, uid: device(5) })).toBe(person)
+      },
+      timeout
+    )
+
     // --- what a person holds in an app is theirs, not a sign-in's (#5033) -----
     test(
       "an app's whole path: a library at @me, a claim, an entitlement and an account token, found from another sign-in and gone when deleted",
@@ -205,7 +231,7 @@ export function personsConformance(name: string, make: () => Promise<PersonStore
         const web = await asking(store, google('web', `${uid('web')}@example.invalid`))
         expect((await ownPath(store, `${library}/@me`, collections[library], web, { write: false }))?.path).toBe(own.path)
 
-        expect(await deleteAccountData(store, { uid: uid('web'), person })).toBe(2)
+        expect(await deleteAccountData(store, { person, signIns: [uid('phone'), uid('web')] })).toBe(2)
         for (const gone of [own.path, entitlementPath(entitlement, person, 'pro'), `system:account/${person}`, `system:account-token/${token}`]) {
           expect([gone, (await store.get(gone)).exists]).toEqual([gone, false])
         }

@@ -241,7 +241,13 @@ export async function resolvePrincipal(
   // enabled anyone can create an account under any address. And only a sign-in
   // that proves something itself, which a paired one or a stranger's doesn't.
   const email = atLeast(signIn.level, 'basic') ? lookupEmail(credential) : undefined
-  const { person, docs } = await rolesFor(deps, credential.uid, email)
+  const { person, docs: held } = await rolesFor(deps, credential.uid, email)
+  // A sign-in too weak for a role carries none, nor anything else its role
+  // documents give (attributes, their name): its answers are those of the same
+  // person holding no role (D34, #5063). A paired one is what this is for:
+  // what a phishing site's QR could reach is the person's holdings, never the
+  // host. Per-role requirements come with #5037.
+  const docs = atLeast(signIn.level, 'basic') ? held : []
   if (docs.length >= MAX_ROLE_DOCS) {
     deps.log.error(
       `role lookup for ${credential.uid} hit the ${MAX_ROLE_DOCS}-document bound — ` +

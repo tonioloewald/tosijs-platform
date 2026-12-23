@@ -94,7 +94,7 @@ describe('who is calling', () => {
         'role/a': role('2026-01-01', { name: 'A', roles: ['author'], persons: ['p-1'] }),
         'role/b': role('2026-02-01', { name: 'B', roles: ['admin'], persons: ['p-1'] }),
       },
-      { t: { uid: 'u1' } }
+      { t: { uid: 'u1', ...GOOGLE } }
     )
     const got = await resolvePrincipal('Bearer t', deps)
     expect([...got.roles].sort()).toEqual(['admin', 'author'])
@@ -126,11 +126,13 @@ describe('who is calling', () => {
       paired: { uid: 'u1', auth_time: 1_766_000_000, firebase: { sign_in_provider: 'custom' }, [SIGNED_IN_BY]: 'pairing' },
       stranger: { uid: 'u9', auth_time: 1_766_000_000, firebase: { sign_in_provider: 'password' } },
     })
-    // A role holder, whatever their level: nothing is withheld yet (#5037).
     const google = await resolvePrincipal('Bearer google', deps)
     expect([google.roles, google.signIn]).toEqual([['owner'], { level: 'two-factor', at: 1_766_000_000_000 }])
-    const paired = await resolvePrincipal('Bearer paired', deps)
-    expect([paired.roles, paired.signIn]).toEqual([['owner'], { level: 'paired', at: 1_766_000_000_000 }])
+    // A paired sign-in carries what its person holds and no role: exactly what
+    // the same person would be with no role document (D34, #5063).
+    expect(await resolvePrincipal('Bearer paired', deps)).toEqual({
+      ...anonymousUser, principal: { uid: 'u1' }, signIn: { level: 'paired', at: 1_766_000_000_000 }, person: 'p-1',
+    })
     // Someone with no role document carries theirs too.
     expect((await resolvePrincipal('Bearer stranger', deps)).signIn).toEqual({ level: 'basic', at: 1_766_000_000_000 })
   })
@@ -152,7 +154,7 @@ describe('who is calling', () => {
   test('onResolved (the Firebase custom-claims sync) gets the joined roles', async () => {
     const { deps, synced } = setup(
       { ...U1, 'role/r': role('2026-01-01', { roles: ['author'], persons: ['p-1'] }) },
-      { t: { uid: 'u1' } }
+      { t: { uid: 'u1', ...GOOGLE } }
     )
     await resolvePrincipal('Bearer t', deps)
     expect(synced).toEqual([['u1', ['author']]])
@@ -161,7 +163,7 @@ describe('who is calling', () => {
   test('hitting the role-document bound is logged as an error', async () => {
     const seed: Record<string, Record<string, unknown>> = { ...U1 }
     for (let i = 0; i < 12; i++) seed[`role/r${i}`] = role(`2026-01-${10 + i}`, { roles: ['author'], persons: ['p-1'] })
-    const { deps, logs } = setup(seed, { t: { uid: 'u1' } })
+    const { deps, logs } = setup(seed, { t: { uid: 'u1', ...GOOGLE } })
     await resolvePrincipal('Bearer t', deps)
     expect(logs.some((l) => l.startsWith('error') && l.includes('bound'))).toBe(true)
   })

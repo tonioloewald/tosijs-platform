@@ -201,7 +201,7 @@ describe('POST /signin', () => {
       throw new Error(`send asked the identity provider: ${name}`)
     }
     const provider = Object.fromEntries(
-      ['verifyIdToken', 'customClaims', 'setCustomClaims', 'webConfig', 'signInByEmail', 'tokenFor', 'endSessions', 'deleteUser'].map((name) => [name, recorded(name)])
+      ['verifyIdToken', 'customClaims', 'setCustomClaims', 'webConfig', 'signInByEmail', 'pairDevice', 'endSessions', 'deleteUser'].map((name) => [name, recorded(name)])
     ) as unknown as IdentityProvider
     const outbox: EmailMessage[] = []
     const handler = signinHandler({ store: new MemoryStore(), sender: () => ({ name: 'stub', send: async (m) => void outbox.push(m) }), identity: () => provider })

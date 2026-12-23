@@ -178,7 +178,7 @@ export const handleAuthorize: Handler = async (request, response: Response) => {
       const { decision, record } = await approveRequest(
         dataStore,
         id,
-        { uid: user.uid, name: credentialName(user) },
+        { uid: user.uid, name: credentialName(user), roles: userRoles.roles },
         new Date()
       )
       if (decision.status === 'refused') {

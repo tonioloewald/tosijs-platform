@@ -43,13 +43,16 @@ export interface IdentityProvider {
    */
   signInByEmail?(email: string): Promise<{ uid: string; customToken: string; created: boolean; tookOver?: boolean }>
   /**
-   * A custom token for an EXISTING account, for a device it approved (D33
-   * pairing). Optional: without it, no pairing. Rejects for a disabled account
-   * (`code: 'auth/user-disabled'`) or one that doesn't exist. MUST carry
+   * A NEW sign-in, for a device that `approver` let in by pairing (D33; D34,
+   * #5063): an identity of its own with no address, and a custom token for it.
+   * Never a token for the approver's own identity, which would carry whatever
+   * that can do to a screen nobody has vouched for. Optional: without it, no
+   * pairing. Rejects when the approver is disabled (`code:
+   * 'auth/user-disabled'`) or doesn't exist. The token MUST carry
    * `mintClaims('pairing')`, as signInByEmail's carries its own.
    */
-  tokenFor?(uid: string): Promise<string>
-  /** End every session of the account at once (D33 end-all). Optional. */
+  pairDevice?(approver: string): Promise<{ uid: string; customToken: string }>
+  /** End every session of the account at once (D33 end-all). Optional. Resolves when it is already gone. */
   endSessions?(uid: string): Promise<void>
   /** Delete the account itself (#4982). Optional. Resolves when it is already gone. */
   deleteUser?(uid: string): Promise<void>

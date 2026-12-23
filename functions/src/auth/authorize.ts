@@ -85,6 +85,8 @@ export interface AuthorizeRequest {
   approvedBy?: string
   /** The approver's display name at approval, carried onto the token (#28). */
   approvedByName?: string
+  /** The roles the approving request could use: the most the token may carry. */
+  approvedWith?: string[]
   approvedAt?: string
   /** Set once exchanged. A request is good for exactly one token. */
   usedAt?: string
@@ -245,7 +247,12 @@ export function decideApprove(
   nowMs: number,
   nowIso: string,
   /** The approver's display name, from their credential (#28). */
-  principalName?: string
+  principalName?: string,
+  /**
+   * The roles the approving request could use. A paired session uses none
+   * (D34, #5063), so what it approves must mint none, whatever its person holds.
+   */
+  roles: readonly string[] = []
 ): ApproveDecision {
   if (!record) return { status: 'refused', reason: 'unknown' }
   if (record.status !== 'pending') {
@@ -261,6 +268,7 @@ export function decideApprove(
       status: 'approved',
       approvedBy: principalUid,
       ...(principalName ? { approvedByName: principalName } : {}),
+      approvedWith: [...roles],
       approvedAt: nowIso,
     },
   }
@@ -272,6 +280,8 @@ export type ExchangeDecision =
       status: 'ready'
       principalUid: string
       principalName?: string
+      /** The roles the approving request could use; none when the record doesn't say. */
+      approvedWith: string[]
       label: string
       caveats: Record<string, unknown>
       ttlMs: number
@@ -320,6 +330,7 @@ export function decideExchange(
     ...(typeof record.approvedByName === 'string' && record.approvedByName
       ? { principalName: record.approvedByName }
       : {}),
+    approvedWith: Array.isArray(record.approvedWith) ? record.approvedWith.filter((r) => typeof r === 'string') : [],
     label: record.label,
     caveats: record.caveats,
     ttlMs: record.ttlMs,

@@ -3,7 +3,7 @@
  * address's proven holder signs in to. Against a stubbed Auth.
  */
 import { describe, expect, test } from 'bun:test'
-import { signInByEmailWith, type EmailSignInAuth } from './identity'
+import { pairDeviceWith, signInByEmailWith, type EmailSignInAuth } from './identity'
 import { MINTED_AT } from '../../sessions-ended'
 import { SIGNED_IN_BY, signInLevel } from '../../auth/sign-in-level'
 
@@ -143,6 +143,31 @@ describe('every token the platform mints says when and how it was earned (0.8.0 
       expect(typeof stamps[0]).toBe('number')
       expect(stamps[0] as number).toBeGreaterThanOrEqual(before)
     }
+  })
+
+  test('a paired device: an identity of its own, never the approver’s, and a token that says it was paired (D34, #5063)', async () => {
+    const calls: Array<[string, ...unknown[]]> = []
+    const auth = {
+      getUser: async (uid: string) => ({ uid, disabled: uid === 'u-off' }),
+      createUser: async (props: unknown) => {
+        calls.push(['createUser', props])
+        return { uid: 'u-new' }
+      },
+      createCustomToken: async (uid: string, claims: unknown) => {
+        calls.push(['createCustomToken', uid, claims])
+        return `token-for-${uid}`
+      },
+    } as never
+    expect(await pairDeviceWith(auth, 'u-ada')).toEqual({ uid: 'u-new', customToken: 'token-for-u-new' })
+    // No address, name or claim of the approver's goes with it.
+    expect(calls[0]).toEqual(['createUser', {}])
+    const [claims] = mintedClaims(calls)
+    expect(Object.keys(claims).sort()).toEqual([MINTED_AT, SIGNED_IN_BY].sort())
+    expect(signInLevel({ ...claims, firebase: { sign_in_provider: 'custom' } }).level).toBe('paired')
+
+    calls.length = 0
+    await expect(pairDeviceWith(auth, 'u-off')).rejects.toMatchObject({ code: 'auth/user-disabled' })
+    expect(calls).toEqual([])
   })
 
   test('no call mints a token without them, anywhere in the source (a new mint site fails this)', async () => {

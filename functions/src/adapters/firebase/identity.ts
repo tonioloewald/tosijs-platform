@@ -90,6 +90,20 @@ export async function signInByEmailWith(auth: EmailSignInAuth, email: string, { 
   return { uid: existing.uid, customToken: await auth.createCustomToken(existing.uid, mintClaims('email-code')), created: false, tookOver }
 }
 
+/**
+ * A paired device's own Firebase user (D33; D34, #5063). The approver is
+ * looked up first, so a deleted or disabled account lets nobody in. The user
+ * is made here, not by the token's exchange, so ending every session reaches
+ * it from the start.
+ */
+export async function pairDeviceWith(auth: Pick<Auth, 'getUser' | 'createUser' | 'createCustomToken'>, approver: string): Promise<{ uid: string; customToken: string }> {
+  if ((await auth.getUser(approver)).disabled) throw Object.assign(new Error('this account is disabled'), { code: 'auth/user-disabled' })
+  const { uid } = await auth.createUser({})
+  // Stamped, so a token minted before its sessions end is refused (sessions-ended.ts),
+  // and so the sign-in it starts is `paired` (D34, #5030).
+  return { uid, customToken: await auth.createCustomToken(uid, mintClaims('pairing')) }
+}
+
 let cachedConfig: Record<string, unknown> | null = null
 
 export const firebaseIdentity: IdentityProvider = {
@@ -104,19 +118,18 @@ export const firebaseIdentity: IdentityProvider = {
 
   signInByEmail: (email) => signInByEmailWith(firebaseAdmin().auth(), email),
 
-  // D33: a token for the account that approved a pairing. Looked up first, so
-  // a deleted or disabled account gets no token (createCustomToken checks
-  // neither: sign-in would fail later, after the pairing was spent).
-  async tokenFor(uid) {
-    const user = await firebaseAdmin().auth().getUser(uid)
-    if (user.disabled) throw Object.assign(new Error('this account is disabled'), { code: 'auth/user-disabled' })
-    // Stamped, so a token minted before the account ends its sessions is refused (sessions-ended.ts),
-    // and so the sign-in it starts is `paired` (D34, #5030).
-    return firebaseAdmin().auth().createCustomToken(uid, mintClaims('pairing'))
-  },
+  pairDevice: (approver) => pairDeviceWith(firebaseAdmin().auth(), approver),
 
   // Immediate, not within the hour: every request's verifyIdToken checks revocation.
-  endSessions: (uid) => firebaseAdmin().auth().revokeRefreshTokens(uid),
+  async endSessions(uid) {
+    await firebaseAdmin()
+      .auth()
+      .revokeRefreshTokens(uid)
+      .catch((e) => {
+        // A person's other sign-in, deleted outside the platform, has none to end.
+        if ((e as { code?: string }).code !== 'auth/user-not-found') throw e
+      })
+  },
 
   // #4982: the Admin SDK needs no recent sign-in (the page's own accounts:delete does).
   async deleteUser(uid) {

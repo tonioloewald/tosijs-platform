@@ -188,7 +188,7 @@ describe("a shared host never touches the project's Auth claims (0.6.0 review M4
     const writes: string[] = []
     setIdentityProvider({
       ...savedIdentity,
-      verifyIdToken: async () => ({ uid: 'ada', email: 'ada@example.test', email_verified: true }) as never,
+      verifyIdToken: async () => ({ uid: 'ada', email: 'ada@example.test', email_verified: true, firebase: { sign_in_provider: 'google.com' } }) as never,
       customClaims: async () => ({}),
       setCustomClaims: async (uid: string) => void writes.push(uid),
     } as IdentityProvider)

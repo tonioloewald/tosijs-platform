@@ -55,6 +55,7 @@ async function host() {
 
 /** Person A, asking by one of their sign-ins. */
 const A = { uid: 'uid-a', person: 'person-a' }
+const HELD_BY_A = { person: 'person-a', signIns: ['uid-a'] }
 
 const exists = async (store: MemoryStore, path: string) => (await store.get(path)).exists
 
@@ -73,7 +74,7 @@ describe('deleting an account’s data', () => {
 
   test("its rows go; another account's stay; an undeclared field is left alone", async () => {
     const store = await host()
-    await deleteAccountData(store, A)
+    await deleteAccountData(store, HELD_BY_A)
     for (const gone of ['shop:library/a1', 'shop:library/a2', 'shop:entitlement/person-a_pro', 'old:notes/n1', 'system:account/person-a', `system:account-token/${TOK_A}`, `system:account-token/${TOK_A_OLD}`, 'system:pairing/pp', 'system:pairing-code/ch']) {
       expect(await exists(store, gone)).toBe(false)
     }
@@ -84,7 +85,7 @@ describe('deleting an account’s data', () => {
 
   test('a purchase claim is released, keeping what it knows of refunds', async () => {
     const store = await host()
-    await deleteAccountData(store, A)
+    await deleteAccountData(store, HELD_BY_A)
     const claim = (await store.get('system:purchase-claim/appstore-production-1')).data
     expect(claim.person).toBeUndefined()
     expect(claim.at).toBeUndefined()
@@ -95,7 +96,7 @@ describe('deleting an account’s data', () => {
 
   test('it is the person whose rows go, whichever sign-in asked; a sign-in with no person holds only its pairings (D34)', async () => {
     const byAnother = await host()
-    await deleteAccountData(byAnother, { uid: 'uid-a-phone', person: 'person-a' })
+    await deleteAccountData(byAnother, { person: 'person-a', signIns: ['uid-a-phone'] })
     expect(await exists(byAnother, 'shop:library/a1')).toBe(false)
     // The other sign-in's pairing is not this one's.
     expect(await exists(byAnother, 'system:pairing/pp')).toBe(true)
@@ -103,14 +104,14 @@ describe('deleting an account’s data', () => {
     const nobody = await host()
     // A row whose owner happens to be the uid is not theirs: rows belong to persons.
     await nobody.set('shop:library/odd', { owner: 'uid-a' })
-    expect(await deleteAccountData(nobody, { uid: 'uid-a' })).toBe(1)
+    expect(await deleteAccountData(nobody, { signIns: ['uid-a'] })).toBe(1)
     expect([await exists(nobody, 'shop:library/a1'), await exists(nobody, 'shop:library/odd'), await exists(nobody, 'system:pairing/pp')]).toEqual([true, true, false])
   })
 
   test('safe to run again', async () => {
     const store = await host()
-    await deleteAccountData(store, A)
-    expect(await deleteAccountData(store, A)).toBe(0)
+    await deleteAccountData(store, HELD_BY_A)
+    expect(await deleteAccountData(store, HELD_BY_A)).toBe(0)
   })
 })
 
@@ -203,35 +204,45 @@ describe('POST /signin { action: "delete-account" }', () => {
     expect(await exists(h.store, 'shop:library/b1')).toBe(true)
   })
 
-  test('its person goes with its last sign-in, and the rows that person holds (#5031)', async () => {
-    const h = await harness()
-    await h.store.set('system:person/person-a', { signIns: ['uid-a'], _created: 'x' })
+  /** Person A as stored: signed in as uid-a, and by a device they paired. */
+  const withPersonA = async (h: Awaited<ReturnType<typeof harness>>, roles: string[] = []) => {
+    await h.store.set('system:person/person-a', { signIns: ['uid-a', 'uid-a-tablet'], _created: 'x' })
     await h.store.set('system:sign-in/uid-a', { person: 'person-a', _created: 'x' })
-    await h.store.set('shop:library/p1', { owner: 'person-a', title: 'by person' })
-    const r = await h.call({ action: 'delete-account', confirm: true }, { uid: 'uid-a', person: 'person-a' })
-    expect(r).toEqual({ status: 200, body: { deleted: true } })
-    expect(await exists(h.store, 'shop:library/p1')).toBe(false)
-    expect(await exists(h.store, 'system:sign-in/uid-a')).toBe(false)
-    expect(await exists(h.store, 'system:person/person-a')).toBe(false)
+    await h.store.set('system:sign-in/uid-a-tablet', { person: 'person-a', _created: 'x', by: 'pairing', approvedBy: 'uid-a' })
+    if (roles.length) await h.store.set('role/a', { name: 'A', roles, persons: ['person-a'], contacts: [], _created: 'x' })
+  }
+
+  test('the person goes, with every way they sign in: each one ended, deleted and forgotten, the one asking last (D34, #5063)', async () => {
+    for (const asking of ['uid-a', 'uid-a-tablet']) {
+      const other = asking === 'uid-a' ? 'uid-a-tablet' : 'uid-a'
+      const h = await harness()
+      await withPersonA(h)
+      const r = await h.call({ action: 'delete-account', confirm: true }, { uid: asking, person: 'person-a' })
+      expect(r).toEqual({ status: 200, body: { deleted: true } })
+      expect(h.calls).toEqual([`end ${other}`, `end ${asking}`, `delete ${other}`, `delete ${asking}`])
+      for (const gone of ['shop:library/a1', 'system:sign-in/uid-a', 'system:sign-in/uid-a-tablet', 'system:person/person-a', 'system:pairing/pp']) {
+        expect([gone, await exists(h.store, gone)]).toEqual([gone, false])
+      }
+      for (const kept of ['system:sessions-ended/uid-a', 'system:sessions-ended/uid-a-tablet']) expect(await exists(h.store, kept)).toBe(true)
+    }
   })
 
-  test('an account holding a role keeps its sign-in record and person: roles name persons (#5031)', async () => {
-    const h = await harness()
-    await h.store.set('system:person/person-a', { signIns: ['uid-a'], _created: 'x' })
-    await h.store.set('system:sign-in/uid-a', { person: 'person-a', _created: 'x' })
-    await h.call({ action: 'delete-account', confirm: true }, { uid: 'uid-a', roles: ['owner'], person: 'person-a' })
-    expect(await exists(h.store, 'system:sign-in/uid-a')).toBe(true)
-    expect(await exists(h.store, 'system:person/person-a')).toBe(true)
-  })
-
-  test('an account holding a role loses its records and keeps what gives the role (the owner, #4982)', async () => {
-    const h = await harness()
-    const r = await h.call({ action: 'delete-account', confirm: true }, { ...A, roles: ['owner'] })
-    expect(r).toEqual({ status: 200, body: { deleted: true } }) // never says a role was kept (#5061)
-    // Sessions ended, records gone, the sign-in kept.
-    expect(h.calls).toEqual(['end uid-a'])
-    expect(await exists(h.store, 'shop:library/a1')).toBe(false)
-    expect(await exists(h.store, 'shop:entitlement/person-a_pro')).toBe(false)
+  test('someone holding a role loses their records and keeps what gives the role (the owner, #4982), whichever sign-in asks', async () => {
+    // The paired one carries no role, so nothing in the request says they hold one.
+    for (const caller of [{ ...A, roles: ['owner'] }, { uid: 'uid-a-tablet', person: 'person-a' }]) {
+      const h = await harness()
+      await withPersonA(h, ['owner'])
+      const r = await h.call({ action: 'delete-account', confirm: true }, caller)
+      expect(r).toEqual({ status: 200, body: { deleted: true } }) // never says a role was kept (#5061)
+      // Sessions ended, records gone; the role, the person and the sign-ins kept.
+      expect(h.calls.filter((c) => c.startsWith('delete'))).toEqual([])
+      expect(h.calls.filter((c) => c.startsWith('end')).sort()).toEqual(['end uid-a', 'end uid-a-tablet'])
+      expect(await exists(h.store, 'shop:library/a1')).toBe(false)
+      expect(await exists(h.store, 'shop:entitlement/person-a_pro')).toBe(false)
+      for (const kept of ['role/a', 'system:sign-in/uid-a', 'system:sign-in/uid-a-tablet', 'system:person/person-a']) {
+        expect([kept, await exists(h.store, kept)]).toEqual([kept, true])
+      }
+    }
   })
 
   test('a person, signed in, who says confirm: true', async () => {
