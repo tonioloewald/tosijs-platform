@@ -112,9 +112,7 @@ const KNOWN_BAD: Record<string, number> = {
   post: 0,
   page: 0,
   module: 0,
-  // loewald.com's owner, whose document names a sign-in until the migration to
-  // persons (D34, #5036). Back to 0 with the first backup after it.
-  role: 1,
+  role: 0,
 }
 
 const BACKUP_ROOT = join(
