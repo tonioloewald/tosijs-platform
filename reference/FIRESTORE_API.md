@@ -192,7 +192,7 @@ const user = await fb.service.user.get()
   name: 'Ada',                      // the role document's name
   roles: ['author', 'editor'],      // the caller's own roles
   principal: { uid: 'user-id' },    // who signed in
-  accountToken: '…',                // StoreKit's appAccountToken (BETA.md)
+  accountToken: '…',                // with ?app=<name>: StoreKit's appAccountToken (BETA.md)
 }
 ```
 

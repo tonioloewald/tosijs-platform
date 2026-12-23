@@ -39,7 +39,7 @@ const EVENT = {
 }
 const theirs = { field: 'org', op: 'eq', principal: 'attr.org' }
 const forOutsiders = { field: 'audience', op: 'includes', value: 'external' }
-const staffView = { visible: { any: [{ field: 'restricted', op: 'absent' }, { field: 'readers', op: 'includes', principal: 'uid' }] } }
+const staffView = { visible: { any: [{ field: 'restricted', op: 'absent' }, { field: 'readers', op: 'includes', principal: 'person' }] } }
 const outsiderView = { visible: { all: [theirs, forOutsiders, { field: 'restricted', op: 'absent' }] } }
 const MANIFEST = {
   manifest: 1,
@@ -89,7 +89,7 @@ describe('principal attributes on the Bun host (#4868)', () => {
     const role = (id: string, roles: string[], attributes?: Record<string, string[]>) =>
       grantRole(dataStore, id, id, roles, attributes ? { attributes } : {})
     await role('v49-staff', ['editor'])
-    await role('v49-member', ['editor'])
+    const reader = await role('v49-member', ['editor'])
     await role('v49-ext-a', ['author'], { org: ['a'] })
     await role('v49-ext-b', ['author'], { org: ['b'] })
     // Written by staff, in order, so each has a seq.
@@ -97,7 +97,7 @@ describe('principal attributes on the Bun host (#4868)', () => {
       ['e1', { org: 'a', audience: ['internal'] }],
       ['e2', { org: 'a', audience: ['external'] }],
       ['e3', { org: 'b', audience: ['external'] }],
-      ['e4', { org: 'a', audience: ['external'], restricted: true, readers: ['v49-member'] }],
+      ['e4', { org: 'a', audience: ['external'], restricted: true, readers: [reader] }],
     ] as const) {
       expect((await post(staff, id, data)).status).toBe(200)
     }

@@ -7,7 +7,7 @@
  *   URL for this caller (`feedRefusal`): a private feed on its refuse list is
  *   never fetched, and never served from the cache either.
  * - **Cached per instance**, parsed, for ten minutes, keyed by capability,
- *   URL and the caller (uid and roles; a redirect is checked against the roles of
+ *   URL and the caller (person and roles; a redirect is checked against the roles of
  *   whoever's read followed it, so no read is shared across different callers):
  *   a link shared into a busy channel is unfurled by several crawlers at once,
  *   and an episode's neighbours share its feed. A preview's caller is always
@@ -65,8 +65,8 @@ export function feedReader(
   return async ({ capability, cap, caller, url, id }) => {
     if (feedRefusal(cap, caller, url)) return failure('refused')
     const target = new URL(url)
-    // An access rule may compare the caller's uid too, so it is part of who.
-    const key = `${capability}\n${caller.uid ?? ''}\n${[...new Set(caller.roles)].sort().join(',')}\n${target.href}`
+    // An access rule may compare the caller's person too, so it is part of who.
+    const key = `${capability}\n${caller.person ?? ''}\n${[...new Set(caller.roles)].sort().join(',')}\n${target.href}`
     const at = now()
     let feed: ParsedFeed | Failure
     const cached = cache.get(key)

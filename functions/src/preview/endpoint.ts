@@ -162,7 +162,7 @@ export function previewHandler(deps: PreviewDeps): Handler {
     }
     const atoms = procedureAtoms(
       held,
-      { appstore: writes, uidForAccountToken: writes, entitlements: writes, claims: writes as never, feeds },
+      { appstore: writes, personForAccountToken: writes, person: writes, entitlements: writes, claims: writes as never, feeds },
       PREVIEW_CALLER
     )
     const out = await runProcedure(ast, { input: previewInput(path, query), caller: PREVIEW_CALLER }, atoms, {

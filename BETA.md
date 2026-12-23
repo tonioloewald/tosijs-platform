@@ -305,37 +305,42 @@ Rules worth knowing before you write one:
   schema uses one, the install is refused rather than accepted-and-unenforced.
 - **`derive` fills fields on each write**, in order: `slug` (`to`, `from`,
   `when`: `"absent"` or `"always"`), `shortId` (`to`, `length` 1 to 64), `now`
-  (`to`), `principal` (`to`, `field`: `"uid"`, `"name"`, `"roleId"` or
-  `"person"`, and `required`) and `constant` (`to`, `value`). All but `constant` fill only an
+  (`to`), `principal` (`to`, `field`: `"person"`, `"name"` or `"roleId"`,
+  and `required`) and `constant` (`to`, `value`). All but `constant` fill only an
   empty field. With `"required": true`, `principal` refuses a write that would
   leave the field empty: a byline must name someone. Each op takes only its
   own keys, so a misspelled one is refused at install, not ignored.
   - **The schema may require a derived field.** The caller's content is
     checked with the derived fields not required (their types still are),
     and the whole schema is checked again on what the derive filled.
-- **`account` names the field that holds a row's account** (`"account":
-  "owner"`): a uid, or a person id (below). The rows go when that account is
-  deleted (`delete-account`, §5d). Declared, never guessed: a field that only records who created a shared
-  row must not take the row with it. Not on storage areas yet.
-  Adding, changing or removing it in an upgrade waits for approval, since it
-  changes what deleting an account removes.
+- **`account` names the field that says whose a row is** (`"account":
+  "owner"`). The host fills it with the writer's person when the row is made,
+  so a client leaves it out. A write that names anyone else is refused, and it
+  never changes afterwards, whoever edits the row. The rows go when that person
+  deletes their account (`delete-account`, §5d). Declared, never guessed: a
+  field that only records who created a shared row must not take the row with
+  it. Not on storage areas yet. Adding, changing or removing it in an upgrade
+  waits for approval, since it changes what deleting an account removes.
 - **Which rows a role sees is a `visible` rule** on its `read` or `list`:
   `{"field": "tags", "op": "includes", "value": "public"}`, combined with
-  `all`/`any`. Put `"principal": "uid"` in place of `value` to compare a row to
-  the caller: `{"field": "owner", "op": "eq", "principal": "uid"}` keeps each
-  account to its own rows, and `{"field": "readers", "op": "includes",
-  "principal": "uid"}` limits a row to the people it names. A signed-in caller
-  without a role document holds no roles but still has a uid, so a `public`
-  grant with that rule is enough for per-account data; anonymous matches
+  `all`/`any`. Put `"principal": "person"` in place of `value` to compare a row to
+  the caller: `{"field": "owner", "op": "eq", "principal": "person"}` keeps each
+  person to their own rows, and `{"field": "readers", "op": "includes",
+  "principal": "person"}` limits a row to the people it names. A signed-in caller
+  without a role document holds no roles but is still a person, so a `public`
+  grant with that rule is enough for per-person data; anonymous matches
   nothing. A rule with a key the platform doesn't know, or a comparison with
   nothing to compare to, is refused at install.
-- **`"principal": "person"` compares a row to the caller's person** (D34): the
-  id the platform keeps for someone, separate from any one sign-in. A
-  collection whose rule or `derive` (`"field": "person"`) names it makes the
-  caller's person on their first write there, and two first writes that race
-  make one. A row that holds a person id doesn't hold a sign-in's uid, so it
-  stays with the person. A sign-in that proves nothing (Firebase's anonymous
-  sign-in) gets no person and matches no such rule.
+- **A person is not a sign-in** (D34). The platform keeps an id for each person,
+  apart from the ways they sign in, so their rows are theirs whichever way they
+  do. A collection that declares `account`, or whose rule or `derive` names the
+  person, makes the caller's person on their first write there, and two first
+  writes that race make one. A sign-in that proves nothing (Firebase's
+  anonymous sign-in) gets no person and matches no such rule.
+  - **`"uid"` is the older spelling of `"person"`,** in a rule's `principal` and
+    a derive's `field`. Until 0.9.0 it meant the sign-in's own uid. Nothing
+    compares a row to a uid now, and a manifest that says `"uid"` needs no new
+    version.
 - **`"principal": "attr.<name>"` compares a row to one of the caller's
   attributes**: named values on their role document, such as
   `"attributes": {"org": ["acme"]}`. Only the owner writes role documents, so
@@ -355,7 +360,7 @@ Rules worth knowing before you write one:
 - **Who may write which rows is a restricted `write` grant**: `{"visible":
   <rule>, "accept": <schema>}`. A write passes when the rule holds on the
   stored row (if any) and on the row being stored, and the schema accepts the
-  content, so `{"visible": {"field": "owner", "op": "eq", "principal": "uid"},
+  content, so `{"visible": {"field": "owner", "op": "eq", "principal": "person"},
   "accept": …}` on `public` lets each account write its own rows and nobody
   else's. Someone else's row answers 404, like a missing one, to a read, an
   update and a delete alike. Don't use a
@@ -365,15 +370,19 @@ Rules worth knowing before you write one:
   lands on a free id and answers 404 on a taken one, and a create the schema
   refuses answers 400 on a free id. `unique` checks every row, including ones
   the caller cannot see.
-- **One row per account, at its uid: the id rule.** `_id` in a rule is the
+- **One row per person: the id rule and `@me`.** `_id` in a rule is the
   document's own id. It's read from its address, never from a stored field.
   So
-  `{"all": [{"field": "owner", "op": "eq", "principal": "uid"}, {"field": "_id", "op": "eq", "principal": "uid"}]}`
-  as both the read and the write rule puts each account's row at
-  `<collection>/<uid>`. Nobody can create it first, so its owner's create
-  always works. The rule applies on `/doc`, `/docs` lists, batches and deltas.
-  For rows an account may have many of, use fresh, unguessable ids instead of
-  the uid, and find them by listing.
+  `{"all": [{"field": "owner", "op": "eq", "principal": "person"}, {"field": "_id", "op": "eq", "principal": "person"}]}`
+  as both the read and the write rule gives each person one row, at their
+  person's id. Nobody can create it first, so its owner's create always works.
+  The rule applies on `/doc`, `/docs` lists, batches and deltas. For rows a
+  person may have many of, use fresh, unguessable ids, and find them by listing.
+  - **A client asks for it as `<collection>/@me`,** on `/doc` and in a `/docs`
+    batch: `GET` answers 404 until there is one, and `POST` creates it, making
+    the caller's person if they have none. A client never needs the person's id.
+  - In a collection with this rule, the caller's own uid as the id means the
+    same as `@me`, so an app built before 0.9.0 keeps finding its row.
 
 ---
 
@@ -844,8 +853,8 @@ roles resolve as for any signed-in person.
   proves it, which stops account pre-hijacking. Its sign-in methods and profile
   are reset: every other sign-in provider (a linked Google account, a phone) is
   unlinked, second factors and the profile's name and photo are cleared, any
-  password is replaced, and its sessions end. (Records the platform keeps under
-  the uid, such as its account token, stay with the account.)
+  password is replaced, and its sessions end. (Its person,
+  and what they hold, stay with it.)
 - **Turning it on:** it's off until the host has a sender. Set one in
   `functions/.env.<alias>`:
   - `EMAIL_SENDER=test` sends nothing. It keeps each message in `system:outbox`
@@ -923,11 +932,11 @@ App Review (5.1.1(v)) requires that an app which creates accounts lets people
 delete them from inside it. `POST /signin { action: "delete-account", confirm:
 true }`, with the person's ID token, answers `{ deleted: true }`:
 
-1. every session of the account ends, so no other device writes meanwhile;
-2. its rows go: in every installed collection that declares `account`, and in
-   every entitlement capability's collection. Its account token and approved
-   pairings go too;
-3. its **purchase claims are released, not deleted:** each keeps what it knows
+1. every session of the sign-in ends, so no other device writes meanwhile;
+2. the person's rows go: in every installed collection that declares `account`,
+   and in every entitlement capability's collection. Their account tokens and
+   the sign-in's approved pairings go too;
+3. their **purchase claims are released, not deleted:** each keeps what it knows
    of refunds, so a refunded purchase claimed again by a new account is not
    granted, and the store's later notifications for it find no account;
 4. the account itself is deleted. No recent sign-in is needed.
@@ -962,8 +971,8 @@ app's rules written as a procedure instead of a deployed function.
     "shop:entitlement": {
       "schema": { "type": "object" },
       "access": [{ "role": "public",
-        "read": { "visible": { "field": "uid", "op": "eq", "principal": "uid" } },
-        "list": { "visible": { "field": "uid", "op": "eq", "principal": "uid" } } }]
+        "read": { "visible": { "field": "person", "op": "eq", "principal": "person" } },
+        "list": { "visible": { "field": "person", "op": "eq", "principal": "person" } } }]
     }
   },
   "capabilities": {
@@ -994,8 +1003,9 @@ A whole working example, with its tests, is `functions/src/procedures/procedures
   isn't what it takes, 422 if it failed (a payload that didn't verify, fuel
   exhausted), 503 if a capability couldn't finish (retry).
 - **The source:** at most 8 KB. The last function is the entry, called with
-  `{ input, caller }`: `input` is the body, `caller` is `{ uid, roles }` (uid
-  null when anonymous). The caller is for the procedure's own decisions; it
+  `{ input, caller }`: `input` is the body, `caller` is `{ uid, person, roles }`:
+  the sign-in (null when nobody is signed in), whose it is (null until they
+  first hold something) and their roles. The caller is for the procedure's own decisions; it
   never adds to what the procedure can do.
 - **What it can do:** its capabilities' atoms and tjs-lang's pure core atoms
   (control flow, variables, operations on data in the run), and nothing else:
@@ -1021,9 +1031,11 @@ A whole working example, with its tests, is `functions/src/procedures/procedures
 
 **The App Store flow:**
 
-1. **The account's token.** `GET /user`, signed in, includes `accountToken`, a
-   UUID minted the first time it's asked for. The app sets it as StoreKit's
-   `appAccountToken` on every purchase.
+1. **The account's token.** `GET /user?app=<ns>`, signed in, includes
+   `accountToken`, a UUID that names the person in that app, minted the first
+   time it's asked for. The app sets it as StoreKit's `appAccountToken` on
+   every purchase. Without `app`, or for an app with no `appstore` capability,
+   it isn't there.
 2. **Notifications.** Paste `<functions base>/run/<ns>:appstore-notification`
    into App Store Connect as both the production and the sandbox URL. The
    payload says which environment it came from.
@@ -1050,8 +1062,8 @@ The atoms:
   set one on the purchase), `account` (whether the purchase belongs to an
   account here: its token's, or whoever claimed it) and a `handle`.
 - **`entitlementApply({ handle, entitlement, action })`**, with `action`
-  `grant` or `revoke`, writes `<collection>/<uid>_<entitlement>`:
-  `{ uid, entitlement, source, environment, productId, originalTransactionId,
+  `grant` or `revoke`, writes `<collection>/<person>_<entitlement>`:
+  `{ person, entitlement, source, environment, productId, originalTransactionId,
   transactionId, expiresAt, revokedAt, asOf }`. Everything but the entitlement's
   name comes from what Apple signed, through the handle. It answers
   `{ applied: true }`, or `{ applied: false, reason }` with `no-account`,

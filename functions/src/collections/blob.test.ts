@@ -130,7 +130,7 @@ describe('decideRead — how (and whether) a file is delivered', () => {
     const file = (path: string) => ({ ...meta, path })
     expect(await decideRead(withRules, 'lib:open', file('notes'), anonymousUser)).toMatchObject({ status: 'signed' })
     expect(await decideRead(withRules, 'lib:open', file('private'), anonymousUser)).toMatchObject({ status: 'refused' })
-    const ada = { ...who([]), principal: { uid: 'ada' } } as UserRoles
+    const ada = { ...who([]), principal: { uid: 'uid-ada' }, person: 'ada' } as UserRoles
     expect(await decideRead(withRules, 'lib:home', file('ada'), ada)).toMatchObject({ status: 'signed' })
     expect(await decideRead(withRules, 'lib:home', file('bob'), ada)).toMatchObject({ status: 'refused' })
   })

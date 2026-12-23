@@ -20,6 +20,10 @@ const opts = { unenforced: (s: Record<string, unknown>) => unenforcedKeywords(s 
 
 const REVOKED = { pro: { revokedAt: '2026-12-01T00:00:00.000Z', asOf: '2026-12-01T00:00:00.000Z' } }
 
+const TOK_A = '11111111-1111-4111-8111-111111111111'
+const TOK_A_OLD = '11111111-1111-4111-8111-222222222222'
+const TOK_B = '22222222-2222-4222-8222-222222222222'
+
 async function host() {
   const store = new MemoryStore()
   const put = (path: string, data: Record<string, unknown>) => store.set(path, data)
@@ -28,24 +32,29 @@ async function host() {
   // A revoked grant's rows still exist, so they still go.
   await put('grant/old', { name: 'old', activeVersion: '2.0.0', status: 'revoked', capabilities: {} })
   await put('manifest/old@2.0.0', { name: 'old', version: '2.0.0', collections: { 'old:notes': { account: 'by' } } })
-  await put('shop:library/a1', { owner: 'uid-a', title: 'x' })
-  await put('shop:library/a2', { owner: 'uid-a', title: 'y' })
-  await put('shop:library/b1', { owner: 'uid-b', title: 'z' })
+  await put('shop:library/a1', { owner: 'person-a', title: 'x' })
+  await put('shop:library/a2', { owner: 'person-a', title: 'y' })
+  await put('shop:library/b1', { owner: 'person-b', title: 'z' })
   // Not declared: a field naming a uid is not enough.
-  await put('shop:public/p1', { owner: 'uid-a' })
-  await put('shop:entitlement/uid-a_pro', { uid: 'uid-a', entitlement: 'pro' })
-  await put('shop:entitlement/uid-b_pro', { uid: 'uid-b', entitlement: 'pro' })
-  await put('old:notes/n1', { by: 'uid-a' })
-  await put('system:account/uid-a', { token: 'tok-a' })
-  await put('system:account-token/tok-a', { uid: 'uid-a' })
-  await put('system:account/uid-b', { token: 'tok-b' })
-  await put('system:account-token/tok-b', { uid: 'uid-b' })
-  await put('system:purchase-claim/appstore-production-1', { uid: 'uid-a', at: '2026-11-01T00:00:00.000Z', revoked: REVOKED })
-  await put('system:purchase-claim/appstore-production-2', { uid: 'uid-b', at: '2026-11-01T00:00:00.000Z' })
+  await put('shop:public/p1', { owner: 'person-a' })
+  await put('shop:entitlement/person-a_pro', { person: 'person-a', entitlement: 'pro' })
+  await put('shop:entitlement/person-b_pro', { person: 'person-b', entitlement: 'pro' })
+  await put('old:notes/n1', { by: 'person-a' })
+  // One account token per app.
+  await put('system:account/person-a', { tokens: { shop: TOK_A, old: TOK_A_OLD } })
+  await put(`system:account-token/${TOK_A}`, { person: 'person-a', app: 'shop' })
+  await put(`system:account-token/${TOK_A_OLD}`, { person: 'person-a', app: 'old' })
+  await put('system:account/person-b', { tokens: { shop: TOK_B } })
+  await put(`system:account-token/${TOK_B}`, { person: 'person-b', app: 'shop' })
+  await put('system:purchase-claim/appstore-production-1', { person: 'person-a', app: 'shop', at: '2026-11-01T00:00:00.000Z', revoked: REVOKED })
+  await put('system:purchase-claim/appstore-production-2', { person: 'person-b', app: 'shop', at: '2026-11-01T00:00:00.000Z' })
   await put('system:pairing/pp', { uid: 'uid-a', codeHash: 'ch', status: 'approved', expiresAt: '2099-01-01T00:00:00.000Z' })
   await put('system:pairing-code/ch', { pairing: 'system:pairing/pp' })
   return store
 }
+
+/** Person A, asking by one of their sign-ins. */
+const A = { uid: 'uid-a', person: 'person-a' }
 
 const exists = async (store: MemoryStore, path: string) => (await store.get(path)).exists
 
@@ -55,7 +64,7 @@ describe('deleting an account’s data', () => {
     expect(found).toEqual(
       expect.arrayContaining([
         { collection: 'shop:library', field: 'owner' },
-        { collection: 'shop:entitlement', field: 'uid' },
+        { collection: 'shop:entitlement', field: 'person' },
         { collection: 'old:notes', field: 'by' },
       ])
     )
@@ -64,38 +73,44 @@ describe('deleting an account’s data', () => {
 
   test("its rows go; another account's stay; an undeclared field is left alone", async () => {
     const store = await host()
-    await deleteAccountData(store, 'uid-a')
-    for (const gone of ['shop:library/a1', 'shop:library/a2', 'shop:entitlement/uid-a_pro', 'old:notes/n1', 'system:account/uid-a', 'system:account-token/tok-a', 'system:pairing/pp', 'system:pairing-code/ch']) {
+    await deleteAccountData(store, A)
+    for (const gone of ['shop:library/a1', 'shop:library/a2', 'shop:entitlement/person-a_pro', 'old:notes/n1', 'system:account/person-a', `system:account-token/${TOK_A}`, `system:account-token/${TOK_A_OLD}`, 'system:pairing/pp', 'system:pairing-code/ch']) {
       expect(await exists(store, gone)).toBe(false)
     }
-    for (const kept of ['shop:library/b1', 'shop:entitlement/uid-b_pro', 'shop:public/p1', 'system:account/uid-b', 'system:account-token/tok-b', 'system:purchase-claim/appstore-production-2']) {
+    for (const kept of ['shop:library/b1', 'shop:entitlement/person-b_pro', 'shop:public/p1', 'system:account/person-b', `system:account-token/${TOK_B}`, 'system:purchase-claim/appstore-production-2']) {
       expect(await exists(store, kept)).toBe(true)
     }
   })
 
   test('a purchase claim is released, keeping what it knows of refunds', async () => {
     const store = await host()
-    await deleteAccountData(store, 'uid-a')
+    await deleteAccountData(store, A)
     const claim = (await store.get('system:purchase-claim/appstore-production-1')).data
-    expect(claim.uid).toBeUndefined()
+    expect(claim.person).toBeUndefined()
     expect(claim.at).toBeUndefined()
     expect(claim.revoked).toEqual(REVOKED)
     expect(typeof claim.releasedAt).toBe('string')
-    expect((await store.get('system:purchase-claim/appstore-production-2')).data.uid).toBe('uid-b')
+    expect((await store.get('system:purchase-claim/appstore-production-2')).data.person).toBe('person-b')
   })
 
-  test("rows stamped with the account's person go too (D34, #5031)", async () => {
-    const store = await host()
-    await store.set('shop:library/p1', { owner: 'person-a', title: 'by person' })
-    await store.set('shop:library/p2', { owner: 'person-b', title: 'someone else' })
-    await deleteAccountData(store, 'uid-a', 'person-a')
-    expect([await exists(store, 'shop:library/p1'), await exists(store, 'shop:library/p2')]).toEqual([false, true])
+  test('it is the person whose rows go, whichever sign-in asked; a sign-in with no person holds only its pairings (D34)', async () => {
+    const byAnother = await host()
+    await deleteAccountData(byAnother, { uid: 'uid-a-phone', person: 'person-a' })
+    expect(await exists(byAnother, 'shop:library/a1')).toBe(false)
+    // The other sign-in's pairing is not this one's.
+    expect(await exists(byAnother, 'system:pairing/pp')).toBe(true)
+
+    const nobody = await host()
+    // A row whose owner happens to be the uid is not theirs: rows belong to persons.
+    await nobody.set('shop:library/odd', { owner: 'uid-a' })
+    expect(await deleteAccountData(nobody, { uid: 'uid-a' })).toBe(1)
+    expect([await exists(nobody, 'shop:library/a1'), await exists(nobody, 'shop:library/odd'), await exists(nobody, 'system:pairing/pp')]).toEqual([true, true, false])
   })
 
   test('safe to run again', async () => {
     const store = await host()
-    await deleteAccountData(store, 'uid-a')
-    expect(await deleteAccountData(store, 'uid-a')).toBe(0)
+    await deleteAccountData(store, A)
+    expect(await deleteAccountData(store, A)).toBe(0)
   })
 })
 
@@ -179,7 +194,7 @@ describe('off unless the identity provider can do it: the answer names no config
 describe('POST /signin { action: "delete-account" }', () => {
   test('ends the sessions, deletes the data, then the account; answers deleted', async () => {
     const h = await harness()
-    const r = await h.call({ action: 'delete-account', confirm: true }, { uid: 'uid-a' })
+    const r = await h.call({ action: 'delete-account', confirm: true }, A)
     expect(r).toEqual({ status: 200, body: { deleted: true } })
     expect(h.calls).toEqual(['end uid-a', 'delete uid-a'])
     // Kept after the account goes: a token for a deleted uid would make it again.
@@ -211,21 +226,21 @@ describe('POST /signin { action: "delete-account" }', () => {
 
   test('an account holding a role loses its records and keeps what gives the role (the owner, #4982)', async () => {
     const h = await harness()
-    const r = await h.call({ action: 'delete-account', confirm: true }, { uid: 'uid-a', roles: ['owner'] })
+    const r = await h.call({ action: 'delete-account', confirm: true }, { ...A, roles: ['owner'] })
     expect(r).toEqual({ status: 200, body: { deleted: true } }) // never says a role was kept (#5061)
     // Sessions ended, records gone, the sign-in kept.
     expect(h.calls).toEqual(['end uid-a'])
     expect(await exists(h.store, 'shop:library/a1')).toBe(false)
-    expect(await exists(h.store, 'shop:entitlement/uid-a_pro')).toBe(false)
+    expect(await exists(h.store, 'shop:entitlement/person-a_pro')).toBe(false)
   })
 
   test('a person, signed in, who says confirm: true', async () => {
     const h = await harness()
     // Unsigned: the one answer (D35, #5065).
     expect(await h.call({ action: 'delete-account', confirm: true })).toMatchObject({ status: SIGNIN_ONE_ANSWER.status, body: SIGNIN_ONE_ANSWER.body })
-    expect((await h.call({ action: 'delete-account', confirm: true }, { uid: 'uid-a', token: true })).status).toBe(403)
-    expect((await h.call({ action: 'delete-account' }, { uid: 'uid-a' })).status).toBe(400)
-    expect((await h.call({ action: 'delete-account', confirm: 'yes' }, { uid: 'uid-a' })).status).toBe(400)
+    expect((await h.call({ action: 'delete-account', confirm: true }, { ...A, token: true })).status).toBe(403)
+    expect((await h.call({ action: 'delete-account' }, A)).status).toBe(400)
+    expect((await h.call({ action: 'delete-account', confirm: 'yes' }, A)).status).toBe(400)
     expect(h.calls).toEqual([])
     expect(await exists(h.store, 'shop:library/a1')).toBe(true)
   })

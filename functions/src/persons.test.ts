@@ -92,13 +92,17 @@ describe('a manifest that names the person (#5031)', () => {
     expect(validateVisibility({ field: 'owner', op: 'eq', principal: 'household' }, 'v').length).toBe(1)
   })
 
-  test('the compiled config needs a person only when the derive or a rule names one', async () => {
+  test('the compiled config needs a person only when the derive, a rule or `account` names one', async () => {
     const { namesPerson } = await import('./install/compile')
     const byPerson = { visible: { field: 'owner', op: 'eq', principal: 'person' } }
     expect(namesPerson({ derive: [{ op: 'principal', to: 'owner', field: 'person' }] })).toBe(true)
     expect(namesPerson({ access: [{ role: 'public', read: byPerson }] })).toBe(true)
     expect(namesPerson({ access: [{ role: 'public', write: { visible: { any: [{ field: 'a', op: 'eq', value: 1 }, byPerson.visible] }, accept: {} } }] })).toBe(true)
-    expect(namesPerson({ derive: [{ op: 'principal', to: 'owner', field: 'uid' }], access: [{ role: 'public', read: { visible: { field: 'owner', op: 'eq', principal: 'uid' } } }] })).toBe(false)
+    expect(namesPerson({ account: 'owner' })).toBe(true)
+    // `uid`, the spelling before 0.9.0, says the same (#5033).
+    expect(namesPerson({ derive: [{ op: 'principal', to: 'owner', field: 'uid' }] })).toBe(true)
+    expect(namesPerson({ access: [{ role: 'public', read: { visible: { field: 'owner', op: 'eq', principal: 'uid' } } }] })).toBe(true)
+    expect(namesPerson({ derive: [{ op: 'principal', to: 'author', field: 'name' }], access: [{ role: 'public', read: { visible: { field: 'org', op: 'eq', principal: 'attr.org' } } }] })).toBe(false)
     expect(namesPerson({})).toBe(false)
   })
 
@@ -111,5 +115,31 @@ describe('a manifest that names the person (#5031)', () => {
     // The uid isn't the person, even when it happens to be the row's value.
     expect(rule({ owner: 'u1' }, signedIn('u1'))).toBe(false)
     expect(rule(row, anonymousUser)).toBe(false)
+  })
+})
+
+describe('no row is compared to a uid (D34, #5033)', () => {
+  // A person signs in several ways, so a row keyed by one sign-in is lost to
+  // the others: that gave one person two libraries. The sign-in's own records
+  // (persons.ts, pairing.ts, sessions-ended.ts) are about sign-ins and keep it.
+  const SRC = import.meta.dir
+  const ABOUT_SIGN_INS = ['persons.ts', 'pairing.ts', 'sessions-ended.ts']
+  const sources = [...new Bun.Glob('**/*.ts').scanSync(SRC)].filter((f) => !/\.(test|suite|isolated)\.ts$/.test(f))
+  const read = (f: string) => Bun.file(`${SRC}/${f}`).text()
+
+  test('no query looks rows up by a uid', async () => {
+    expect(sources.length).toBeGreaterThan(80)
+    const found: string[] = []
+    for (const file of sources.filter((f) => !ABOUT_SIGN_INS.includes(f))) {
+      for (const m of (await read(file)).matchAll(/(?:equals|arrayContains): \{ field: '(?:uid|userIds)'/g)) found.push(`${file}: ${m[0]}`)
+    }
+    expect(found).toEqual([])
+  })
+
+  test('the rule and derive compiler reads the person, never the uid, and so do the holdings', async () => {
+    for (const file of ['install/compile.ts', 'procedures/entitlement.ts', 'procedures/purchase-claim.ts', 'account-token.ts']) {
+      const code = (await read(file)).replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')
+      expect([file, /principal\??\.uid|\buid\s*[:,}]/.test(code)]).toEqual([file, false])
+    }
   })
 })

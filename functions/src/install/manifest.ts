@@ -154,14 +154,14 @@ export type Visibility =
 /**
  * What a visibility rule may compare a row to, about the caller (#4449).
  *
- * `uid` is the verified credential's own uid (a token's: its owner's), never
- * the first uid on a role document, which can be someone else (#28). A caller
- * with no uid (anonymous) matches nothing, whatever the op.
- *
  * `person` is the caller's person (D34, #5031): the id rows belong to, found
- * from the sign-in. A caller with no person matches nothing. A collection
- * whose rules or derive name it makes the caller's person on their first
- * write there (persons.ts).
+ * from the verified sign-in (a token's: its owner's). A caller with no person
+ * (anonymous) matches nothing, whatever the op. A collection whose rules or
+ * derive name it makes the caller's person on their first write there
+ * (persons.ts).
+ *
+ * `uid` is the older spelling of `person` (#5033): until 0.9.0 it was the
+ * sign-in's own uid. Nothing compares a row to a uid now.
  *
  * `attr.<name>` is one of the caller's principal attributes (#4868; owner,
  * 2026-12-05): named values on their role documents, such as `org`, set by
@@ -236,10 +236,12 @@ export interface InstalledCollection {
   blob?: { maxBytes: number; contentTypes?: string[] }
   cacheLatencySeconds?: number
   /**
-   * The field that names a row's account, by uid (#4982). Rows whose field is
-   * an account's uid are deleted with that account (`delete-account`, an App
-   * Store requirement). Declared, never guessed: a field that merely records
-   * who created a shared row must not take the row with it.
+   * The field that says whose a row is: a person id (#4982; D34, #5033). The
+   * host fills it with the writer's person when the row is made and refuses
+   * any other value, and the rows are deleted when that person deletes their
+   * account (`delete-account`, an App Store requirement). Declared, never
+   * guessed: a field that merely records who created a shared row must not
+   * take the row with it.
    */
   account?: string
   /**
@@ -735,7 +737,7 @@ export function validateManifest(
 
     if (c.account !== undefined) {
       if (typeof c.account !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(c.account)) {
-        fail(`${where}.account: the name of the field that holds the row's account uid, e.g. "owner"`)
+        fail(`${where}.account: the name of the field that says whose the row is, e.g. "owner"`)
       } else if (c.blob !== undefined) {
         fail(`${where}.account: a storage area's files are not deleted with an account yet; declare it on a collection`)
       }

@@ -258,6 +258,11 @@ export interface CollectionConfig {
    * `withPerson`, persons.ts). Set by the manifest compiler.
    */
   needsPerson?: boolean
+  /**
+   * A rule pins this collection's ids to the caller's person (#4790), so the
+   * caller's own uid as an id means their person's document (own-path.ts).
+   */
+  idIsPerson?: boolean
   unique?: string[]
   tagFields?: string[] // fields that support array-contains queries via tagField=<value> syntax
   validate?: (

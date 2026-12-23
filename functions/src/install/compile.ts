@@ -65,30 +65,45 @@ export function compileVisibility(
  * endpoint sets on the row it checks, never from a stored field: a write
  * strips `_id` and `_path` from the body, and the endpoint overwrites `_path`
  * with the document's address. A row with no `_path` has no id, so the rule
- * matches nothing. With it, `{field: '_id', op: 'eq', principal: 'uid'}` pins
- * one row per account at `<collection>/<uid>`.
+ * matches nothing. With it, `{field: '_id', op: 'eq', principal: 'person'}`
+ * pins one row per person, at `<collection>/<person>` (`@me`, collections/own-path.ts).
  */
 export const ID_FIELD = '_id'
 
 /**
- * Does this collection stamp or compare the caller's person (D34, #5031)? A
- * derive `principal` op with `field: 'person'`, or a rule anywhere in its
- * access (read, list, a write guard's `visible`) with `principal: 'person'`.
+ * The manifest words for the caller's person (D34, #5033). `uid` is the older
+ * spelling of `person`: until 0.9.0 it compared a row to the sign-in's uid,
+ * which gave one person two libraries. No row is compared to a uid now, so a
+ * manifest written before says the same thing about the person, and needs no
+ * new version.
  */
-export function namesPerson(collection: { derive?: unknown; access?: unknown }): boolean {
-  const derives = Array.isArray(collection.derive) ? collection.derive : []
-  if (derives.some((op) => (op as { op?: unknown; field?: unknown })?.op === 'principal' && (op as { field?: unknown }).field === 'person')) {
-    return true
-  }
-  const seen = (node: unknown): boolean => {
-    if (Array.isArray(node)) return node.some(seen)
-    if (node === null || typeof node !== 'object') return false
-    const o = node as Record<string, unknown>
-    if (o.principal === 'person' && typeof o.field === 'string') return true
-    return Object.values(o).some(seen)
-  }
-  return seen(collection.access)
+export const isPersonWord = (word: unknown): boolean => word === 'person' || word === 'uid'
+
+/** Does any rule in `access` compare a field to the caller's person, the field passing `test`? */
+function comparesPerson(access: unknown, test: (field: string) => boolean): boolean {
+  if (Array.isArray(access)) return access.some((node) => comparesPerson(node, test))
+  if (access === null || typeof access !== 'object') return false
+  const o = access as Record<string, unknown>
+  if (isPersonWord(o.principal) && typeof o.field === 'string' && test(o.field)) return true
+  return Object.values(o).some((node) => comparesPerson(node, test))
 }
+
+/**
+ * Does this collection stamp or compare the caller's person (D34, #5031)? It
+ * declares `account`, has a derive `principal` op that fills the person, or a
+ * rule anywhere in its access (read, list, a write guard's `visible`) that
+ * compares a field to them.
+ */
+export function namesPerson(collection: { account?: unknown; derive?: unknown; access?: unknown }): boolean {
+  if (typeof collection.account === 'string') return true
+  const derives = Array.isArray(collection.derive) ? collection.derive : []
+  if (derives.some((op) => (op as { op?: unknown })?.op === 'principal' && isPersonWord((op as { field?: unknown }).field))) return true
+  return comparesPerson(collection.access, () => true)
+}
+
+/** Does a rule pin this collection's document ids to the caller's person (#4790)? */
+export const pinsIdToPerson = (collection: { access?: unknown }): boolean =>
+  comparesPerson(collection.access, (field) => field === ID_FIELD)
 
 function fieldOf(row: Record<string, unknown> | undefined, field: string): unknown {
   if (field !== ID_FIELD) return row?.[field]
@@ -107,13 +122,11 @@ const idUnknown = (row: Record<string, unknown> | undefined, field: string): boo
 
 /**
  * What a principal operand names about the caller, as a list of non-empty
- * strings: `uid` (the verified credential's own), `person` (D34, #5031), or
- * `attr.<name>` (the attribute's values, #4868). Anything else names nothing.
+ * strings: their person (`person`, or its older spelling `uid`; D34, #5033),
+ * or `attr.<name>` (the attribute's values, #4868). Anything else names nothing.
  */
 function ofCaller(operand: string): (who?: UserRoles | null) => string[] {
-  const one = (v: unknown): string[] => (typeof v === 'string' && v !== '' ? [v] : [])
-  if (operand === 'uid') return (who) => one(who?.principal?.uid)
-  if (operand === 'person') return (who) => one(who?.person)
+  if (isPersonWord(operand)) return (who) => (typeof who?.person === 'string' && who.person !== '' ? [who.person] : [])
   if (operand.startsWith('attr.')) {
     const name = operand.slice('attr.'.length)
     return (who) => {
@@ -134,16 +147,15 @@ function compileNode(v: Visibility): (row: Record<string, unknown>, who?: UserRo
     return (row, who) => parts.some((p) => p(row, who))
   }
   if ('principal' in v) {
-    // Compared to the CALLER (#4449). The uid is the verified credential's own
-    // (`UserRoles.principal`), never whom a role document names, which on a
-    // shared one is someone else (#28). The person is the one the
-    // request found from its sign-in (D34, #5031). No uid or person, no match,
-    // whatever the op: an anonymous caller must never satisfy a rule about "you".
+    // Compared to the CALLER (#4449): the person the request found from its
+    // verified sign-in (D34, #5031), never whom a role document names, which on
+    // a shared one is someone else (#28). No person, no match, whatever the op:
+    // an anonymous caller must never satisfy a rule about "you".
     const { field, op } = v
     const callerValues = ofCaller(String(v.principal))
     return (row, who) => {
-      // The caller's values for this operand: one uid or person, or an
-      // attribute's values. None, no match.
+      // The caller's values for this operand: their person, or an attribute's
+      // values. None, no match.
       const mine = callerValues(who)
       if (!mine.length) return false
       if (idUnknown(row, field)) return false
@@ -281,7 +293,7 @@ export interface DeriveContext {
    * produced `''` for everyone, a declared feature wired to nothing. The
    * principal now arrives with the call.
    */
-  principal?: { uid?: string; name?: string; roleId?: string; person?: string }
+  principal?: { name?: string; roleId?: string; person?: string }
 }
 
 /**
@@ -305,7 +317,7 @@ export function compileDerive(
   ctx: DeriveContext
 ): (
   data: Record<string, unknown>,
-  principal?: { uid?: string; name?: string; roleId?: string; person?: string }
+  principal?: { name?: string; roleId?: string; person?: string }
 ) => Record<string, unknown> | Error {
   const problems = ops.flatMap((op, i) => deriveOpProblems(op, `derive[${i}]`))
   if (problems.length) {
@@ -354,7 +366,7 @@ export function compileDerive(
           // Whitespace counts as empty, as it does for `nonEmpty`.
           if (!String(out[op.to] ?? '').trim()) {
             const value = (principal as Record<string, string | undefined>)[
-              op.field
+              isPersonWord(op.field) ? 'person' : op.field
             ]
             // Absent rather than empty string: `author: ''` is a value that
             // passes a `type: string` schema and means nothing, and it would
@@ -414,6 +426,31 @@ export function compileVersionBump(
   }
 }
 
+/**
+ * Whose a row is, in a collection that declares `account` (D34, #5033): the
+ * platform fills the field with the caller's person when the row is made, and
+ * it never changes. A `derive` alone is only a default, so a caller could name
+ * somebody else: they would see a row they never wrote, and lose it when they
+ * delete their account.
+ *
+ * So a write that names anyone but the caller (or, on an update, anyone but
+ * who the row is already for) is refused. One that names nobody is fine: a PUT
+ * replaces the document, and this puts the field back. A stored row that names
+ * nobody stays so: whoever edits it (an admin, say) doesn't come to own it.
+ */
+export function compileAccount(field: string) {
+  return (data: Record<string, unknown>, existing: Record<string, unknown>, person: string | undefined): Record<string, unknown> | Error => {
+    const text = (v: unknown): string => (typeof v === 'string' ? v : '')
+    const whose = text(existing[field]) || (Object.keys(existing).length ? undefined : person)
+    const sent = data[field]
+    const said = sent !== undefined && sent !== null && sent !== ''
+    if (said && sent !== whose) {
+      return new Error(`${field} says whose this is: leave it out, and the host fills it in`)
+    }
+    return whose ? { ...data, [field]: whose } : data
+  }
+}
+
 export interface CompileOptions {
   /** Injected so derived values are deterministic under test (§4.1). */
   now?: () => string
@@ -469,7 +506,9 @@ export function compileCollection(
     ? compileVersionBump('revisions', collection.envelope.version.bumpOn)
     : null
 
-  if (derive || bump) {
+  const account = typeof collection.account === 'string' ? compileAccount(collection.account) : null
+
+  if (derive || bump || account) {
     config.validate = async (
       data: Record<string, unknown>,
       roles: unknown,
@@ -480,10 +519,16 @@ export function compileCollection(
       // anything captured at compile time would be whoever triggered it.
       const r = roles as UserRoles | null
       let out = data
+      // First, so what the caller sent is judged before anything fills it.
+      if (account) {
+        const owned = account(out, existing ?? {}, r?.person)
+        if (owned instanceof Error) return owned
+        out = owned
+      }
       if (derive) {
-        // The same identity provenance records — never the role document's
-        // first uid (#28; 0.2.1 review, B1).
-        const derived = derive(out, { ...principalIdentity(r), roleId: r?._id, person: r?.person })
+        // The same name provenance records (#28; 0.2.1 review, B1).
+        const { name } = principalIdentity(r)
+        const derived = derive(out, { name, roleId: r?._id, person: r?.person })
         if (derived instanceof Error) return derived
         out = derived
       }
@@ -496,9 +541,11 @@ export function compileCollection(
   // What the derive fills is required of what lands, not of what the caller
   // sends (#4875: a schema requiring a derived owner refused every write that
   // left it to the derive).
-  if (collection.derive?.length) config.derived = [...new Set(collection.derive.map((op) => op.to))]
+  const filled = [...(collection.derive ?? []).map((op) => op.to), ...(account ? [collection.account as string] : [])]
+  if (filled.length) config.derived = [...new Set(filled)]
   // A write here needs the caller's person, made first if they have none (#5031).
   if (namesPerson(collection)) config.needsPerson = true
+  if (pinsIdToPerson(collection)) config.idIsPerson = true
   if (collection.blob) {
     config.blob = { ...collection.blob }
     // A storage area's metadata documents are written only by /blob, which

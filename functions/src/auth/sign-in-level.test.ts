@@ -57,9 +57,17 @@ describe("the platform's own sign-ins (custom tokens)", () => {
   })
 
   test('a custom token that does not say how (another program minted it), or names no method we have, is none', () => {
-    for (const by of [undefined, '', 'admin', 'Passkey', '__proto__', 'constructor', 42, { level: 'passkey' }]) {
+    expect(level(firebaseToken('custom'))).toBe('none')
+    for (const by of ['', 'admin', 'Passkey', '__proto__', 'constructor', 42, { level: 'passkey' }]) {
       expect([by, level(custom(by))]).toEqual([by, 'none'])
     }
+  })
+
+  test('one this platform minted before 0.9.0 says when but not how, and is paired: its person keeps their holdings', () => {
+    expect(level(custom(undefined))).toBe('paired')
+    // No factor lifts it, as none lifts a pairing; and a time that isn't one is no mark of ours.
+    expect(level(custom(undefined, 'totp'))).toBe('paired')
+    expect(level(firebaseToken('custom', undefined, { [MINTED_AT]: 'yesterday' }))).toBe('none')
   })
 
   test('mintClaims stamps when and how', () => {

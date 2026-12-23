@@ -85,6 +85,12 @@ export type FeedItemAnswer =
 /** Reads a feed through an outbound capability for a caller (preview/feed-reader.ts). */
 export type FeedSource = (input: { capability: string; cap: OutboundRead; caller: ProcedureCaller; url: string; id: string }) => Promise<FeedItemAnswer>
 
+/** Nobody signed in. */
+export const NOBODY: ProcedureCaller = { uid: null, person: null, roles: [] }
+
+/** A test's signed-in caller holds what they claim as this person. */
+const testPerson = (caller: ProcedureCaller): string => caller.person ?? 'test-person'
+
 /** The caller as the outbound access rules see one. */
 export const callerRoles = (caller: ProcedureCaller): UserRoles =>
   ({
@@ -92,6 +98,7 @@ export const callerRoles = (caller: ProcedureCaller): UserRoles =>
     contacts: [],
     roles: caller.roles,
     ...(caller.uid ? { principal: { uid: caller.uid } } : {}),
+    ...(caller.person ? { person: caller.person } : {}),
   }) as unknown as UserRoles
 
 /**
@@ -135,7 +142,13 @@ export function feedAnswerProblem(a: unknown): string | null {
 
 export interface AtomDeps {
   appstore: (cap: AppStoreCapability) => AppStoreVerifier
-  uidForAccountToken: (token: string) => Promise<string | null>
+  /** Whose token this is, in the procedure's app. */
+  personForAccountToken: (token: string) => Promise<string | null>
+  /**
+   * The caller's person, made if they have none: a claim is the first thing
+   * many people hold (D34). Null for a caller who can't have one.
+   */
+  person: () => Promise<string | null>
   entitlements: EntitlementWrite
   claims: PurchaseClaims
   /**
@@ -211,7 +224,8 @@ interface Verified {
   /** Which atom verified it: only a transaction the app posted can be claimed. */
   kind: 'notification' | 'transaction'
   appAccountToken: string | null
-  uid: string | null
+  /** Whose purchase it is, or null. */
+  person: string | null
   hasTransaction: boolean
   /** Where a claim on this purchase lives, if it can have one. */
   claimAt: string | null
@@ -264,7 +278,7 @@ const iso = (ms: number | null): string | null => (ms === null ? null : new Date
 export function recordFor(v: Verified, entitlement: string, action: 'grant' | 'revoke'): EntitlementRecord {
   const f = v.facts
   return {
-    uid: v.uid as string,
+    person: v.person as string,
     entitlement,
     source: f.source,
     environment: f.environment,
@@ -314,9 +328,9 @@ function unclaimable(v: Verified, caller: ProcedureCaller): 'not-a-transaction' 
   return null
 }
 
-/** Give a claimed purchase to `uid` for the rest of the run. */
-function giveTo(v: Verified, uid: string): void {
-  v.uid = uid
+/** Give a claimed purchase to `person` for the rest of the run. */
+function giveTo(v: Verified, person: string): void {
+  v.person = person
   v.facts.account = true
 }
 
@@ -328,9 +342,10 @@ const FEED_TIMEOUT_MS = 20_000
 
 /**
  * The real atoms for what `held` grants. `caller` is the endpoint's verified
- * caller: the only account a claim can give a purchase to.
+ * caller, whose person (`deps.person`) is the only one a claim can give a
+ * purchase to.
  */
-export function procedureAtoms(held: Held, deps: AtomDeps, caller: ProcedureCaller = { uid: null, roles: [] }): Atoms {
+export function procedureAtoms(held: Held, deps: AtomDeps, caller: ProcedureCaller = NOBODY): Atoms {
   const handles = new Handles()
   const atoms: Atoms = {}
   const now = deps.now ?? (() => new Date().toISOString())
@@ -348,17 +363,17 @@ export function procedureAtoms(held: Held, deps: AtomDeps, caller: ProcedureCall
       const t = verified.transaction
       const token = t?.appAccountToken ?? null
       const claimAt = t ? claimPath('appstore', verified.environment, t.originalTransactionId) : null
-      // The account: the token's when the token decides, else whoever claimed it.
-      let uid: string | null
+      // Whose it is: the token's when the token decides, else whoever claimed it.
+      let person: string | null
       try {
-        uid = token && tokenDecides(true, t?.inAppOwnershipType ?? null)
-          ? await deps.uidForAccountToken(token)
+        person = token && tokenDecides(true, t?.inAppOwnershipType ?? null)
+          ? await deps.personForAccountToken(token)
           : claimAt ? await deps.claims.owner(claimAt) : null
       } catch {
         deps.unavailable?.()
         throw new Error('appstore: the purchase\'s account could not be looked up; try again')
       }
-      return handles.add({ facts: factsOf(verified, uid !== null), kind, appAccountToken: token, uid, hasTransaction: t !== null, claimAt })
+      return handles.add({ facts: factsOf(verified, person !== null), kind, appAccountToken: token, person, hasTransaction: t !== null, claimAt })
     }
     atoms.appstoreNotification = defineAtom('appstoreNotification', objectSchema(['signedPayload']), undefined,
       async (input: { signedPayload: string }) => verify('notification', () => deps.appstore(appstore.cap).notification(input.signedPayload)),
@@ -377,7 +392,7 @@ export function procedureAtoms(held: Held, deps: AtomDeps, caller: ProcedureCall
         const byClaim = v.claimAt !== null && !tokenDecides(v.facts.hasAccountToken, v.facts.inAppOwnershipType)
         try {
           if (byClaim && action === 'revoke') await deps.claims.noteRevocation(v.claimAt as string, name, revocationOf(v))
-          if (!v.uid) return { applied: false, reason: 'no-account' }
+          if (!v.person) return { applied: false, reason: 'no-account' }
           const record = recordFor(v, name, action)
           if (byClaim && action === 'grant') {
             const known = await deps.claims.revocation(v.claimAt as string, name)
@@ -400,14 +415,17 @@ export function procedureAtoms(held: Held, deps: AtomDeps, caller: ProcedureCall
         const refused = unclaimable(v, caller)
         if (refused) return { claimed: false, reason: refused }
         let outcome
+        let me: string | null
         try {
-          outcome = await deps.claims.claim(v.claimAt as string, caller.uid as string, now())
+          me = await deps.person()
+          if (!me) return { claimed: false, reason: 'not-signed-in' }
+          outcome = await deps.claims.claim(v.claimAt as string, me, now())
         } catch {
           deps.unavailable?.()
           throw new Error('entitlementClaim: the claim could not be recorded; try again')
         }
         if (outcome === 'taken') return { claimed: false, reason: 'claimed' }
-        giveTo(v, caller.uid as string)
+        giveTo(v, me)
         return { claimed: true }
       },
       { cost: APPLY_COST, timeoutMs: 10_000, docs: 'Claim a purchase made before sign-in for the signed-in caller; the first claim wins.' })
@@ -475,7 +493,7 @@ export function mockAtoms(
   given: Record<string, unknown[]>,
   calls: Record<string, unknown[]>,
   mismatches: string[] = [],
-  caller: ProcedureCaller = { uid: null, roles: [] }
+  caller: ProcedureCaller = NOBODY
 ): Atoms {
   const handles = new Handles()
   const atoms: Atoms = {}
@@ -513,12 +531,12 @@ export function mockAtoms(
         const { hasTransaction, ...facts } = checked
         // A tokenless purchase that already has an account was claimed: by this caller, as the test tells it.
         const byToken = tokenDecides(facts.hasAccountToken, facts.inAppOwnershipType)
-        const uid = !facts.account ? null : byToken ? 'test-account' : (caller.uid ?? 'test-account')
+        const person = !facts.account ? null : byToken || !caller.uid ? 'test-account' : testPerson(caller)
         return handles.add({
           facts,
           kind: atom === 'appstoreTransaction' ? 'transaction' : 'notification',
           appAccountToken: facts.hasAccountToken ? 'test-token' : null,
-          uid,
+          person,
           hasTransaction,
           claimAt: hasTransaction && facts.originalTransactionId ? `test/${facts.originalTransactionId}` : null,
         })
@@ -540,7 +558,7 @@ export function mockAtoms(
           if (!ok) mismatch(`given.entitlementApply[${i}]: { applied: true } or { applied: false, reason: "stale" | "no-account" | "held" }`)
           return a
         }
-        return v.uid ? { applied: true } : { applied: false, reason: 'no-account' }
+        return v.person ? { applied: true } : { applied: false, reason: 'no-account' }
       }, { cost: APPLY_COST })
     atoms.entitlementClaim = defineAtom('entitlementClaim', objectSchema(['handle']), undefined,
       async (input: { handle: string }) => {
@@ -560,8 +578,8 @@ export function mockAtoms(
           // A test can make a claim lose to someone else; it can't make a refused one succeed.
           if (refused && (answer as { claimed: boolean }).claimed) mismatch(`given.entitlementClaim[${i}]: the real atom answers { claimed: false, reason: "${refused}" } here`)
         } else if (refused) answer = { claimed: false, reason: refused }
-        else answer = v.uid && v.uid !== caller.uid ? { claimed: false, reason: 'claimed' } : { claimed: true }
-        if ((answer as { claimed: boolean }).claimed) giveTo(v, caller.uid as string)
+        else answer = v.person && v.person !== testPerson(caller) ? { claimed: false, reason: 'claimed' } : { claimed: true }
+        if ((answer as { claimed: boolean }).claimed) giveTo(v, testPerson(caller))
         return answer
       }, { cost: APPLY_COST })
   }

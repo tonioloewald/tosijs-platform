@@ -38,11 +38,12 @@ import {
   type CollectionMap,
 } from './collections/access'
 import { collectionsFor } from './install/installed'
-import { storeFor } from './datastore'
+import { dataStore, storeFor } from './datastore'
 import { listRecords, modifiedAfterQuery, sequencedDelta } from './collections/list'
 import { Response } from 'express'
 import { validateWriteSet } from './collections/write-set'
 import { commitTransactionally } from './commit'
+import { ownPath } from './own-path'
 import {
   denyOpaquely,
   fail,
@@ -182,7 +183,27 @@ async function commitWriteSet(
   }
 
   try {
-    const outcome = await commitTransactionally(writes, collections, userRoles)
+    // `@me` becomes the caller's person id, past the access gate (own-path.ts).
+    // The answer names each document as the caller did.
+    let caller = userRoles
+    const named = new Map<string, string>()
+    const stored: typeof writes = []
+    for (const w of writes) {
+      const own = await ownPath(dataStore, w.p, collections[collectionPath(w.p)], caller, { write: true })
+      if (!own) {
+        denyOpaquely(res, userRoles)
+        return
+      }
+      caller = own.caller
+      if (named.has(own.path)) {
+        fail(res, 400, 'refused', 'the write set was refused', { problems: [`"${w.p}" and "${named.get(own.path)}" are one document`] })
+        return
+      }
+      named.set(own.path, w.p)
+      stored.push({ ...w, p: own.path })
+    }
+    const asAsked = <T extends { p: string }>(entry: T): T => ({ ...entry, p: named.get(entry.p) ?? entry.p })
+    const outcome = await commitTransactionally(stored, collections, caller)
     if (outcome.status === 'refused' && outcome.refusal.reason === 'forbidden') {
       // A restricted grant refused one write: opaque, and the whole batch fails.
       denyOpaquely(res, userRoles)
@@ -196,7 +217,7 @@ async function commitWriteSet(
         refusal.reason as never,
         refusal.message,
         {
-          p: refusal.p,
+          p: asAsked(refusal).p,
           ...(refusal.details ? { details: refusal.details } : {}),
           note: 'nothing was written — a commit is all or nothing',
         }
@@ -206,9 +227,9 @@ async function commitWriteSet(
     res.json({
       status: 'committed',
       written: outcome.out.length,
-      results: outcome.out,
+      results: outcome.out.map(asAsked),
       // The no-ops, with their stored seq: what a retried commit needs (#5128).
-      unchanged: outcome.unchanged,
+      unchanged: outcome.unchanged.map(asAsked),
     })
   } catch (e) {
     log.error('batch commit failed', e)

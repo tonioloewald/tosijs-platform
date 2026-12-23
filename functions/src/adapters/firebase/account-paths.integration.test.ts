@@ -36,6 +36,7 @@ if (!running) {
   })
 } else {
   const store = firestoreStoreFor({} as CollectionMap)
+  const TOKEN = '11111111-1111-4111-8111-111111111111'
   beforeAll(async () => {
     await fetch(CLEAR, { method: 'DELETE' })
   })
@@ -46,17 +47,17 @@ if (!running) {
   test('deleting an account on Firestore: its rows go (no _created on any of them), its claim is released, another account stays', async () => {
     await store.set('grant/shop', { name: 'shop', activeVersion: '1.0.0', status: 'active', capabilities: { 'shop:ent': { kind: 'entitlement', collection: 'shop:ent', names: ['pro'] } } })
     await store.set('manifest/shop@1.0.0', { name: 'shop', version: '1.0.0', collections: { 'shop:library': { account: 'owner' } } })
-    await store.set('shop:library/a1', { owner: 'uid-a' })
-    await store.set('shop:library/b1', { owner: 'uid-b' })
-    await store.set('shop:ent/uid-a_pro', { uid: 'uid-a' })
-    await store.set('system:account/uid-a', { token: 'tok-a' })
-    await store.set('system:account-token/tok-a', { uid: 'uid-a' })
-    await store.set('system:purchase-claim/appstore-production-1', { uid: 'uid-a', at: 'x', revoked: { pro: { revokedAt: 'r', asOf: 'r' } } })
-    expect(await deleteAccountData(store, 'uid-a')).toBeGreaterThanOrEqual(2)
-    for (const gone of ['shop:library/a1', 'shop:ent/uid-a_pro', 'system:account/uid-a', 'system:account-token/tok-a']) expect((await store.get(gone)).exists).toBe(false)
+    await store.set('shop:library/a1', { owner: 'person-a' })
+    await store.set('shop:library/b1', { owner: 'person-b' })
+    await store.set('shop:ent/person-a_pro', { person: 'person-a' })
+    await store.set('system:account/person-a', { tokens: { shop: TOKEN } })
+    await store.set(`system:account-token/${TOKEN}`, { person: 'person-a', app: 'shop' })
+    await store.set('system:purchase-claim/appstore-production-1', { person: 'person-a', app: 'shop', at: 'x', revoked: { pro: { revokedAt: 'r', asOf: 'r' } } })
+    expect(await deleteAccountData(store, { uid: 'uid-a', person: 'person-a' })).toBeGreaterThanOrEqual(2)
+    for (const gone of ['shop:library/a1', 'shop:ent/person-a_pro', 'system:account/person-a', `system:account-token/${TOKEN}`]) expect((await store.get(gone)).exists).toBe(false)
     expect((await store.get('shop:library/b1')).exists).toBe(true)
     const claim = (await store.get('system:purchase-claim/appstore-production-1')).data
-    expect(claim.uid).toBeUndefined()
+    expect(claim.person).toBeUndefined()
     expect(claim.revoked).toEqual({ pro: { revokedAt: 'r', asOf: 'r' } })
   })
 

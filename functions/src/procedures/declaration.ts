@@ -13,7 +13,9 @@
  *
  * - **source:** ajs, at most 8 KB. The entry (the last function) is called
  *   with `{ input, caller }`: `input` is the request body, `caller` is
- *   `{ uid, roles }` (uid null when anonymous). The caller is data for the
+ *   `{ uid, person, roles }`: the sign-in, whose it is (D34; null until they
+ *   first hold something), and their roles; uid is null when nobody is signed
+ *   in. Rows and purchases are the person's. The caller is data for the
  *   procedure's own decisions, never authority (D30).
  * - **capabilities:** the names of capabilities this manifest declares. They
  *   are all the procedure can do; each kind gives it atoms (kinds.ts).
@@ -60,7 +62,10 @@ export const PROCEDURE_ATOMS: Record<string, readonly string[]> = {
 export const PROCEDURE_CAPABILITY_KINDS = Object.keys(PROCEDURE_ATOMS)
 
 export interface ProcedureCaller {
+  /** The sign-in, or null when nobody is signed in. */
   uid: string | null
+  /** Whose sign-in it is, or null when they hold nothing yet (D34, #5033). */
+  person: string | null
   roles: string[]
 }
 
@@ -215,10 +220,10 @@ export function procedureProblems(
           const c = test.caller
           const ok =
             isObject(c) &&
-            Object.keys(c).every((k) => k === 'uid' || k === 'roles') &&
-            (c.uid === undefined || c.uid === null || typeof c.uid === 'string') &&
+            Object.keys(c).every((k) => k === 'uid' || k === 'person' || k === 'roles') &&
+            [c.uid, c.person].every((id) => id === undefined || id === null || typeof id === 'string') &&
             (c.roles === undefined || (Array.isArray(c.roles) && c.roles.every((r) => typeof r === 'string')))
-          if (!ok) problems.push(`${tw}.caller: { uid?: string | null, roles?: string[] }`)
+          if (!ok) problems.push(`${tw}.caller: { uid?: string | null, person?: string | null, roles?: string[] }`)
         }
         for (const [field, value] of [['given', test.given], ['expect.calls', isObject(test.expect) ? test.expect.calls : undefined]] as const) {
           if (value === undefined) continue

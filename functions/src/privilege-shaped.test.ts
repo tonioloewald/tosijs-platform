@@ -200,7 +200,7 @@ describe('a refusal a privilege causes looks like any other (D35, #5069)', () =>
     const me = await call('GET', fn('user'), boss)
     expect(me.status).toBe(200)
     const body = me.body as Record<string, unknown>
-    expect(Object.keys(body).sort()).toEqual(['accountToken', 'name', 'principal', 'roles'])
+    expect(Object.keys(body).sort()).toEqual(['name', 'principal', 'roles'])
     expect(body.name).toBe('Boss')
     expect([...(body.roles as string[])].sort()).toEqual(['admin', 'configurator', 'editor', 'owner'])
     expect((body.principal as { uid: string }).uid).toBe(BOSS)

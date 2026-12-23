@@ -2,9 +2,10 @@
  * Writing an entitlement record (#4842). Only the `entitlement` capability
  * writes these, and only from facts a store signed (atoms.ts `recordFor`).
  *
- * One row per account and entitlement, at `<collection>/<uid>_<entitlement>`:
+ * One row per person and entitlement (D34, #5033), at
+ * `<collection>/<person>_<entitlement>`:
  *
- *   { uid, entitlement, source, environment, productId, originalTransactionId,
+ *   { person, entitlement, source, environment, productId, originalTransactionId,
  *     transactionId, expiresAt, revokedAt, asOf, _created, _modified, _by }
  *
  * - **Active** is `revokedAt === null && (expiresAt === null || expiresAt > now)`;
@@ -19,13 +20,13 @@
  *   claimed on the purchaser's own account, must not revoke the purchaser's own
  *   purchase when Apple revokes the copy).
  * - **Reading:** the collection's own rules, in its manifest. The usual one is
- *   the owner's rows only: `{ field: "uid", op: "eq", principal: "uid" }`.
+ *   the owner's rows only: `{ field: "person", op: "eq", principal: "person" }`.
  */
 import type { DataStore } from '../datastore'
 import { physicalPath } from '../collections/namespace'
 
 export interface EntitlementRecord {
-  uid: string
+  person: string
   entitlement: string
   source: string
   environment: string
@@ -44,14 +45,14 @@ const active = (row: Partial<EntitlementRecord>, nowIso: string): boolean =>
 
 export type EntitlementWrite = (collection: string, record: EntitlementRecord, by: string, nowIso: string) => Promise<ApplyOutcome>
 
-export const entitlementPath = (collection: string, uid: string, entitlement: string): string =>
-  physicalPath(`${collection}/${uid}_${entitlement}`)
+export const entitlementPath = (collection: string, person: string, entitlement: string): string =>
+  physicalPath(`${collection}/${person}_${entitlement}`)
 
 /** The write, in one transaction over `store`. */
 export const entitlementWriter = (store: Pick<DataStore, 'transaction'>): EntitlementWrite =>
   (collection, record, by, nowIso) =>
     store.transaction(async (tx) => {
-      const path = entitlementPath(collection, record.uid, record.entitlement)
+      const path = entitlementPath(collection, record.person, record.entitlement)
       const doc = await tx.get(path)
       const held = doc.exists ? (doc.data as Partial<EntitlementRecord> & { _created?: string }) : null
       const otherPurchase = held && held.originalTransactionId && held.originalTransactionId !== record.originalTransactionId

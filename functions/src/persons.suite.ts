@@ -14,6 +14,14 @@ import { PERSON_COLLECTION, SIGN_IN_COLLECTION, ensurePerson, forgetSignIn, pers
 import { resolvePrincipal } from './collections/principal'
 import { claimConfigurator } from './install/claim-ceremony'
 import { CLAIM_PATH } from './install/claim'
+import { compileManifest } from './install/compile'
+import type { Manifest } from './install/manifest'
+import { commitWrites } from './collections/commit'
+import { ownPath } from './own-path'
+import { accountTokenFor, personForAccountToken } from './account-token'
+import { claimPath, purchaseClaims } from './procedures/purchase-claim'
+import { entitlementPath, entitlementWriter } from './procedures/entitlement'
+import { deleteAccountData } from './account-delete'
 
 export type PersonStore = Pick<Store, 'get' | 'set' | 'delete' | 'query' | 'transaction'>
 
@@ -151,6 +159,57 @@ export function personsConformance(name: string, make: () => Promise<PersonStore
         expect((await claim(2)).status).toBe('granted')
         const held = await store.query('role', { arrayContains: { field: 'persons', value: me.person }, orderBy: '~' })
         expect(held.map((d) => d.path)).toEqual([`role/${uid('role')}-1`])
+      },
+      timeout
+    )
+
+    // --- what a person holds in an app is theirs, not a sign-in's (#5033) -----
+    test(
+      "an app's whole path: a library at @me, a claim, an entitlement and an account token, found from another sign-in and gone when deleted",
+      async () => {
+        const store = await make()
+        const mine = { visible: { all: [{ field: 'owner', op: 'eq', principal: 'person' }, { field: '_id', op: 'eq', principal: 'person' }] } }
+        const app = `app${Date.now().toString(36)}`
+        const [library, entitlement] = [`${app}:library`, `${app}:entitlement`]
+        const manifest = {
+          manifest: 1,
+          name: app,
+          version: '1.0.0',
+          collections: { [library]: { schema: { type: 'object' }, account: 'owner', access: [{ role: 'public', read: mine, write: { ...mine, accept: { type: 'object' } } }] } },
+          capabilities: { [`${app}:ent`]: { kind: 'entitlement', collection: entitlement, names: ['pro'] } },
+        } as unknown as Manifest
+        const collections = compileManifest(manifest)
+        await store.set(`grant/${app}`, { name: app, activeVersion: '1.0.0', status: 'active', capabilities: manifest.capabilities as Record<string, unknown> })
+        await store.set(`manifest/${app}@1.0.0`, manifest as unknown as Record<string, unknown>)
+
+        const phone = await asking(store, google('phone', `${uid('phone')}@example.invalid`))
+        expect(phone.person).toBeUndefined()
+        const own = await ownPath(store, `${library}/@me`, collections[library], phone, { write: true })
+        if (!own?.caller.person) throw new Error('a write at @me makes the person')
+        const person = own.caller.person
+        expect(own.path).toBe(`${library}/${person}`)
+        const wrote = await commitWrites(store, [{ p: own.path, method: 'POST', data: { shows: 1 } }], collections, own.caller)
+        expect(wrote.status).toBe('committed')
+        expect((await store.get(own.path)).data).toMatchObject({ owner: person, shows: 1 })
+
+        const token = await accountTokenFor(person, app, store)
+        expect([await personForAccountToken(token, app, store), await personForAccountToken(token, 'another', store)]).toEqual([person, null])
+        const at = claimPath('appstore', 'Production', uid('tx').replace(/-/g, '.')) as string
+        expect(await purchaseClaims(store, app).claim(at, person, 'now')).toBe('claimed')
+        const record = { person, entitlement: 'pro', source: 'appstore', environment: 'Production', productId: null, originalTransactionId: '1', transactionId: '1', expiresAt: null, revokedAt: null, asOf: '2026-12-23' }
+        expect(await entitlementWriter(store)(entitlement, record, 'x', '2026-12-23')).toEqual({ applied: true })
+
+        // Another way in: the same person, so the same document.
+        await store.set(`${PERSON_COLLECTION}/${person}`, { signIns: [uid('phone'), uid('web')], _created: 'x' })
+        await store.set(`${SIGN_IN_COLLECTION}/${uid('web')}`, { person, _created: 'x' })
+        const web = await asking(store, google('web', `${uid('web')}@example.invalid`))
+        expect((await ownPath(store, `${library}/@me`, collections[library], web, { write: false }))?.path).toBe(own.path)
+
+        expect(await deleteAccountData(store, { uid: uid('web'), person })).toBe(2)
+        for (const gone of [own.path, entitlementPath(entitlement, person, 'pro'), `system:account/${person}`, `system:account-token/${token}`]) {
+          expect([gone, (await store.get(gone)).exists]).toEqual([gone, false])
+        }
+        expect(await purchaseClaims(store, app).owner(at)).toBeNull()
       },
       timeout
     )

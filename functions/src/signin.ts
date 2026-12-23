@@ -432,7 +432,7 @@ function signinPairing(deps: SigninDeps) {
       await recordSessionsEnded(deps.store, me.uid, (deps.now ?? Date.now)())
       let rows: number
       try {
-        rows = await deleteAccountData(deps.store, me.uid, who.person)
+        rows = await deleteAccountData(deps.store, { uid: me.uid, person: who.person })
       } catch (e) {
         log.error(`signin: deleting account ${me.uid} stopped partway (${e instanceof Error ? e.message : typeof e})`)
         fail(res, 500, 'internal', 'part of the account was deleted; sign in again and delete it again to finish')

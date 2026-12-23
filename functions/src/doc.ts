@@ -2,7 +2,8 @@
 # /doc endpoint
 
 ## parameters
-- `p` (path) is the document path, `collection/id` or `collection/field=value`
+- `p` (path) is the document path, `collection/id` or `collection/field=value`;
+  `collection/@me` is the document whose id is the caller's person's (own-path.ts)
 - `data` is the document (or patch)
 
 ## methods
@@ -49,6 +50,7 @@ import {
 } from './errors'
 import { commitTransactionally, type CommitOutcome } from './commit'
 import { withPerson } from './persons'
+import { ownPath } from './own-path'
 import { isDocumentTooLarge, refusalMessage, tooLarge } from './collections/document-size'
 
 // Schema validation moved into `runWritePipeline` at the 2026-09-16 cutover —
@@ -232,8 +234,9 @@ export const handleDoc: Handler = async (req, res) => {
 const answerDoc = async (
   req: HttpRequest,
   res: Response,
-  userRoles: UserRoles
+  asked: UserRoles
 ): Promise<void> => {
+  let userRoles = asked
   const path = req.method.match(/GET|DELETE/) ? req.query.p : req.body.p
 
   if (!path) {
@@ -288,7 +291,15 @@ const answerDoc = async (
   // GET reads through the same store (its second `getRef` used to repeat the
   // `field=value` query that `resolve` had just answered).
   const store = storeFor(collections)
-  const canonicalPath = await store.resolve(path)
+  // `@me` becomes the caller's person id here, past the access gate: a write
+  // may make the person (own-path.ts).
+  const own = await ownPath(dataStore, path, config, userRoles, { write: isWrite && req.method !== 'DELETE' })
+  if (!own) {
+    notFound(res)
+    return
+  }
+  userRoles = own.caller
+  const canonicalPath = await store.resolve(own.path)
   if (canonicalPath instanceof Error) {
     notFound(res)
     return

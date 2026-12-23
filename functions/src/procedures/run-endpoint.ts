@@ -34,7 +34,8 @@ import { heldFor } from './approvals'
 import { procedureAtoms, type Atoms, type Held } from './atoms'
 import { compiledProcedure, runProcedure, sourceHash } from './vm'
 import { verifierFor } from './appstore'
-import { uidForAccountToken } from '../account-token'
+import { personForAccountToken } from '../account-token'
+import { withPerson } from '../persons'
 import { entitlementWriter } from './entitlement'
 import { purchaseClaims } from './purchase-claim'
 import { feedReader } from '../preview/feed-reader'
@@ -50,7 +51,8 @@ export const RUN_MAX_BODY_BYTES = 256 * 1024
 export interface RunDeps {
   store: Pick<DataStore, 'get'>
   roles: (req: Parameters<Handler>[0]) => Promise<UserRoles>
-  atoms: (held: Held, caller: ProcedureCaller, unavailable: () => void) => Atoms
+  /** `run`: the app (the procedure's namespace, one installed manifest), and who is really calling. */
+  atoms: (held: Held, caller: ProcedureCaller, unavailable: () => void, run: { app: string; who: UserRoles }) => Atoms
   now?: () => number
 }
 
@@ -113,7 +115,7 @@ export function runHandler(deps: RunDeps): Handler {
       return
     }
 
-    const caller: ProcedureCaller = { uid: who.principal?.uid ?? null, roles: [...who.roles] }
+    const caller: ProcedureCaller = { uid: who.principal?.uid ?? null, person: who.person ?? null, roles: [...who.roles] }
     const holds = new Set<string>(['public', ...caller.roles])
     if (!approved.invoke.some(({ role }) => holds.has(role))) {
       noSuchProcedure()
@@ -151,7 +153,7 @@ export function runHandler(deps: RunDeps): Handler {
     }
 
     let capabilityDown = false
-    const out = await runProcedure(ast, { input, caller }, deps.atoms(held, caller, () => (capabilityDown = true)), { fuel: approved.fuel })
+    const out = await runProcedure(ast, { input, caller }, deps.atoms(held, caller, () => (capabilityDown = true), { app: namespace, who }), { fuel: approved.fuel })
     if (out.error !== undefined) {
       // Classified by what happened, not by the message, which the author
       // writes (#4885): the VM refuses a mismatched input before any fuel is
@@ -171,14 +173,15 @@ export function runHandler(deps: RunDeps): Handler {
 export const handleRun: Handler = runHandler({
   store: dataStore,
   roles: getUserRoles,
-  atoms: (held, caller, unavailable) =>
+  atoms: (held, caller, unavailable, { app, who }) =>
     procedureAtoms(
       held,
       {
         appstore: verifierFor,
-        uidForAccountToken: (token) => uidForAccountToken(token, dataStore),
+        personForAccountToken: (token) => personForAccountToken(token, app, dataStore),
+        person: async () => (await withPerson(dataStore, who)).person ?? null,
         entitlements: entitlementWriter(dataStore),
-        claims: purchaseClaims(dataStore),
+        claims: purchaseClaims(dataStore, app),
         feeds: runFeeds,
         unavailable,
       },

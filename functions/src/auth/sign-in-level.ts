@@ -13,7 +13,8 @@
  * - a token the platform minted is `custom` to Firebase whatever earned it,
  *   so the platform says how in a claim of its own (`SIGNED_IN_BY`), set by
  *   `mintClaims` at every mint site: an emailed code is `basic`, a pairing
- *   `paired`, and a passkey the platform verified `passkey`;
+ *   `paired`, and a passkey the platform verified `passkey`. One minted before
+ *   0.9.0 carries only `MINTED_AT` and counts as `paired`;
  * - `auth_time`, and the platform's `MINTED_AT` when present, for when. The
  *   earlier of the two, so a custom token exchanged late isn't fresher than
  *   the proof behind it.
@@ -93,7 +94,14 @@ const lookup = <T>(table: Record<string, T>, key: unknown): T | undefined =>
   typeof key === 'string' && Object.prototype.hasOwnProperty.call(table, key) ? table[key] : undefined
 
 function firstFactor(credential: Record<string, unknown>, provider: unknown): SignInLevel {
-  if (provider === 'custom') return lookup<SignInLevel>(PLATFORM_SIGN_INS, credential[SIGNED_IN_BY]) ?? 'none'
+  if (provider === 'custom') {
+    const by = credential[SIGNED_IN_BY]
+    // A token this platform minted before 0.9.0 says when, not how (an emailed
+    // code or a pairing), and its session goes on for months. It proves what
+    // the weaker of the two does, so its person keeps what they hold.
+    if (by === undefined && typeof credential[MINTED_AT] === 'number') return 'paired'
+    return lookup<SignInLevel>(PLATFORM_SIGN_INS, by) ?? 'none'
+  }
   return lookup(PROVIDERS, provider) ?? 'none'
 }
 

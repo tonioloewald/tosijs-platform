@@ -3,7 +3,7 @@
  * real HTTP to `/doc` and `/docs`, rules from an installed manifest, dev tokens.
  *
  * Two consumers asked for it. Longtime Listener keeps each account's library
- * readable by that account alone (`owner` equals the caller's uid), and its
+ * readable by that account alone (`owner` is the caller's person), and its
  * accounts never get a role document. virta needs a restricted class: some
  * tasks only the people named in `readers` may see.
  */
@@ -16,14 +16,17 @@ import { join } from 'path'
 import { serveLocal, type LocalHost } from './serve'
 import { dataStore } from '../../datastore'
 import { grantRole } from '../../role-fixture.suite'
+import { ensurePerson } from '../../persons'
 import { devToken } from '../local/identity'
 import { installAsOperator } from '../../install/operator'
 import { installedRegistry } from '../../install/installed'
 import type { Manifest } from '../../install/manifest'
 import { getDoc } from '../../doc'
 
-const own = { visible: { field: 'owner', op: 'eq', principal: 'uid' } }
-/** Yours, and at your uid (#4790). */
+/** Each signed-in caller's person, made before the tests: rows name persons, never uids (D34, #5033). */
+const P: Record<string, string> = {}
+const own = { visible: { field: 'owner', op: 'eq', principal: 'person' } }
+/** Yours, and at your person's id (#4790). In the spelling from before 0.9.0, which means the same. */
 const mine = {
   visible: {
     all: [
@@ -73,7 +76,7 @@ const MANIFEST = {
       envelope: { seq: true },
       access: [{ role: 'public', read: own, list: own, write: { ...own, accept: SHELF } }],
     },
-    // One row per account, at its uid (#4790): the id rule pins it.
+    // One row per person, at their id (#4790): the id rule pins it.
     'll:home': {
       schema: { type: 'object' },
       access: [{ role: 'public', read: mine, list: mine, write: { ...mine, accept: SHELF } }],
@@ -143,14 +146,15 @@ describe('row visibility relative to the caller (#4449)', () => {
     dir = mkdtempSync(join(tmpdir(), 'row-principal-'))
     host = await serveLocal({ dataDir: dir, port: 0 })
     await installAsOperator(dataStore, MANIFEST)
+    for (const uid of ['ada', 'bob', 'cy']) P[uid] = await ensurePerson(dataStore, uid)
     // Only the developer has a role document. ada and bob are signed in and
     // nothing more, like a podcast player's accounts.
     await grantRole(dataStore, 'row-hum', 'row-hum', ['author'])
     await grantRole(dataStore, 'row-dev', 'row-dev', ['developer'])
-    await write('ll:library/ada', { owner: 'ada', shows: ['a'] })
-    await write('ll:library/bob', { owner: 'bob', shows: ['b'] })
+    await write('ll:library/ada', { owner: P.ada, shows: ['a'] })
+    await write('ll:library/bob', { owner: P.bob, shows: ['b'] })
     await write('ll:task/open', { title: 'open' })
-    await write('ll:task/secret', { title: 'secret', restricted: true, readers: ['ada'] })
+    await write('ll:task/secret', { title: 'secret', restricted: true, readers: [P.ada] })
   })
   afterAll(async () => {
     await host?.close()
@@ -174,37 +178,37 @@ describe('row visibility relative to the caller (#4449)', () => {
       ({ method: 'GET', headers: token ? { authorization: `Bearer ${token}` } : {} }) as never
     const cy = devToken({ sub: 'cy' })
     const path = 'll:library/cy'
-    await write(path, { owner: 'cy', shows: ['cached'] })
+    await write(path, { owner: P.cy, shows: ['cached'] })
     const cys = await getDoc(as(cy), {} as never, path)
-    expect(cys).toMatchObject({ ok: true, data: { owner: 'cy', shows: ['cached'] } })
+    expect(cys).toMatchObject({ ok: true, data: { owner: P.cy, shows: ['cached'] } })
     // Cached now. ada and anonymous ask within the TTL.
     expect((await getDoc(as(ada), {} as never, path)).ok).toBe(false)
     expect((await getDoc(as(null), {} as never, path)).ok).toBe(false)
     // A grant of ALL still gets the whole stored document from the cache.
-    expect(await getDoc(as(dev), {} as never, path)).toMatchObject({ ok: true, data: { owner: 'cy' } })
+    expect(await getDoc(as(dev), {} as never, path)).toMatchObject({ ok: true, data: { owner: P.cy } })
   })
 
   test('a list holds only the caller’s rows; anonymous gets none', async () => {
-    expect(owners(await list(ada, '?p=ll:library'))).toEqual(['ada'])
-    expect(owners(await list(bob, '?p=ll:library'))).toEqual(['bob'])
+    expect(owners(await list(ada, '?p=ll:library'))).toEqual([P.ada])
+    expect(owners(await list(bob, '?p=ll:library'))).toEqual([P.bob])
     expect(await list(null, '?p=ll:library')).toEqual([])
-    expect(owners(await list(dev, '?p=ll:library'))).toEqual(['ada', 'bob', 'cy'])
+    expect(owners(await list(dev, '?p=ll:library'))).toEqual([P.ada, P.bob, P.cy].sort())
   })
 
   test('a delta from since=0 is filtered the same way', async () => {
     const delta = async (token: string | null) => (await list(token, '?p=ll:library&since=0&c=50')).rows
-    expect(owners(await delta(ada))).toEqual(['ada'])
-    expect(owners(await delta(bob))).toEqual(['bob'])
+    expect(owners(await delta(ada))).toEqual([P.ada])
+    expect(owners(await delta(bob))).toEqual([P.bob])
     expect(await delta(null)).toEqual([])
   })
 
   test('a delta hides what the projection hides, and keeps _seq', async () => {
-    await write('ll:profile/ada', { owner: 'ada', name: 'Ada', secret: 'only the developer' })
+    await write('ll:profile/ada', { owner: P.ada, name: 'Ada', secret: 'only the developer' })
     const listed = (await list(ada, '?p=ll:profile')) as Array<Record<string, unknown>>
     expect(listed.map((r) => r.secret)).toEqual([undefined])
     const { rows } = await list(ada, '?p=ll:profile&since=0&c=50')
     expect(rows).toHaveLength(1)
-    expect(rows[0]).toMatchObject({ owner: 'ada', name: 'Ada' })
+    expect(rows[0]).toMatchObject({ owner: P.ada, name: 'Ada' })
     // A delta used to return the stored row, every field included.
     expect(rows[0].secret).toBeUndefined()
     expect(rows[0]._by).toBeUndefined()
@@ -228,7 +232,7 @@ describe('row visibility relative to the caller (#4449)', () => {
     }
 
     test('an account creates and edits its own row', async () => {
-      expect((await put(ada, 'POST', 'll:shelf/ada', { owner: 'ada', shows: ['x'] })).status).toBe(200)
+      expect((await put(ada, 'POST', 'll:shelf/ada', { owner: P.ada, shows: ['x'] })).status).toBe(200)
       expect((await put(ada, 'PATCH', 'll:shelf/ada', { shows: ['x', 'y'] })).status).toBe(200)
       expect((await stored('ll:shelf/ada'))?.shows).toEqual(['x', 'y'])
       // Attributed to who wrote it.
@@ -236,7 +240,7 @@ describe('row visibility relative to the caller (#4449)', () => {
     })
 
     test("a row naming someone else is refused, and nothing is stored", async () => {
-      expect((await put(ada, 'POST', 'll:shelf/planted', { owner: 'bob' })).status).toBe(404)
+      expect((await put(ada, 'POST', 'll:shelf/planted', { owner: P.bob })).status).toBe(404)
       expect(await stored('ll:shelf/planted')).toBeUndefined()
       expect((await put(null, 'POST', 'll:shelf/anon', { owner: 'x' })).status).toBe(404)
       expect(await stored('ll:shelf/anon')).toBeUndefined()
@@ -246,9 +250,9 @@ describe('row visibility relative to the caller (#4449)', () => {
       // Each answer is the same opaque 404 a missing document gets: not
       // "exists" to a POST, not a no-op for an identical body.
       const theirs = await stored('ll:shelf/ada')
-      expect((await put(bob, 'PUT', 'll:shelf/ada', { owner: 'bob' })).status).toBe(404)
-      expect((await put(bob, 'POST', 'll:shelf/ada', { owner: 'bob' })).status).toBe(404)
-      expect((await put(bob, 'PUT', 'll:shelf/ada', { owner: 'ada', shows: ['x', 'y'] })).status).toBe(404)
+      expect((await put(bob, 'PUT', 'll:shelf/ada', { owner: P.bob })).status).toBe(404)
+      expect((await put(bob, 'POST', 'll:shelf/ada', { owner: P.bob })).status).toBe(404)
+      expect((await put(bob, 'PUT', 'll:shelf/ada', { owner: P.ada, shows: ['x', 'y'] })).status).toBe(404)
       expect((await put(bob, 'PATCH', 'll:shelf/ada', { shows: [] })).status).toBe(404)
       expect(await stored('ll:shelf/ada')).toEqual(theirs)
     })
@@ -258,10 +262,10 @@ describe('row visibility relative to the caller (#4449)', () => {
       // takes: an answer that differed would say the row exists.
       const answer = async (res: Response) => ({ status: res.status, body: (await res.text()).replaceAll(/b3-ada|nobody-[\w-]+/g, '<id>') })
       for (const collection of ['ll:shelf', 'll:diary']) {
-        expect((await put(ada, 'POST', `${collection}/b3-ada`, { owner: 'ada' })).status).toBe(200)
+        expect((await put(ada, 'POST', `${collection}/b3-ada`, { owner: P.ada })).status).toBe(200)
         for (const caller of [null, bob]) {
           for (const method of ['PUT', 'PATCH']) {
-            const body = { owner: 'bob', shows: ['x'] }
+            const body = { owner: P.bob, shows: ['x'] }
             const taken = await answer(await put(caller, method, `${collection}/b3-ada`, body))
             const free = await answer(await put(caller, method, `${collection}/nobody-${method}`, body))
             expect({ collection, caller: !!caller, method, ...free }).toEqual({ collection, caller: !!caller, method, ...taken })
@@ -274,13 +278,13 @@ describe('row visibility relative to the caller (#4449)', () => {
           const del = async (p: string) => answer(await call('doc', 'DELETE', caller, `?p=${p}`))
           expect(await del(`${collection}/nobody-delete`)).toEqual(await del(`${collection}/b3-ada`))
         }
-        expect(await stored(`${collection}/b3-ada`)).toMatchObject({ owner: 'ada' })
+        expect(await stored(`${collection}/b3-ada`)).toMatchObject({ owner: P.ada })
       }
     })
 
     test('an account cannot hand its row to someone else', async () => {
-      expect((await put(ada, 'PATCH', 'll:shelf/ada', { owner: 'bob' })).status).toBe(404)
-      expect((await stored('ll:shelf/ada'))?.owner).toBe('ada')
+      expect((await put(ada, 'PATCH', 'll:shelf/ada', { owner: P.bob })).status).toBe(404)
+      expect((await stored('ll:shelf/ada'))?.owner).toBe(P.ada)
     })
 
     test('the grant accepts only what its schema says', async () => {
@@ -291,7 +295,7 @@ describe('row visibility relative to the caller (#4449)', () => {
     })
 
     test('a delete needs the row to be yours', async () => {
-      await put(bob, 'POST', 'll:shelf/bob', { owner: 'bob' })
+      await put(bob, 'POST', 'll:shelf/bob', { owner: P.bob })
       expect((await call('doc', 'DELETE', ada, '?p=ll:shelf/bob')).status).toBe(404)
       expect(await stored('ll:shelf/bob')).toBeDefined()
       expect((await call('doc', 'DELETE', bob, '?p=ll:shelf/bob')).status).toBe(200)
@@ -301,8 +305,8 @@ describe('row visibility relative to the caller (#4449)', () => {
     test('a batch with one write that is not yours commits nothing', async () => {
       const res = await call('docs', 'POST', ada, '', {
         writes: [
-          { p: 'll:shelf/ada-2', data: { owner: 'ada' } },
-          { p: 'll:shelf/not-ada', data: { owner: 'bob' } },
+          { p: 'll:shelf/ada-2', data: { owner: P.ada } },
+          { p: 'll:shelf/not-ada', data: { owner: P.bob } },
         ],
       })
       expect(res.status).toBe(404)
@@ -312,11 +316,11 @@ describe('row visibility relative to the caller (#4449)', () => {
 
     test('racing creates of one id: exactly one lands, and it is the winner’s', async () => {
       const [a, b] = await Promise.all([
-        put(ada, 'POST', 'll:shelf/race', { owner: 'ada' }),
-        put(bob, 'POST', 'll:shelf/race', { owner: 'bob' }),
+        put(ada, 'POST', 'll:shelf/race', { owner: P.ada }),
+        put(bob, 'POST', 'll:shelf/race', { owner: P.bob }),
       ])
       expect([a.status, b.status].sort()).toEqual([200, 404])
-      expect((await stored('ll:shelf/race'))?.owner).toBe(a.status === 200 ? 'ada' : 'bob')
+      expect((await stored('ll:shelf/race'))?.owner).toBe(a.status === 200 ? P.ada : P.bob)
     })
 
     test('a token cannot reach past its method caveats or the guard through a batch upsert', async () => {
@@ -341,15 +345,15 @@ describe('row visibility relative to the caller (#4449)', () => {
     })
 
     test('the transactional path (a sequenced collection) enforces the same', async () => {
-      expect((await put(ada, 'POST', 'll:diary/ada', { owner: 'ada' })).status).toBe(200)
-      expect((await put(ada, 'POST', 'll:diary/planted', { owner: 'bob' })).status).toBe(404)
-      expect((await put(bob, 'PUT', 'll:diary/ada', { owner: 'bob' })).status).toBe(404)
+      expect((await put(ada, 'POST', 'll:diary/ada', { owner: P.ada })).status).toBe(200)
+      expect((await put(ada, 'POST', 'll:diary/planted', { owner: P.bob })).status).toBe(404)
+      expect((await put(bob, 'PUT', 'll:diary/ada', { owner: P.bob })).status).toBe(404)
       expect(await stored('ll:diary/planted')).toBeUndefined()
-      expect((await stored('ll:diary/ada'))?.owner).toBe('ada')
+      expect((await stored('ll:diary/ada'))?.owner).toBe(P.ada)
     })
   })
 
-  describe('an id rule: one row per account, at its uid (#4790)', () => {
+  describe('an id rule: one row per person, at their id (#4790)', () => {
     // An address of its own, so these calls don't spend the suite's rate limit.
     const ID_CLIENT = '198.51.100.46'
     const put = (token: string | null, method: string, p: string, data: Record<string, unknown>) =>
@@ -366,39 +370,39 @@ describe('row visibility relative to the caller (#4449)', () => {
     }
 
     test("nobody can take someone else's id first, even naming themselves the owner", async () => {
-      expect((await put(ada, 'POST', 'll:home/bob', { owner: 'ada' })).status).toBe(404)
-      expect(await stored('ll:home/bob')).toBeUndefined()
+      expect((await put(ada, 'POST', `ll:home/${P.bob}`, { owner: P.ada })).status).toBe(404)
+      expect(await stored(`ll:home/${P.bob}`)).toBeUndefined()
       // So bob's own create at his id still works.
-      expect((await put(bob, 'POST', 'll:home/bob', { owner: 'bob', shows: ['b'] })).status).toBe(200)
-      expect((await put(ada, 'POST', 'll:home/ada', { owner: 'ada' })).status).toBe(200)
-      // An id that isn't the caller's uid is refused whatever it is.
-      expect((await put(ada, 'POST', 'll:home/ada-2', { owner: 'ada' })).status).toBe(404)
+      expect((await put(bob, 'POST', 'll:home/bob', { owner: P.bob, shows: ['b'] })).status).toBe(200)
+      expect((await put(ada, 'POST', 'll:home/ada', { owner: P.ada })).status).toBe(200)
+      // An id that isn't the caller's own is refused whatever it is.
+      expect((await put(ada, 'POST', 'll:home/ada-2', { owner: P.ada })).status).toBe(404)
       expect(await stored('ll:home/ada-2')).toBeUndefined()
     })
 
     test('a stored or posted _id does not stand in for the address', async () => {
       // The body's envelope fields are stripped, and the rule reads the address.
-      expect((await put(ada, 'POST', 'll:home/carol', { owner: 'ada', _id: 'ada', _path: 'll:home/ada' })).status).toBe(404)
+      expect((await put(ada, 'POST', 'll:home/carol', { owner: P.ada, _id: P.ada, _path: `ll:home/${P.ada}` })).status).toBe(404)
       expect(await stored('ll:home/carol')).toBeUndefined()
       // A row planted with someone's id inside it is still not theirs to read.
-      await dataStore.set('ll:home/dave', { owner: 'ada', _id: 'ada' })
+      await dataStore.set('ll:home/dave', { owner: P.ada, _id: P.ada })
       expect((await read(ada, 'll:home/dave')).status).toBe(404)
-      expect(await list(ada, '?p=ll:home')).toEqual([expect.objectContaining({ owner: 'ada', _path: 'll:home/ada' })])
+      expect(await list(ada, '?p=ll:home')).toEqual([expect.objectContaining({ owner: P.ada, _path: `ll:home/${P.ada}` })])
     })
 
     test('reads, lists and the owner’s updates go through the same rule', async () => {
       expect((await read(bob, 'll:home/bob')).status).toBe(200)
-      expect((await read(ada, 'll:home/bob')).status).toBe(404)
+      expect((await read(ada, `ll:home/${P.bob}`)).status).toBe(404)
       expect((await put(bob, 'PATCH', 'll:home/bob', { shows: ['b', 'c'] })).status).toBe(200)
-      expect((await put(ada, 'PATCH', 'll:home/bob', { shows: [] })).status).toBe(404)
-      expect((await stored('ll:home/bob'))?.shows).toEqual(['b', 'c'])
+      expect((await put(ada, 'PATCH', `ll:home/${P.bob}`, { shows: [] })).status).toBe(404)
+      expect((await stored(`ll:home/${P.bob}`))?.shows).toEqual(['b', 'c'])
     })
 
     test('a batch planting someone else’s id commits nothing', async () => {
       const res = await call('docs', 'POST', ada, '', {
         writes: [
-          { p: 'll:home/ada', data: { owner: 'ada', shows: ['z'] } },
-          { p: 'll:home/erin', data: { owner: 'ada' } },
+          { p: 'll:home/ada', data: { owner: P.ada, shows: ['z'] } },
+          { p: 'll:home/erin', data: { owner: P.ada } },
         ],
       }, ID_CLIENT)
       expect(res.status).toBe(404)
@@ -406,12 +410,12 @@ describe('row visibility relative to the caller (#4449)', () => {
     })
 
     test('the transactional path and deltas apply it too', async () => {
-      expect((await put(ada, 'POST', 'll:journal/bob', { owner: 'ada' })).status).toBe(404)
-      expect((await put(bob, 'POST', 'll:journal/bob', { owner: 'bob' })).status).toBe(200)
-      expect((await put(ada, 'POST', 'll:journal/ada', { owner: 'ada' })).status).toBe(200)
+      expect((await put(ada, 'POST', `ll:journal/${P.bob}`, { owner: P.ada })).status).toBe(404)
+      expect((await put(bob, 'POST', 'll:journal/bob', { owner: P.bob })).status).toBe(200)
+      expect((await put(ada, 'POST', 'll:journal/ada', { owner: P.ada })).status).toBe(200)
       const delta = await list(ada, '?p=ll:journal&since=0')
       const rows = (delta.rows ?? delta) as Array<Record<string, unknown>>
-      expect(rows.map((r) => r.owner)).toEqual(['ada'])
+      expect(rows.map((r) => r.owner)).toEqual([P.ada])
       // The delta's rows keep their own shape: no _path added by the check.
       expect(rows[0]._path).toBeUndefined()
     })
@@ -451,7 +455,7 @@ describe('row visibility relative to the caller (#4449)', () => {
   })
 
   test('nobody without a write grant can write, uid or not', async () => {
-    const res = await call('doc', 'POST', ada, '', { p: 'll:library/ada', data: { owner: 'ada', shows: [] } })
+    const res = await call('doc', 'POST', ada, '', { p: 'll:library/ada', data: { owner: P.ada, shows: [] } })
     expect(res.status).toBe(404)
     expect((await dataStore.get('ll:library/ada')).data?.shows).toEqual(['a'])
   })

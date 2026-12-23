@@ -206,11 +206,12 @@ describe('visibility predicates', () => {
 })
 
 describe('a principal operand compares a row to the CALLER (#4449)', () => {
-  const caller = (uid?: string, extra: Partial<UserRoles> = {}): UserRoles => ({
+  /** A caller who is `person`, signed in as something else: rows name the person (D34, #5033). */
+  const caller = (person?: string, extra: Partial<UserRoles> = {}): UserRoles => ({
     name: 'x',
     contacts: [],
     roles: [],
-    ...(uid !== undefined ? { principal: { uid } } : {}),
+    ...(person !== undefined ? { principal: { uid: `uid-of-${person}` }, person } : {}),
     ...extra,
   })
   const own = compileVisibility({ field: 'owner', op: 'eq', principal: 'uid' } as never)
@@ -237,13 +238,22 @@ describe('a principal operand compares a row to the CALLER (#4449)', () => {
     expect(own({ owner: '' }, caller(''))).toBe(false)
   })
 
-  test('the uid is the verified credential, never whom a role document names (#28)', () => {
+  test('it is who is calling, never whom a role document names (#28)', () => {
     // A shared role document names someone else first.
-    expect(own({ owner: 'ada' }, caller(undefined, { persons: ['ada'], person: 'ada' }))).toBe(false)
-    expect(own({ owner: 'ada' }, caller('bob', { persons: ['ada', 'bob'], person: 'ada' }))).toBe(false)
+    expect(own({ owner: 'ada' }, caller(undefined, { persons: ['ada'] }))).toBe(false)
+    expect(own({ owner: 'ada' }, caller('bob', { persons: ['ada', 'bob'] }))).toBe(false)
   })
 
-  test('types never coerce: a numeric owner is not the string uid', () => {
+  test('`person` and `uid`, its older spelling, are one thing, and neither is the sign-in (D34, #5033)', () => {
+    for (const principal of ['person', 'uid']) {
+      const rule = compileVisibility({ field: 'owner', op: 'eq', principal } as never)
+      expect([principal, rule({ owner: 'ada' }, caller('ada')), rule({ owner: 'uid-of-ada' }, caller('ada'))]).toEqual([principal, true, false])
+      // Signed in, with no person yet: nothing is theirs, a row at their own uid included.
+      expect(rule({ owner: 'uid-1' }, caller(undefined, { principal: { uid: 'uid-1' } }))).toBe(false)
+    }
+  })
+
+  test('types never coerce: a numeric owner is not the string id', () => {
     expect(own({ owner: 7 }, caller('7'))).toBe(false)
   })
 
@@ -312,11 +322,12 @@ describe('restricted writes compile to guards only the write pipeline reads (#44
         collections: { 'll:shelf': { schema: { type: 'object' }, access } },
       } as Manifest)
     )[0]
-  const caller = (uid: string, roles: string[] = [], extra: Partial<UserRoles> = {}): UserRoles => ({
+  const caller = (person: string, roles: string[] = [], extra: Partial<UserRoles> = {}): UserRoles => ({
     name: 'x',
     contacts: [],
     roles: roles as RoleName[],
-    principal: { uid },
+    principal: { uid: `uid-of-${person}` },
+    person,
     ...extra,
   })
 
@@ -499,14 +510,14 @@ describe('derive: principal reads the REQUEST principal (#18)', () => {
 
   test('it fills from the caller', async () => {
     const out = await config.validate!({ t: 'x' }, who(), {})
-    expect((out as Record<string, unknown>).author).toBe('uid-9')
+    expect((out as Record<string, unknown>).author).toBe('p-9')
   })
 
   test('two callers get two answers — the whole point', async () => {
     const a = await config.validate!({ t: 'x' }, who(), {})
-    const b = await config.validate!({ t: 'x' }, who({ principal: { uid: 'uid-2' } }), {})
-    expect((a as Record<string, unknown>).author).toBe('uid-9')
-    expect((b as Record<string, unknown>).author).toBe('uid-2')
+    const b = await config.validate!({ t: 'x' }, who({ principal: { uid: 'uid-2' }, person: 'p-2' }), {})
+    expect((a as Record<string, unknown>).author).toBe('p-9')
+    expect((b as Record<string, unknown>).author).toBe('p-2')
   })
 
   test('a value the caller SUPPLIED wins — a derive is a default', async () => {
@@ -623,19 +634,22 @@ describe('derive: principal names who AUTHENTICATED (#28; 0.2.1 review, B1)', ()
     contacts: [],
     roles: ['author'],
     principal: { uid: 'human-uid', name: 'Human Being' },
+    person: 'human',
+    persons: ['service', 'human'],
   }
 
-  test('uid and name come from the principal, not the document', async () => {
+  test('who and their name come from the caller, not the document', async () => {
     const validate = c.validate as (d: unknown, r: unknown, e: unknown) => Promise<Record<string, unknown>>
     const out = await validate({}, roles, {})
-    expect(out.author).toBe('human-uid')
+    expect(out.author).toBe('human')
     expect(out.authorName).toBe('Human Being')
   })
 
   test('without a principal, no sign-in is made up; the name is the document\'s', async () => {
     const validate = c.validate as (d: unknown, r: unknown, e: unknown) => Promise<Record<string, unknown>>
-    const { principal: _p, ...legacy } = roles
+    const { principal: _p, person: _who, ...legacy } = roles
     void _p
+    void _who
     const out = await validate({}, legacy, {})
     expect('author' in out).toBe(false)
     expect(out.authorName).toBe('Service Principal')
@@ -677,7 +691,7 @@ describe('a grant the validator would refuse compiles to one that admits nothing
   const pub = { field: 'tags', op: 'includes', value: 'public' }
   const mine = { field: 'owner', op: 'eq', principal: 'uid' }
   const accept = { type: 'object' }
-  const ada: UserRoles = { name: 'ada', contacts: [], roles: [], principal: { uid: 'ada' } }
+  const ada: UserRoles = { name: 'ada', contacts: [], roles: [], principal: { uid: 'uid-ada' }, person: 'ada' }
   const configFor = (access: unknown[]) =>
     Object.values(
       compileManifest({
@@ -759,7 +773,7 @@ describe('derive ops never write the envelope, and a malformed one refuses write
 
 describe('an id rule reads the address, never a stored field (#4790)', () => {
   const mine = compileVisibility({ field: '_id', op: 'eq', principal: 'uid' } as never)
-  const ada = { roles: [], principal: { uid: 'ada' } } as never
+  const ada = { roles: [], principal: { uid: 'uid-ada' }, person: 'ada' } as never
   test('the last segment of the endpoint-set _path', () => {
     expect(mine({ _path: 'll:home/ada' }, ada)).toBe(true)
     expect(mine({ _path: 'll:home/bob' }, ada)).toBe(false)
@@ -792,7 +806,7 @@ describe('an id rule reads the address, never a stored field (#4790)', () => {
 })
 
 describe("a schema may require what the derive fills (#4875, found live by the podcast app)", () => {
-  const ada = { name: 'Ada', roles: ['author'], contacts: [], principal: { uid: 'uid-ada', name: 'Ada' } } as never
+  const ada = { name: 'Ada', roles: ['author'], contacts: [], principal: { uid: 'uid-ada', name: 'Ada' }, person: 'person-ada' } as never
   const pipe = async (collection: Record<string, unknown>, body: Record<string, unknown>) => {
     const { runWritePipeline } = await import('../collections/write-pipeline')
     return runWritePipeline(
@@ -809,7 +823,7 @@ describe("a schema may require what the derive fills (#4875, found live by the p
   test('the caller leaves it to the derive: written, with it filled', async () => {
     const out = await pipe(library, { library: [] })
     expect(out.status).toBe('write')
-    expect((out as { data: Record<string, unknown> }).data.owner).toBe('uid-ada')
+    expect((out as { data: Record<string, unknown> }).data.owner).toBe('person-ada')
   })
 
   test('still required of what lands: a derive that fills the wrong type is refused after the transform', async () => {

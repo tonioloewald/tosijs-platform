@@ -36,7 +36,7 @@ export const PREVIEW_ROUTE = /^\/[a-z0-9][a-z0-9._-]{0,63}(?:\/[a-z0-9][a-z0-9._
 export const PREVIEW_MAX_ROUTES = 20
 
 /** Who a preview's procedure runs as: nobody in particular. */
-export const PREVIEW_CALLER: ProcedureCaller = { uid: null, roles: [] }
+export const PREVIEW_CALLER: ProcedureCaller = { uid: null, person: null, roles: [] }
 
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
 

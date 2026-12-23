@@ -65,4 +65,4 @@ export const PROCEDURE_STATEMENT =
   'source, no network but a feed read through an outbound capability it holds, no model, and none of tjs-lang\'s ' +
   'atoms that keep state outside the run. Each run is ' +
   'fuel-metered and has a deadline. The host installs it only if its own tests pass (D12). The caller is ' +
-  'passed in as data ({ uid, roles }) and adds nothing to what it can do; who may call it is its invoke list.'
+  'passed in as data ({ uid, person, roles }) and adds nothing to what it can do; who may call it is its invoke list.'

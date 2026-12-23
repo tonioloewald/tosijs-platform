@@ -95,7 +95,7 @@ loewald.com. Verified against a real deployed host by seven acceptance scripts
 - `/run/<ns:name>` — call an installed stored procedure (D30): `POST` its input as JSON, get
   what it returned. A procedure is ajs in a manifest's `procedures`, run with only the
   capabilities it declares (`appstore`, `entitlement`), installed only when its own tests
-  pass. The first use: App Store notifications recorded as entitlements. `GET /user`
+  pass. The first use: App Store notifications recorded as entitlements. `GET /user?app=<ns>`
   includes `accountToken` (StoreKit's `appAccountToken`). See BETA.md "Stored procedures".
 - `preview` — link previews (D32): a manifest's `previews` names a page route and a
   procedure (public, outbound capabilities only) that returns `{ title, description?,
@@ -137,14 +137,16 @@ loewald.com. Verified against a real deployed host by seven acceptance scripts
 - **Row visibility is a closed vocabulary**, not an expression language:
   `{field, op, value}` with `includes`, `eq`, `neq`, `nonEmpty`, `absent`, `lte`,
   `gte`, nested under `all`/`any`. To compare a row to the CALLER, put
-  `principal: "uid"` in place of `value` (`eq` or `includes` only):
-  `{"field": "owner", "op": "eq", "principal": "uid"}` is "your own rows". A
-  signed-in caller with no role document has a uid and no roles, so a `public`
-  rule like that one is all an app with per-account data needs. Anonymous
-  matches no principal rule. `principal: "person"` compares to the caller's
-  person instead (D34): the id the platform keeps for someone apart from any
-  one sign-in, made on their first write to a collection whose rule or derive
-  names it. `principal: "attr.<name>"` compares to one of the caller's
+  `principal: "person"` in place of `value` (`eq` or `includes` only):
+  `{"field": "owner", "op": "eq", "principal": "person"}` is "your own rows". A
+  person is the id the platform keeps for someone apart from any one sign-in
+  (D34), made on their first write to a collection that declares `account` or
+  whose rule or derive names it. A signed-in caller with no role document has no
+  roles, so a `public` rule like that one is all an app with per-person data
+  needs. Anonymous matches no principal rule. (`"uid"` is the older spelling and
+  means the same.) Clients never send a person id: declare `account: "owner"` and
+  the host fills and fixes the field; keep one row per person with an `_id` rule
+  and ask for it as `<collection>/@me`. `principal: "attr.<name>"` compares to one of the caller's
   attributes, named values the owner sets on their role document
   (`"attributes": {"org": ["acme"]}`; tokens inherit them): `eq` when the
   row's field is one of them, `includes` when the row's list holds one. Each
@@ -156,12 +158,12 @@ loewald.com. Verified against a real deployed host by seven acceptance scripts
   row (if any) and on the new row, and the schema takes the content; someone
   else's row is a 404. Not `public` `write: "ALL"` plus `derive: principal`:
   the derive fills only a missing field, so anyone could name another owner.
-  Ids are first come, first served: use fresh unguessable ids, not the uid.
+  Ids are first come, first served: use fresh unguessable ids.
 - **`derive` fills fields on write**, in order, from a closed set of ops, each
   with a closed set of keys (a misspelled key is refused at install):
   `{op: "slug", to, from, when?: "absent"|"always"}`, `{op: "shortId", to,
   length?: 1-64}`, `{op: "now", to}`, `{op: "principal", to, field:
-  "uid"|"name"|"roleId"|"person", required?: true}` and `{op: "constant", to, value}`.
+  "person"|"name"|"roleId", required?: true}` and `{op: "constant", to, value}`.
   Each but `constant` fills only an empty field. `principal` with `required`
   refuses a write that would leave `to` empty (a byline must name someone).
 - **A role pre-assigned by contact email resolves only for a VERIFIED email.**

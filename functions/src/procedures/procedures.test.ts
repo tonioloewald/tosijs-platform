@@ -19,7 +19,7 @@ import { approvalName } from './declaration'
 import { APPLE_ROOT_CA_G3_SHA256, appleRoots, appleVerifier, fingerprintOf, type AppStoreVerifier } from './appstore'
 import { procedureAtoms } from './atoms'
 import { entitlementPath, entitlementWriter } from './entitlement'
-import { accountTokenFor, uidForAccountToken } from '../account-token'
+import { accountTokenFor, personForAccountToken } from '../account-token'
 import { procedureNameOf, runHandler } from './run-endpoint'
 import { purchaseClaims } from './purchase-claim'
 import type { HttpRequest, HttpResponse } from '../http'
@@ -172,12 +172,12 @@ const manifest = (over: Record<string, unknown> = {}, procedure: Record<string, 
     version: '1.0.0',
     collections: {
       'shop:entitlement': {
-        schema: { type: 'object', properties: { uid: { type: 'string' } } },
+        schema: { type: 'object', properties: { person: { type: 'string' } } },
         access: [
           {
             role: ROLES.public,
-            read: { visible: { field: 'uid', op: 'eq', principal: 'uid' } },
-            list: { visible: { field: 'uid', op: 'eq', principal: 'uid' } },
+            read: { visible: { field: 'person', op: 'eq', principal: 'person' } },
+            list: { visible: { field: 'person', op: 'eq', principal: 'person' } },
           },
         ],
       },
@@ -320,7 +320,7 @@ describe('a procedure holds only its capabilities: no core atom that keeps state
     const { AgentVM } = await import('tjs-lang/vm-ast')
     const { PURE_CORE_ATOMS, procedureVmAtoms, isRefusal } = await import('./vm')
     const held = (await import('./install')).heldFor(['shop:appstore', 'shop:entitlements'], manifest().capabilities ?? {})
-    const platform = procedureAtoms(held, { appstore: () => stubVerifier({}), uidForAccountToken: async () => null, entitlements: async () => ({ applied: true }), claims: purchaseClaims(new MemoryStore()) })
+    const platform = procedureAtoms(held, { appstore: () => stubVerifier({}), personForAccountToken: async () => null, person: async () => null, entitlements: async () => ({ applied: true }), claims: purchaseClaims(new MemoryStore(), 'shop') })
     const vm = new AgentVM(procedureVmAtoms(platform))
     const callable = Object.entries(vm.atoms).filter(([, a]) => !isRefusal(a)).map(([k]) => k).sort()
     expect(callable).toEqual([...PURE_CORE_ATOMS, ...Object.keys(platform)].sort())
@@ -493,15 +493,24 @@ describe('appstore: verified with Apple\'s library', () => {
 // --- the entitlement record and the account token ---------------------------
 
 describe('account tokens', () => {
-  test('minted once per account, found again by the token in any case', async () => {
+  test('minted once per person and app, found again by the token in any case', async () => {
     const store = new MemoryStore()
-    const t = await accountTokenFor('uid-ada', store)
+    const t = await accountTokenFor('person-ada', 'shop', store)
     expect(t).toMatch(/^[0-9a-f-]{36}$/)
-    expect(await accountTokenFor('uid-ada', store)).toBe(t)
-    expect(await accountTokenFor('uid-bob', store)).not.toBe(t)
-    expect(await uidForAccountToken(t.toUpperCase(), store)).toBe('uid-ada')
-    expect(await uidForAccountToken('not-a-uuid', store)).toBeNull()
-    expect(await uidForAccountToken('00000000-0000-4000-8000-000000000000', store)).toBeNull()
+    expect(await accountTokenFor('person-ada', 'shop', store)).toBe(t)
+    expect(await accountTokenFor('person-bob', 'shop', store)).not.toBe(t)
+    expect(await personForAccountToken(t.toUpperCase(), 'shop', store)).toBe('person-ada')
+    expect(await personForAccountToken('not-a-uuid', 'shop', store)).toBeNull()
+    expect(await personForAccountToken('00000000-0000-4000-8000-000000000000', 'shop', store)).toBeNull()
+  })
+
+  test("each app has its own, and one app's token names nobody in another (D34)", async () => {
+    const store = new MemoryStore()
+    const shop = await accountTokenFor('person-ada', 'shop', store)
+    const radio = await accountTokenFor('person-ada', 'radio', store)
+    expect(radio).not.toBe(shop)
+    expect(await accountTokenFor('person-ada', 'shop', store)).toBe(shop)
+    expect([await personForAccountToken(radio, 'radio', store), await personForAccountToken(radio, 'shop', store)]).toEqual(['person-ada', null])
   })
 })
 
@@ -592,7 +601,7 @@ async function runHarness({ roles = [] as string[], uid = null as string | null,
     validate: opts,
   }) as { records: { grant: { data: Grant } } }
   await store.set('grant/shop', { ...decided.records.grant.data, status } as unknown as Record<string, unknown>)
-  const token = await accountTokenFor('uid-ada', store)
+  const token = await accountTokenFor('person-ada', 'shop', store)
   const answers = {
     renew: verified({}, { appAccountToken: token }),
     stranger: verified({}, { appAccountToken: '00000000-0000-4000-8000-000000000000' }),
@@ -622,20 +631,22 @@ async function runHarness({ roles = [] as string[], uid = null as string | null,
         held,
         {
           appstore: () => stubVerifier(answers),
-          uidForAccountToken: (t) => uidForAccountToken(t, store),
+          personForAccountToken: (t) => personForAccountToken(t, 'shop', store),
+          // Nobody here has a person until they first claim something.
+          person: async () => as.uid?.replace('uid-', 'person-') ?? null,
           entitlements: failWrites
             ? async () => {
                 throw new Error('the store is down')
               }
             : entitlementWriter(store),
-          claims: purchaseClaims(store),
+          claims: purchaseClaims(store, 'shop'),
           unavailable,
           now: () => '2026-12-06T12:00:00.000Z',
         },
         caller
       ),
   })
-  const row = async (who = 'uid-ada', entitlement = 'cloud') => (await store.get(entitlementPath('shop:entitlement', who, entitlement))).data
+  const row = async (who = 'person-ada', entitlement = 'cloud') => (await store.get(entitlementPath('shop:entitlement', who, entitlement))).data
   const signIn = (who: string | null) => {
     as.uid = who
   }
@@ -650,7 +661,7 @@ describe('a purchase made before sign-in is claimed by the first signed-in calle
     signIn('uid-bob')
     const r = await call(handler, purchase('bought'))
     expect([r.status, r.body]).toEqual([200, { entitlement: 'unlimited', claimed: true, reason: '', applied: true }])
-    expect(await row('uid-bob', 'unlimited')).toMatchObject({ uid: 'uid-bob', originalTransactionId: '500', revokedAt: null })
+    expect(await row('person-bob', 'unlimited')).toMatchObject({ person: 'person-bob', originalTransactionId: '500', revokedAt: null })
 
     // Posting it again is harmless: it is already Bob's, so there is nothing to claim.
     expect((await call(handler, purchase('bought'))).body).toEqual({ entitlement: 'unlimited', claimed: false, reason: '', applied: true })
@@ -659,7 +670,7 @@ describe('a purchase made before sign-in is claimed by the first signed-in calle
     signIn(null)
     const refund = await call(handler, { body: { signedPayload: 'boughtRefund' } })
     expect(refund.body).toEqual({ entitlement: 'unlimited', action: 'revoke', applied: true })
-    expect((await row('uid-bob', 'unlimited')).revokedAt).toBe(new Date(1_815_000_000_000).toISOString())
+    expect((await row('person-bob', 'unlimited')).revokedAt).toBe(new Date(1_815_000_000_000).toISOString())
   })
 
   test("a family member's shared transaction is theirs to claim, whatever token it carries, and its notifications follow them", async () => {
@@ -667,12 +678,12 @@ describe('a purchase made before sign-in is claimed by the first signed-in calle
     signIn('uid-kid')
     const r = await call(handler, purchase('shared'))
     expect(r.body).toEqual({ entitlement: 'unlimited', claimed: true, reason: '', applied: true })
-    expect(await row('uid-kid', 'unlimited')).toMatchObject({ uid: 'uid-kid', originalTransactionId: '600' })
-    expect((await row('uid-ada', 'unlimited'))).toEqual({})
+    expect(await row('person-kid', 'unlimited')).toMatchObject({ person: 'person-kid', originalTransactionId: '600' })
+    expect((await row('person-ada', 'unlimited'))).toEqual({})
     // The purchaser stops sharing: Apple REVOKEs the member's transaction, under its own id.
     signIn(null)
     expect((await call(handler, { body: { signedPayload: 'sharedRevoke' } })).body).toEqual({ entitlement: 'unlimited', action: 'revoke', applied: true })
-    expect((await row('uid-kid', 'unlimited')).revokedAt).not.toBeNull()
+    expect((await row('person-kid', 'unlimited')).revokedAt).not.toBeNull()
   })
 
   test('a refund that lands before the claim is remembered: claiming the pre-refund transaction grants nothing (0.7.0 re-review F1)', async () => {
@@ -681,7 +692,7 @@ describe('a purchase made before sign-in is claimed by the first signed-in calle
     signIn('uid-bob')
     const r = await call(handler, purchase('preRefund'))
     expect(r.body).toEqual({ entitlement: 'unlimited', claimed: true, reason: '', applied: false })
-    expect(await row('uid-bob', 'unlimited')).toMatchObject({ originalTransactionId: '700', revokedAt: new Date(1_805_000_000_000).toISOString() })
+    expect(await row('person-bob', 'unlimited')).toMatchObject({ originalTransactionId: '700', revokedAt: new Date(1_805_000_000_000).toISOString() })
   })
 
   test("a family REVOKE that lands before the member's claim is remembered too (F1)", async () => {
@@ -690,7 +701,7 @@ describe('a purchase made before sign-in is claimed by the first signed-in calle
     signIn('uid-kid')
     const r = await call(handler, purchase('familyPreRevoke'))
     expect(r.body).toMatchObject({ claimed: true, applied: false })
-    expect((await row('uid-kid', 'unlimited')).revokedAt).toBe(new Date(1_809_000_000_000).toISOString())
+    expect((await row('person-kid', 'unlimited')).revokedAt).toBe(new Date(1_809_000_000_000).toISOString())
   })
 
   test("a family copy claimed on the purchaser's own account never revokes the purchaser's own purchase (0.7.0 re-review m3)", async () => {
@@ -700,7 +711,7 @@ describe('a purchase made before sign-in is claimed by the first signed-in calle
     expect((await call(handler, purchase('copyForAda'))).body).toEqual({ entitlement: 'unlimited', claimed: true, reason: '', applied: false })
     signIn(null)
     expect((await call(handler, { body: { signedPayload: 'copyRevoke' } })).body).toEqual({ entitlement: 'unlimited', action: 'revoke', applied: false })
-    expect(await row('uid-ada', 'unlimited')).toMatchObject({ originalTransactionId: '900', revokedAt: null })
+    expect(await row('person-ada', 'unlimited')).toMatchObject({ originalTransactionId: '900', revokedAt: null })
   })
 
   test("the first claim wins: someone else posting the same purchase records it for its owner, never for themselves", async () => {
@@ -710,8 +721,10 @@ describe('a purchase made before sign-in is claimed by the first signed-in calle
     signIn('uid-eve')
     const eve = await call(handler, purchase('bought'))
     expect(eve.body).toEqual({ entitlement: 'unlimited', claimed: false, reason: '', applied: true })
-    expect((await store.get(entitlementPath('shop:entitlement', 'uid-eve', 'unlimited'))).exists).toBe(false)
-    expect((await row('uid-bob', 'unlimited')).uid).toBe('uid-bob')
+    expect((await store.get(entitlementPath('shop:entitlement', 'person-eve', 'unlimited'))).exists).toBe(false)
+    expect((await row('person-bob', 'unlimited')).person).toBe('person-bob')
+    // The claim says whose it is, and in which app.
+    expect((await store.query('system:purchase-claim', { orderBy: '~' })).map((d) => [d.data.person, d.data.app])).toEqual([['person-bob', 'shop']])
   })
 
   test('refused: anonymous, a notification, a purchase with its token', async () => {
@@ -736,17 +749,18 @@ function f({ input, caller }) {
 }`
     const { compileProcedure, runProcedure } = await import('./vm')
     const caps = (await import('./install')).heldFor(['shop:appstore', 'shop:entitlements'], manifest().capabilities ?? {})
-    const adaToken = await accountTokenFor('uid-ada', store)
+    const adaToken = await accountTokenFor('person-ada', 'shop', store)
     const run = async (source: string, p: string) => {
       const out = compileProcedure(source, Object.keys(caps))
       if ('error' in out) throw new Error(out.error)
       const atoms = procedureAtoms(caps, {
         appstore: () => stubVerifier({ renew: verified({}, { appAccountToken: adaToken }), bought: verified({ notificationType: null }, { originalTransactionId: '500' }) }),
-        uidForAccountToken: (t) => uidForAccountToken(t, store),
+        personForAccountToken: (t) => personForAccountToken(t, 'shop', store),
+        person: async () => 'person-bob',
         entitlements: entitlementWriter(store),
-        claims: purchaseClaims(store),
-      }, { uid: 'uid-bob', roles: [] })
-      return (await runProcedure(out.ast, { input: { p }, caller: { uid: 'uid-bob', roles: [] } }, atoms)).result
+        claims: purchaseClaims(store, 'shop'),
+      }, { uid: 'uid-bob', person: null, roles: [] })
+      return (await runProcedure(out.ast, { input: { p }, caller: { uid: 'uid-bob', person: null, roles: [] } }, atoms)).result
     }
     expect(await run(claimNotification, 'bought')).toEqual({ c: { claimed: false, reason: 'not-a-transaction' } })
     expect(await run(tokened, 'renew')).toEqual({ c: { claimed: false, reason: 'has-token' } })
@@ -767,7 +781,7 @@ describe('POST /run', () => {
     const r = await call(handler)
     expect([r.status, r.body]).toEqual([200, { entitlement: 'cloud', action: 'grant', applied: true }])
     expect(await row()).toEqual({
-      uid: 'uid-ada', entitlement: 'cloud', source: 'appstore', environment: 'Production', productId: 'cloud_yearly',
+      person: 'person-ada', entitlement: 'cloud', source: 'appstore', environment: 'Production', productId: 'cloud_yearly',
       originalTransactionId: '100', transactionId: '101', expiresAt: new Date(1_830_000_000_000).toISOString(), revokedAt: null,
       asOf: new Date(1_800_000_000_000).toISOString(), _created: '2026-12-06T12:00:00.000Z', _modified: '2026-12-06T12:00:00.000Z', _by: 'shop:entitlements',
     })

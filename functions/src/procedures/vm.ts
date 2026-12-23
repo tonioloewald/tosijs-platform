@@ -153,7 +153,7 @@ const show = (v: unknown): string => {
 export async function runTest(ast: Ast, decl: ProcedureDeclaration, held: Held, test: ProcedureTest): Promise<string | null> {
   const calls: Record<string, unknown[]> = {}
   const mismatches: string[] = []
-  const caller: ProcedureCaller = { uid: test.caller?.uid ?? null, roles: test.caller?.roles ?? [] }
+  const caller: ProcedureCaller = { uid: test.caller?.uid ?? null, person: test.caller?.person ?? null, roles: test.caller?.roles ?? [] }
   const out = await runProcedure(ast, { input: test.input, caller }, mockAtoms(held, test.given ?? {}, calls, mismatches, caller), {
     fuel: decl.fuel ?? PROCEDURE_DEFAULT_FUEL,
     timeoutMs: 5_000,

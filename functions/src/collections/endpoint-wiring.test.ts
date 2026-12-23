@@ -410,7 +410,8 @@ describe('rejectionStatus — the one refusal-to-status map (0.2.0 review)', () 
     const afterTx = kernel.slice(kernel.indexOf('await store.transaction'))
     // Since D23 the change (before/after) is passed too, for render on store.
     expect(afterTx).toMatch(/results\.committed[\s\S]*config\.afterWrite\(data, userRoles, \{ path: w\.p, before, after: data \}\)/)
-    expect(docsTs).toContain('commitTransactionally(writes, collections, userRoles)')
+    // `stored`: the caller's own paths resolved first (own-path.ts, #5033).
+    expect(docsTs).toContain('commitTransactionally(stored, collections, caller)')
   })
 
   test('/doc commits an immutable or sequenced collection TRANSACTIONALLY (#1184)', () => {
