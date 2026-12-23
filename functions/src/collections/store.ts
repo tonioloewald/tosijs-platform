@@ -264,6 +264,16 @@ export function updateDocumentIf(
 }
 
 /**
+ * A path's `field=value` in its two parts. The value is everything after the
+ * first `=`: cut at a second one, `name=Yesterday=1` found "Yesterday" (and a
+ * write naming it landed there), and nothing called `E=mc2` could be found.
+ */
+export const fieldAndValue = (spec: string): [field: string, value: string] => {
+  const at = spec.indexOf('=')
+  return [spec.slice(0, at), spec.slice(at + 1)]
+}
+
+/**
  * The name a collection's CONFIG is keyed by: its collection segments without
  * the document ids between them (`post/abc/comment` → `post/comment`), as
  * getRef builds it. A sub-collection has one config, whichever parent it is under.
@@ -332,7 +342,7 @@ export class MemoryStore implements Store {
     if (parts.length % 2 !== 0) return new Error(`bad path ${path}`)
     const { collection, id } = MemoryStore.split(path)
     if (!id.includes('=')) return path
-    const [field, value] = id.split('=', 2)
+    const [field, value] = fieldAndValue(id)
     if (!(this.keyFields[configKey(collection)] ?? []).includes(field)) {
       return new Error(`${path} is not allowed; ${field} is not an allowed key`)
     }

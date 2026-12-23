@@ -46,7 +46,7 @@
  */
 import { Database } from 'bun:sqlite'
 
-import { configKey, fieldValue, projectFields, sameValue } from '../../collections/store'
+import { configKey, fieldAndValue, fieldValue, projectFields, sameValue } from '../../collections/store'
 import { assertFits } from '../../collections/document-size'
 import type {
   QueryOptions,
@@ -204,7 +204,7 @@ export class SqliteStore implements Store {
     if (parts.length % 2 !== 0) return new Error(`bad path ${path}`)
     const { collection, id } = split(path)
     if (!id.includes('=')) return path
-    const [field, value] = id.split('=', 2)
+    const [field, value] = fieldAndValue(id)
     const tag = (keys.tagFields?.[configKey(collection)] ?? []).includes(field)
     if (!tag && !(keys.unique?.[configKey(collection)] ?? []).includes(field)) {
       return new Error(`${path} is not allowed; ${field} is not an allowed key`)

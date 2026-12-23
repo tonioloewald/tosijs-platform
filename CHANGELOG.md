@@ -56,6 +56,9 @@ to act as one. **Breaking for hosts: the stored records need a migration, below.
     `ACT_LEVELS` (BETA.md §2).
   - A token approved in the browser carries only roles the approving session
     could use.
+- **`field=value` paths keep the whole value.** It was cut at a second `=`, so
+  `song/name=Yesterday=1` found "Yesterday", a write to it landed there, and
+  nothing named `E=mc2` could be found. Every store had it.
 - **Tables in blog posts** have room around their cells, shaded alternate rows
   and a coloured header, in light and dark. A wide one scrolls by itself.
 - **For code that uses the library:** `UserRoles.userIds` is gone. Set

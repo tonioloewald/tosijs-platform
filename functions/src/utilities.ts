@@ -9,7 +9,7 @@ import { UserRoles } from './collections/roles'
 import { resolvePrincipal } from './collections/principal'
 import { dataStore } from './datastore'
 import { MINTED_AT, mintedBeforeEnd, sessionsEndedAt } from './sessions-ended'
-import { newDocId, type QueryOptions } from './collections/store'
+import { fieldAndValue, newDocId, type QueryOptions } from './collections/store'
 import { isHostingEdge } from './hosting-edges'
 import { clientKey, parseAddress } from './ip-ranges'
 import { hostSettings } from '../shared/host'
@@ -408,7 +408,7 @@ async function getRecord<T extends FirestoreDoc = FirestoreDoc>(
   let id: string | null = selector
   // TODO only allow for uniqueKey in collection
   if (selector.includes('=')) {
-    const [field, value] = selector.split('=')
+    const [field, value] = fieldAndValue(selector)
     const [record] = await getRecords<T>(collectionName, field, '==', value, 1)
     id = record ? record._id ?? null : null
   }

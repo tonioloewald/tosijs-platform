@@ -22,6 +22,7 @@ import { hostFirestore } from './app'
 import { FieldPath } from 'firebase-admin/firestore'
 
 import type { Store, StoredDoc, QueryOptions, Tx } from '../../collections/store'
+import { fieldAndValue } from '../../collections/store'
 import { physicalPath } from '../../collections/namespace'
 import { asDocumentTooLarge, assertFits, assertValuesFit } from '../../collections/document-size'
 import type { CollectionMap } from '../../collections/access'
@@ -331,7 +332,7 @@ const getRef = async (
     } else if (!docSpecifier.includes('=')) {
       ref = ref.collection(collection).doc(docSpecifier)
     } else {
-      const [field, value] = docSpecifier.split('=', 2)
+      const [field, value] = fieldAndValue(docSpecifier)
       const config = collections[collectionStack.join('/')]
       const isUnique = config?.unique?.includes(field)
       const isTagField = config?.tagFields?.includes(field)

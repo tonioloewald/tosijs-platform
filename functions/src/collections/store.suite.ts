@@ -187,6 +187,22 @@ export function storeConformance(
       )
 
       test(
+        'the value is all of what follows the first "=" (#5071)',
+        async () => {
+          const c = fresh('song')
+          const store = await harness.make(
+            { [`${c}/a`]: { name: 'Yesterday', tags: ['slow'] }, [`${c}/b`]: { name: 'E=mc2', tags: ['a=b'] } },
+            { unique: { [c]: ['name'] }, tagFields: { [c]: ['tags'] } }
+          )
+          expect(await store.resolve(`${c}/name=E=mc2`)).toBe(`${c}/b`)
+          expect(await store.resolve(`${c}/tags=a=b`)).toBe(`${c}/b`)
+          expect(await store.resolve(`${c}/name=Yesterday=1`)).toBeInstanceOf(Error)
+          expect(await store.resolve(`${c}/tags=slow=1`)).toBeInstanceOf(Error)
+        },
+        timeout
+      )
+
+      test(
         'field=value finds the document by a tag field (array-contains)',
         async () => {
           const c = fresh('page')

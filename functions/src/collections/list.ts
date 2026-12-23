@@ -8,7 +8,7 @@
  * Only fetching pages is the adapter's.
  */
 
-import type { Store, QueryOptions } from './store'
+import { fieldAndValue, type Store, type QueryOptions } from './store'
 import { collectionPath, type CollectionMap } from './access'
 
 /** Hard bound on how many documents a filtered list will scan (see `listRecords`). */
@@ -46,7 +46,7 @@ export async function resolveListPath(
     if (spec === undefined) return { collection: here, where: {} }
 
     if (!parts.length && spec.includes('=')) {
-      const [field, value] = spec.split('=', 2)
+      const [field, value] = fieldAndValue(spec)
       const config = collections[stack.join('/')]
       if (config?.tagFields?.includes(field)) {
         return { collection: here, where: { arrayContains: { field, value } } }
