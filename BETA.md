@@ -912,6 +912,11 @@ await post({ action: 'approve', key })   // → { approved: true }; or { code: "
   else, and on that device they are an ordinary listener: no answer there
   mentions the role, and a token approved from it carries none. To use a role on
   that device, sign in there yourself.
+- **It stays a paired sign-in for good,** even if it is given an address or a
+  password later (Firebase lets any session do that to its own user). That
+  address then signs in to the same person, still with no role. So changing an
+  address from a paired device adds one: the person's own address goes on
+  working. Offer that change only where they signed in themselves.
 - **Its Auth user has no address and no provider.** Leave Identity Platform's
   automatic clean-up of anonymous users off on a host that uses pairing:
   Firebase doesn't say whether it counts such a user as anonymous.

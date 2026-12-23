@@ -105,6 +105,8 @@ export function personFields(collection) {
  * - `deployed`: whether the code that reads persons is what the host runs;
  * - `counts`, by kind, for the summary;
  * - `problems`: what a person must settle first; `notes`: what they should know.
+ *   Neither says whose anything is: counts and collections only;
+ * - `endedSince`: the persons one of the notes counts, by id, for when it matters.
  */
 export function planPersons({ docs, installs }, { root, startedAt, newId }) {
   const now = startedAt
@@ -299,13 +301,15 @@ export function planPersons({ docs, installs }, { root, startedAt, newId }) {
   }
 
   // --- deleted by the old code after the copy -------------------------------------------
+  let endedSince = []
   if (marker && !finished) {
     const ended = [...all(ENDED)].filter(([uid, doc]) => personOf.has(uid) && !made.has(uid) && Date.parse(doc.updateTime) > since).map(([uid]) => uid)
     const missing = ended.filter((uid) => done.size && ![...done].some((c) => all(c).has(uid)) && [...done].some((c) => all(c).has(personOf.get(uid))))
+    endedSince = missing.map((uid) => personOf.get(uid))
     if (missing.length) {
       notes.push(
         `${missing.length} person(s) ended every session since the first run, and only the copy of their document is left. ` +
-          `If they deleted their account while the old code served, their copies must go too: ${missing.map((uid) => personOf.get(uid)).join(', ')}`
+          'If they deleted their account while the old code served, their copies must go too: --who lists their person ids'
       )
     }
   }
@@ -331,6 +335,7 @@ export function planPersons({ docs, installs }, { root, startedAt, newId }) {
     counts,
     problems,
     notes,
+    endedSince,
     persons: persons.size,
     deployed: text(all(HOST).get(DEPLOYED.doc)?.fields, 'data') === DEPLOYED.data,
     unmigratedRoles: rolesByUidAlone,

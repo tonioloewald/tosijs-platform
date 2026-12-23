@@ -24,7 +24,8 @@
  * ## Safety
  *
  *   - DRY RUN by default; `--apply` writes, and production also needs `--production`.
- *   - Prints counts, not whose anything is.
+ *   - Prints counts, not whose anything is. `--who` adds the person ids one note
+ *     counts, for the one case where somebody has to act on them.
  *   - Refuses a host that is neither this repo's production nor a marked one
  *     (the rule deploy.js uses).
  *   - `--finish` refuses while anything is left to migrate, or before the code
@@ -74,6 +75,7 @@ say(n.claims, 'purchase claim(s)')
 say(n.tokens, 'account token(s)')
 say(n.deleted, 'account(s) deleted since the first run: not carried over')
 for (const note of first.notes) console.log(`\n   note: ${note}`)
+if (has('who')) for (const id of first.endedSince) console.log(`         ${id}`)
 for (const problem of first.problems) console.log(`\n   PROBLEM: ${problem}`)
 const [left, toFinish] = [writesIn(first.migrate), writesIn(first.finish)]
 
@@ -87,6 +89,9 @@ if (first.problems.length) {
   process.exit(1)
 }
 
+/** Firestore's errors name the document; its collection is enough here. */
+const unnamed = (message) => message.replace(/(documents\/[^/\s"]+)\/[^\s"]+/g, '$1/…')
+
 /** Commit in order; a failure stops there, and running again picks up from it. */
 async function apply(commits) {
   let written = 0
@@ -94,7 +99,7 @@ async function apply(commits) {
     try {
       await client.commit(writes)
     } catch (e) {
-      console.error(`\nSTOPPED after ${written} write(s); this commit wrote nothing. Running it again is safe.\n${e.message}`)
+      console.error(`\nSTOPPED after ${written} write(s); this commit wrote nothing. Running it again is safe.\n${unnamed(e.message)}`)
       process.exit(1)
     }
     written += writes.length

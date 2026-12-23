@@ -364,6 +364,22 @@ describe('migrating to persons: what must not come back or go wrong', () => {
     expect((await now.store.get('radio:list/l1')).data).toEqual({ title: 'renamed', readers: [(await now.signIn(ADA)).person, (await now.signIn(BOB)).person] })
   })
 
+  test('an account the old code deleted after the copy is reported as a count; whose it is only when asked', async () => {
+    const client = new FakeFirestore()
+    await put(client, appHost())
+    await run(client)
+    client.catchUp()
+    const { person } = await (await asNow(client)).signIn(BOB)
+    // What 0.8's delete-account does: the old document goes, and the end is recorded.
+    await client.commit([{ delete: `${client.root}/radio:library/${BOB}` }])
+    await put(client, { [`system:sessions-ended/${BOB}`]: { at: Date.now() } })
+    const again = await plan(client)
+    expect(again.endedSince).toEqual([person])
+    expect(again.notes.join('\n')).toContain('1 person(s) ended every session since the first run')
+    // Nothing the script prints by itself says who (the owner, 2026-12-23).
+    for (const name of [person as string, BOB, ADA, CONF]) expect(JSON.stringify([again.notes, again.problems, again.counts])).not.toContain(name)
+  })
+
   test('a site that sells nothing: its owner becomes a person, its visitors’ account tokens make nobody, and finishing removes them', async () => {
     const client = new FakeFirestore()
     await put(client, {
