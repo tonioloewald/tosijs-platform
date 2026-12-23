@@ -33,6 +33,8 @@ to act as one. **Breaking for hosts: the stored records need a migration, below.
   cover every way the person signs in.
 - **A role needs at least a basic sign-in** (#5030, #5063), and a token approved
   in the browser carries only roles the approving session could use.
+- **Tables in blog posts** have room around their cells, shaded alternate rows
+  and a coloured header, in light and dark. A wide one scrolls by itself.
 - **For code that uses the library:** `UserRoles.userIds` is gone. Set
   `principal: { uid }` for who wrote, and `person` for whose rows they reach.
   The identity port's `tokenFor` is replaced by `pairDevice`.

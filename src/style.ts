@@ -112,6 +112,72 @@ const codeVars = {
   _codeBg: BRAND_COLOR.darken(0.75).saturate(0.5).html,
 }
 
+/**
+ * A table in a post. One that sets its own background (a 2009 layout table) is
+ * left as its author made it.
+ *
+ * A header row is a `<thead>`'s (what Markdown makes) or, in older posts, which
+ * have no `<thead>`, a first row with a `<th>` in it or any row of nothing else.
+ * A `<th>` in another row heads that row.
+ */
+const POST_TABLE = 'xin-blog-post table:not([style*="background"])'
+const inTable = (...selectors: string[]) =>
+  selectors.map((selector) => `${POST_TABLE} ${selector}`).join(', ')
+const HEADER_ROWS = [
+  'thead tr',
+  'tr:first-child:has(> th)',
+  'tr:not(:has(> td))',
+]
+
+const tableRules: XinStyleSheet = {
+  // `block`, so a table wider than a phone scrolls by itself.
+  [POST_TABLE]: {
+    display: 'block',
+    width: 'max-content',
+    maxWidth: '100%',
+    overflowX: 'auto',
+    margin: `${vars.pad} 0 ${vars.pad150}`,
+    borderCollapse: 'collapse',
+    borderRadius: vars.roundedRadius,
+    boxShadow: vars.lightBorderShadow,
+    fontSize: '90%',
+    lineHeight: '1.5',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  [inTable('td', 'th')]: {
+    padding: `${vars.pad50} ${vars.pad}`,
+    border: 0,
+    verticalAlign: 'top',
+  },
+  // An `align` in the post (Markdown's `---:`) still decides.
+  [inTable('th:not([align])')]: {
+    textAlign: 'left',
+  },
+  [inTable('th')]: {
+    color: vars.brandColor,
+    fontWeight: '600',
+  },
+  [inTable('tr + tr')]: {
+    borderTop: vars.lightBorder,
+  },
+  // `:where`, so a header row outranks it wherever it falls.
+  [inTable('tr:where(:nth-child(even))')]: {
+    background: vars.paleBrandColor,
+  },
+  [inTable(...HEADER_ROWS)]: {
+    background: vars.brandColor,
+  },
+  [inTable(...HEADER_ROWS.map((row) => `${row} > *`))]: {
+    color: vars.brandTextColor,
+    verticalAlign: 'bottom',
+  },
+  // Over a colour the post gives a word, which was chosen for a white page: a
+  // 2011 one is green, and so is the header.
+  [inTable(...HEADER_ROWS.map((row) => `${row} > * *`))]: {
+    color: 'inherit !important',
+  },
+}
+
 const rules: XinStyleSheet = {
   '@import': FONTS_URL,
 
@@ -323,6 +389,7 @@ const rules: XinStyleSheet = {
     overflowX: 'auto',
     borderRadius: vars.spacing25,
   },
+  ...tableRules,
   // CodeMirror 6 (<tosi-code>, since tosijs-ui 1.7) takes its text colour from
   // --text-color, not --code-color — so on the dark --code-bg the page's dark
   // --text-color renders dark-on-dark (the editor looks blank/broken in light
