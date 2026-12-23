@@ -34,6 +34,8 @@ import fs from 'fs'
 import path from 'path'
 import * as lib from './sandbox-lib.js'
 import { moduleGraph, fetchModule } from './module-graph.js'
+import { firestoreRest, string } from './firestore-rest.js'
+import { DEPLOYED, deployRefusal, loadHost, planPersons } from './persons-lib.js'
 
 const { has, val } = lib.parseArgs(process.argv)
 const alias = val('alias') ?? 'default'
@@ -130,6 +132,28 @@ const platformOnly = has('platform') || settings.shared || settings.site === 'no
       `\nRefusing to deploy to ${projectId}: its posts are still in \`post\`, and this code reads \`blog:post\` (D28).\n` +
         '  Install the blog manifest 1.1.0 and run scripts/migrate-blog-collections.js first.\n' +
         '  To deploy anyway: --allow-unmigrated-blog\n'
+    )
+    process.exit(1)
+  }
+}
+
+// ── do this host's records name persons? ─────────────────────────────────────
+// Since 0.9.0 roles and rows belong to persons (D34). This code, deployed to a
+// host whose records still name sign-ins, gives nobody their roles or their
+// data, so it waits for scripts/migrate-persons.js. Reads only.
+const store = firestoreRest({ projectId, database: settings.database, token: lib.token })
+{
+  let refusal
+  try {
+    refusal = deployRefusal(planPersons(await loadHost(store), { root: store.root, startedAt: new Date().toJSON(), newId: () => 'planned' }))
+  } catch (e) {
+    refusal = `cannot read its records (${e.message})`
+  }
+  if (refusal && !has('allow-unmigrated-persons')) {
+    console.error(
+      `\nRefusing to deploy to ${projectId}: ${refusal}.\n` +
+        `  Run scripts/migrate-persons.js --alias ${alias} first (its header has the order).\n` +
+        '  To deploy anyway: --allow-unmigrated-persons\n'
     )
     process.exit(1)
   }
@@ -276,4 +300,7 @@ if (problems.length) {
   console.error(`\n${problems.length} problem(s):\n  ${problems.join('\n  ')}\n`)
   process.exit(1)
 }
+// What the deployed code reads, so migrate-persons.js knows when the records
+// only the code before it read may go. Only a deploy that checked out says so.
+await store.commit([{ update: { name: `${store.root}/${DEPLOYED.collection}/${DEPLOYED.doc}`, fields: { data: string(DEPLOYED.data), at: string(new Date().toJSON()) } } }])
 console.log('\nDeployed and checked.\n')

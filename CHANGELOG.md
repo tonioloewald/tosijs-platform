@@ -2,6 +2,71 @@
 
 # Changelog
 
+## Unreleased: 0.9.0
+
+**A person is not a sign-in** (D34, #5007). The platform took a Firebase uid to
+be the person, so a site's owner couldn't delete their library in an app on the
+same host, and one person who signed in two ways had two libraries. Now roles,
+rows, purchases and account tokens belong to a person, and a sign-in is a way
+to act as one. **Breaking for hosts: the stored records need a migration, below.**
+
+- **Roles name persons** (#5032). A role document lists `persons`, not
+  `userIds`. One that names an address and nobody is an invitation: the first
+  sign-in that proves the address accepts it, once, and from then on the
+  address alone grants nothing.
+- **Rows belong to persons** (#5033).
+  - In a rule's `principal` and a derive's `field`, `"uid"` is now the older
+    spelling of `"person"`, so an installed manifest needs no new version for it.
+  - The field a collection's `account` names is filled by the host with the
+    writer's person. Naming anyone else is refused, and it never changes.
+  - `<collection>/@me` is the document whose id is the caller's person's, on
+    `/doc` and in `/docs` batches. In a collection whose rules pin ids to the
+    caller, the caller's own uid means the same, so apps built before this keep
+    working.
+- **Purchases belong to persons** (#5033). Entitlement rows are
+  `<collection>/<person>_<entitlement>` and say `person`, not `uid`. The account
+  token is one per person and app: `GET /user?app=<name>`. Without `app` there
+  is none. Procedures get `caller: { uid, person, roles }`.
+- **A paired device is a sign-in of its own** (D33, #5063). It reaches what its
+  person holds and carries no role, so someone who holds a role may approve one
+  now. A paired device can't approve another. `end-all` and `delete-account`
+  cover every way the person signs in.
+- **A role needs at least a basic sign-in** (#5030, #5063), and a token approved
+  in the browser carries only roles the approving session could use.
+- **For code that uses the library:** `UserRoles.userIds` is gone. Set
+  `principal: { uid }` for who wrote, and `person` for whose rows they reach.
+  The identity port's `tokenFor` is replaced by `pairDevice`.
+
+### Upgrading a host
+
+`scripts/migrate-persons.js` moves the stored records. Each step is a dry run
+until you add `--apply` (and `--production` for this repo's own host). It
+prints counts, not whose anything is.
+
+1. **`bun run backup`.** The last step deletes, and this is the way back.
+2. **`bun scripts/migrate-persons.js --alias <alias> --apply`.** It only adds and
+   copies, so the code now running goes on working. The exception is a row that
+   names somebody in a field other than its id: it changes in place and stops
+   matching until the deploy. The dry run says how many there are.
+3. **`bun scripts/seed-registry.js --alias <alias> --apply`,** for a host that
+   serves the platform's rules from the registry: the role schema names persons.
+4. **`bun run deploy`, straight after.** It refuses a host that isn't migrated.
+5. **Run step 2 again.** It carries over what the old code wrote in between.
+6. **When the deployed host checks out,** run it with `--finish --apply`. That
+   removes `userIds`, `uid` and the documents that were copied. Don't leave it
+   undone: an old copy is somebody's data that deleting their account no longer
+   finds. Until this step, going back is deploying the previous version.
+
+- **An app with entitlements** needs a manifest version whose rules on that
+  collection compare `person`: `{"field": "person", "op": "eq", "principal":
+  "person"}`. The dry run names the collections.
+- **Who signs in how:** a role needs a Google, Apple, Microsoft or GitHub
+  sign-in, an email link, a password, a phone or an emailed code. Any other
+  provider holds no role here.
+- **Sessions carry on.** One started by an emailed code or a pairing before the
+  upgrade counts as paired: it keeps what its person holds, and has no role
+  until they sign in again.
+
 ## 0.8.2 — 2026-12-09
 
 **Refusals and failures in five endpoints no longer expose the rules** (D35,

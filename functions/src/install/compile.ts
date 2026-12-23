@@ -79,13 +79,13 @@ export const ID_FIELD = '_id'
  */
 export const isPersonWord = (word: unknown): boolean => word === 'person' || word === 'uid'
 
-/** Does any rule in `access` compare a field to the caller's person, the field passing `test`? */
-function comparesPerson(access: unknown, test: (field: string) => boolean): boolean {
-  if (Array.isArray(access)) return access.some((node) => comparesPerson(node, test))
-  if (access === null || typeof access !== 'object') return false
+/** Every comparison of a field with the caller's person, anywhere in `access`. */
+export function personRules(access: unknown): Array<{ field: string; op: unknown }> {
+  if (Array.isArray(access)) return access.flatMap(personRules)
+  if (access === null || typeof access !== 'object') return []
   const o = access as Record<string, unknown>
-  if (isPersonWord(o.principal) && typeof o.field === 'string' && test(o.field)) return true
-  return Object.values(o).some((node) => comparesPerson(node, test))
+  if (isPersonWord(o.principal) && typeof o.field === 'string') return [{ field: o.field, op: o.op }]
+  return Object.values(o).flatMap(personRules)
 }
 
 /**
@@ -98,12 +98,12 @@ export function namesPerson(collection: { account?: unknown; derive?: unknown; a
   if (typeof collection.account === 'string') return true
   const derives = Array.isArray(collection.derive) ? collection.derive : []
   if (derives.some((op) => (op as { op?: unknown })?.op === 'principal' && isPersonWord((op as { field?: unknown }).field))) return true
-  return comparesPerson(collection.access, () => true)
+  return personRules(collection.access).length > 0
 }
 
 /** Does a rule pin this collection's document ids to the caller's person (#4790)? */
 export const pinsIdToPerson = (collection: { access?: unknown }): boolean =>
-  comparesPerson(collection.access, (field) => field === ID_FIELD)
+  personRules(collection.access).some(({ field }) => field === ID_FIELD)
 
 function fieldOf(row: Record<string, unknown> | undefined, field: string): unknown {
   if (field !== ID_FIELD) return row?.[field]

@@ -309,6 +309,8 @@ describe('the one host rule (0.6.0 re-review MB)', () => {
     'scripts/kill-ports.js': 'local processes only',
     'scripts/module-graph.js': 'reads a deployed site',
     'scripts/verify-rooms.ts': 'the rooms host, not a Firebase project',
+    'scripts/firestore-rest.js': 'a client for scripts that call the guard themselves: calling its commit( is a write here',
+    'scripts/persons-lib.js': 'plans writes (its .delete is a field and .set a Map); reads through the client it is given',
   }
   const WRITES = /resetCommand\(|firestore:delete|'(PATCH|POST|DELETE)'|method: '(PATCH|POST|DELETE)'|\.(set|update|delete|create|commit)\(|setCustomUserClaims|:commit|:batchWrite|deploy -P|fsq\(/
   const GUARD = /assertHost\(|assertProbeAllowed\(|preDeployRefusals\(/
