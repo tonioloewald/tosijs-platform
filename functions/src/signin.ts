@@ -51,16 +51,16 @@
  *
  * Deleting an account (#4982, App Review 5.1.1(v)):
  *
- *   POST /signin { action: "delete-account", confirm: true }  → { deleted: true }   (signed in)
+ *   POST /signin { action: "delete-account", confirm: true, app? }  → { deleted: true }   (signed in)
  *
- * It ends every session of the person first (so no other device writes
- * meanwhile), deletes and releases what they hold (account-delete.ts), then
- * deletes their sign-ins, and with the last the person. A person only. One
- * holding a role on the host keeps what gives the role, their role document,
- * person and sign-ins, and loses everything else (the owner, #4982: "delete everything except the
- * stuff that gives me roles"). The answer is { deleted: true } either way: an
- * answer never says an account holds a role (D35, #5061); the log does.
- * If it fails partway, signing in again and deleting again finishes it.
+ * It removes what one app (one installed manifest) keeps for the caller's
+ * person, and touches no other app's records, no role and no session (D34,
+ * #5034). `app` names it, and may be left out on a host with one. A person who
+ * holds nothing else here goes too, with every way they sign in: their
+ * sessions end first, so no other device writes meanwhile. A person only,
+ * never an agent's token. The answer is { deleted: true } whatever stayed: an
+ * answer never says an account holds a role (D35, #5061); the log does. If it
+ * fails partway, asking again finishes it.
  */
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'crypto'
 import type { Handler } from './http'
@@ -71,14 +71,15 @@ import { getUserRoles, optionsResponse, overRateLimit } from './utilities'
 import { signInOf, type UserRoles } from './collections/roles'
 import { rolesOfSignIn } from './collections/principal'
 import { atLeast } from './auth/sign-in-level'
-import { deleteAccountData } from './account-delete'
-import { addPairedSignIn, forgetSignIn, personOf, signInsOf } from './persons'
+import { appsWithHoldings, deleteFromApp, deleteHoldings, holdsIn } from './account-delete'
+import { addPairedSignIn, forgetSignIn, isSpareSignIn, personOf, signInsOf } from './persons'
 import { MINTED_AT, SESSIONS_ENDED_COLLECTION, recordSessionsEnded } from './sessions-ended'
 import {
   PAIRING_TTL_MS,
   approvePairing,
   createPairing,
   deviceOf,
+  forgetAccountPairings,
   forgetPairing,
   inspectPairing,
   keyOf,
@@ -437,6 +438,87 @@ function signinPairing(deps: SigninDeps) {
     else fail(res, 410, 'refused', 'that sign-in expired or was used: start again on the other device')
   }
 
+  /**
+   * Delete the caller's account in one app (D34, #5034): what that app keeps
+   * for their person. The person and their sign-ins go with it only when they
+   * hold nothing else here, and only then do their sessions end.
+   *
+   * "Else" is another installed app's holdings, or a role document. A role
+   * the caller can't see (this sign-in is too weak for it) must not show by
+   * what happens next (D35), so to that caller it goes as for anyone with
+   * nothing left: their own sign-in ends, and is removed, while the person,
+   * the role and the ways in that carry it stay. The log has which it was.
+   */
+  const deleteAccount = async (
+    res: Parameters<Handler>[1],
+    { uid, who, app, provider }: { uid: string; who: UserRoles; app: unknown; provider: Required<Pick<IdentityProvider, 'deleteUser' | 'endSessions'>> }
+  ): Promise<void> => {
+    const store = deps.store
+    const apps = await appsWithHoldings(store)
+    const live = apps.filter((a) => a.live)
+    // The podcast app's 1.0 names none, and there is one to mean.
+    const named = app === undefined ? (live.length === 1 ? live[0] : undefined) : live.find((a) => a.app === app)
+    if (!named && (app !== undefined || live.length > 1)) {
+      fail(res, 400, 'bad-request', app === undefined ? 'app: which app to delete the account in' : 'app: no app by that name keeps accounts here')
+      return
+    }
+    const person = who.person
+    const { held } = await rolesOfSignIn(store, uid)
+    const hasRole = held._id !== undefined
+    // Withheld whole, their role document shows in no answer of this caller's (principal.ts).
+    const roleShows = who._id !== undefined
+    let elsewhere = false
+    if (person) for (const other of live) elsewhere ||= other !== named && (await holdsIn(store, person, other))
+    /** Does anything the caller may know of outlast this app? */
+    const stays = elsewhere || (hasRole && roleShows)
+
+    // Ended first, so no other device writes meanwhile. The records of the end
+    // are kept after the account is gone: exchanging a custom token for a
+    // deleted uid would make the account again (sessions-ended.ts).
+    let ended: string[] = []
+    if (!stays && !hasRole) ended = await endEverySession(provider.endSessions, uid)
+    else if (!stays) {
+      await provider.endSessions(uid)
+      await recordSessionsEnded(store, uid, (deps.now ?? Date.now)())
+      ended = [uid]
+    }
+
+    let rows = 0
+    try {
+      if (person) rows = !stays && !hasRole ? await deleteHoldings(store, person) : named ? await deleteFromApp(store, person, named) : 0
+      for (const signIn of ended) await forgetAccountPairings(store, signIn)
+    } catch (e) {
+      log.error(`signin: deleting account ${uid} stopped partway (${e instanceof Error ? e.message : typeof e})`)
+      fail(res, 500, 'internal', `part of the account was deleted; ${stays ? '' : 'sign in again and '}delete it again to finish`)
+      return
+    }
+
+    if (stays) {
+      log.info(`signin: account ${uid}'s records in ${named?.app ?? 'no app'} deleted (${rows} rows); the person holds ${hasRole ? 'a role' : 'something'} here still`)
+    } else if (hasRole) {
+      // Never the last way in that isn't a paired device: the role would be out of reach.
+      const removable = await isSpareSignIn(store, uid)
+      if (removable) {
+        await provider.deleteUser(uid)
+        await forgetSignIn(store, uid)
+      }
+      log.info(`signin: account ${uid}'s records deleted (${rows} rows); its person holds a role this sign-in can't use, so they stay${removable ? ', without it' : ''}`)
+    } else if ((await rolesOfSignIn(store, uid)).held._id !== undefined) {
+      // Given a role while this ran: the person stays for it.
+      log.info(`signin: account ${uid}'s records deleted (${rows} rows); its person was given a role meanwhile, so they stay`)
+    } else {
+      // The caller's own last, so a run that stops partway can be asked again.
+      // Each takes its record with it, and the last one the person (#5031).
+      for (const signIn of ended) {
+        await provider.deleteUser(signIn)
+        await forgetSignIn(store, signIn)
+      }
+      log.info(`signin: account ${uid} deleted (${rows} rows, ${ended.length} sign-ins)`)
+    }
+    // One answer whatever stayed (#5061).
+    res.status(200).json({ deleted: true })
+  }
+
   return async (req: Parameters<Handler>[0], res: Parameters<Handler>[1], action: string, who: UserRoles): Promise<void> => {
     const provider = deps.identity()
     const body = (req.body ?? {}) as Record<string, unknown>
@@ -452,39 +534,7 @@ function signinPairing(deps: SigninDeps) {
       }
       const uid = signedIn(who, res)
       if (!uid) return
-      // What gives a role stays (the role document, and the person and sign-ins
-      // it is reached by), so a host never loses its owner this way; everything
-      // else goes. Asked of what the person HOLDS, not of what this request can
-      // use: a paired sign-in carries no role, and must not delete the sign-ins
-      // that do.
-      const { held } = await rolesOfSignIn(deps.store, uid)
-      const keepsRoles = held.roles.some((r) => r !== 'public')
-      // The records of the end are kept after the account is gone: exchanging a
-      // custom token for a deleted uid would make the account again
-      // (sessions-ended.ts).
-      const signIns = await endEverySession(provider.endSessions, uid)
-      let rows: number
-      try {
-        rows = await deleteAccountData(deps.store, { person: who.person, signIns })
-      } catch (e) {
-        log.error(`signin: deleting account ${uid} stopped partway (${e instanceof Error ? e.message : typeof e})`)
-        fail(res, 500, 'internal', 'part of the account was deleted; sign in again and delete it again to finish')
-        return
-      }
-      if (keepsRoles) {
-        log.info(`signin: account ${uid}'s records deleted (${rows} rows); its roles and sign-ins kept`)
-        // The same answer as any deletion: naming the role would point at the account (#5061).
-        res.status(200).json({ deleted: true })
-        return
-      }
-      // The caller's own last, so a run that stops partway can be asked again.
-      // Each takes its record with it, and the last one the person (#5031).
-      for (const signIn of signIns) {
-        await provider.deleteUser(signIn)
-        await forgetSignIn(deps.store, signIn)
-      }
-      log.info(`signin: account ${uid} deleted (${rows} rows, ${signIns.length} sign-ins)`)
-      res.status(200).json({ deleted: true })
+      await deleteAccount(res, { uid, who, app: body.app, provider: provider as Required<Pick<IdentityProvider, 'deleteUser' | 'endSessions'>> })
       return
     }
 

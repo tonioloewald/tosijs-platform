@@ -22,7 +22,7 @@ import { ownPath } from './own-path'
 import { accountTokenFor, personForAccountToken } from './account-token'
 import { claimPath, purchaseClaims } from './procedures/purchase-claim'
 import { entitlementPath, entitlementWriter } from './procedures/entitlement'
-import { deleteAccountData } from './account-delete'
+import { appsWithHoldings, deleteFromApp, holdsIn } from './account-delete'
 
 export type PersonStore = Pick<Store, 'get' | 'set' | 'delete' | 'query' | 'transaction'>
 
@@ -251,8 +251,12 @@ export function personsConformance(name: string, make: () => Promise<PersonStore
         const web = await asking(store, google('web', `${uid('web')}@example.invalid`))
         expect((await ownPath(store, `${library}/@me`, collections[library], web, { write: false }))?.path).toBe(own.path)
 
-        expect(await deleteAccountData(store, { person, signIns: [uid('phone'), uid('web')] })).toBe(2)
-        for (const gone of [own.path, entitlementPath(entitlement, person, 'pro'), `system:account/${person}`, `system:account-token/${token}`]) {
+        const mineHere = (await appsWithHoldings(store)).find((a) => a.app === app)
+        if (!mineHere) throw new Error('the app keeps something for people')
+        expect(await holdsIn(store, person, mineHere)).toBe(true)
+        expect(await deleteFromApp(store, person, mineHere)).toBe(2)
+        expect(await holdsIn(store, person, mineHere)).toBe(false)
+        for (const gone of [own.path, entitlementPath(entitlement, person, 'pro'), `system:account-token/${token}`]) {
           expect([gone, (await store.get(gone)).exists]).toEqual([gone, false])
         }
         expect(await purchaseClaims(store, app).owner(at)).toBeNull()

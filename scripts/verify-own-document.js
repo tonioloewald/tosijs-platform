@@ -13,6 +13,9 @@
  * paired device. The collection's manifest must be installed there; its rows
  * hold `owner`, `library` and `saved`.
  *
+ * And someone who holds a role on the host: deleting their account in the app
+ * takes the library and nothing else (#5034).
+ *
  * It runs migrate-persons.js on the sandbox, which moves anything else waiting
  * there as well.
  */
@@ -133,6 +136,20 @@ try {
   ok('takes the library, both sign-ins and the person', !(await stored(`${collection}/${person}`)) && !(await personOf(fresh.uid)) && !(await personOf(paired.uid)) && !(await stored(`system:person/${person}`)))
   ok('and the other account is untouched', (await old.read()) === 'still here')
   await signin({ action: 'delete-account', confirm: true }, old.idToken)
+
+  // --- someone who also runs the site (#5034) -----------------------------------------
+  const out = bun('sandbox-token.js', '--role siteowner --grant owner,author --export')
+  const [siteToken, siteRole] = ['ID_TOKEN', 'ROLE_DOC'].map((k) => out.match(new RegExp(`SANDBOX_${k}=(\\S+)`))[1])
+  try {
+    const site = phone(siteToken)
+    const roles = async () => (await (await fetch(`${base}/user`, { headers: { Authorization: `Bearer ${siteToken}` } })).json()).roles
+    ok("the site's owner keeps a library here too", (await site.create("the owner's")) === 200 && (await site.read()) === "the owner's")
+    ok('deleting it in the app, naming no app', (await signin({ action: 'delete-account', confirm: true }, siteToken)).json?.deleted === true)
+    ok('takes the library', (await site.read()) === 404)
+    ok('and leaves them signed in, as the owner', String((await roles())?.sort()) === 'author,owner', await roles())
+  } finally {
+    await lib.api('DELETE', `${documents}/${siteRole}`)
+  }
 } catch (e) {
   ok('the run finished', false, e.message)
 }

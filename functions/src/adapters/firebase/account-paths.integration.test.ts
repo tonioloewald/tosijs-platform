@@ -11,7 +11,7 @@
 import { test, expect, beforeAll, afterAll } from 'bun:test'
 import { firestoreStoreFor } from './firestore-store'
 import type { CollectionMap } from '../../collections/access'
-import { deleteAccountData } from '../../account-delete'
+import { deleteHoldings } from '../../account-delete'
 import { approvePairing, createPairing, forgetAccountPairings, redeemPairing } from '../../pairing'
 
 const HOST = process.env.FIRESTORE_EMULATOR_HOST ?? ''
@@ -53,7 +53,7 @@ if (!running) {
     await store.set('system:account/person-a', { tokens: { shop: TOKEN } })
     await store.set(`system:account-token/${TOKEN}`, { person: 'person-a', app: 'shop' })
     await store.set('system:purchase-claim/appstore-production-1', { person: 'person-a', app: 'shop', at: 'x', revoked: { pro: { revokedAt: 'r', asOf: 'r' } } })
-    expect(await deleteAccountData(store, { person: 'person-a', signIns: ['uid-a'] })).toBeGreaterThanOrEqual(2)
+    expect(await deleteHoldings(store, 'person-a')).toBeGreaterThanOrEqual(2)
     for (const gone of ['shop:library/a1', 'shop:ent/person-a_pro', 'system:account/person-a', `system:account-token/${TOKEN}`]) expect((await store.get(gone)).exists).toBe(false)
     expect((await store.get('shop:library/b1')).exists).toBe(true)
     const claim = (await store.get('system:purchase-claim/appstore-production-1')).data

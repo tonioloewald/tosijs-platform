@@ -29,8 +29,13 @@ to act as one. **Breaking for hosts: the stored records need a migration, below.
   is none. Procedures get `caller: { uid, person, roles }`.
 - **A paired device is a sign-in of its own** (D33, #5063). It reaches what its
   person holds and carries no role, so someone who holds a role may approve one
-  now. A paired device can't approve another. `end-all` and `delete-account`
-  cover every way the person signs in.
+  now. A paired device can't approve another. `end-all` covers every way the
+  person signs in.
+- **"Delete my account" removes one app's data** (#5034): `delete-account` takes
+  `app`, which may be left out on a host where one app keeps accounts. The
+  person, their sign-ins and their sessions go too when they hold nothing else
+  there. Someone who uses another app on the host, or holds a role, keeps those
+  and stays signed in.
 - **Roles follow how strongly someone signed in** (#5030, #5037). Owner,
   configurator and developer need Google, Apple, Microsoft or GitHub; an email
   link is enough for writing. Those three and admin also need a sign-in the

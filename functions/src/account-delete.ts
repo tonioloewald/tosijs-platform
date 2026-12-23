@@ -1,23 +1,22 @@
 /**
- * Deleting an account's data (#4982; App Review 5.1.1(v): an app that creates
- * accounts must let them be deleted from inside it). `/signin`'s
- * `delete-account` calls this, then deletes the account itself.
+ * Deleting an account's data (#4982, #5034; D34; App Review 5.1.1(v): an app
+ * that creates accounts must let them be deleted from inside it). `/signin`'s
+ * `delete-account` decides what goes; this does it.
  *
- * What goes is the PERSON's (D34, #5033), whichever of their sign-ins asks:
- * - **Rows in installed collections that declare `account`** (the field that
- *   says whose a row is): every row whose field is this person, in the version
- *   each grant serves (revoked grants too: their rows still exist).
- * - **Entitlement rows** in every installed entitlement capability's
- *   collection (`person`).
- * - **Their account tokens** (`system:account/<person>` and the reverse index).
+ * **An app removes its own holdings; it never deletes a person** (D34). What
+ * one app (one installed manifest) keeps for a person:
  *
- * And each sign-in's own: **approved pairings** and its count of wrong pairing
- * codes.
+ * - rows in its collections that declare `account` (the field that says whose a
+ *   row is);
+ * - entitlement rows in its entitlement capability's collection (`person`);
+ * - the account token, `system:account/<person>` by app and the reverse index;
+ * - purchases, which are RELEASED, not deleted: a claim loses its person and
+ *   keeps the revocations it remembers (0.7.0 re-review F1), so a refunded
+ *   purchase claimed again by a new account is not granted, and the store's
+ *   later notifications for it find nobody.
  *
- * What is RELEASED, not deleted: a **purchase claim** loses its person and keeps
- * the revocations it remembers (0.7.0 re-review F1), so a refunded purchase
- * claimed again by a new account is not granted, and the store's later
- * notifications for it find no account.
+ * When a person holds nothing else, they go too, and then everything does,
+ * whatever a revoked app left behind included (`deleteHoldings`).
  *
  * Nothing here names an address, and it is safe to run again: what is gone
  * stays gone, and what a failed run left, the next one takes.
@@ -27,7 +26,6 @@ import type { Grant } from './install/apply'
 import { physicalCollection, physicalPath } from './collections/namespace'
 import { ACCOUNT_COLLECTION, ACCOUNT_TOKEN_COLLECTION, tokensIn } from './account-token'
 import { PURCHASE_CLAIM_COLLECTION } from './procedures/purchase-claim'
-import { forgetAccountPairings } from './pairing'
 
 const BATCH = 200
 /** Rows one run deletes from one collection at most; a bigger account is finished by running again. */
@@ -47,57 +45,94 @@ async function deleteWhere(store: AccountStore, collection: string, field: strin
   throw new Error(`more than ${BATCH * MAX_BATCHES} rows in ${collection}; delete again to finish`)
 }
 
-/** The installed collections and entitlement collections that hold people's rows, with the field that says whose each is. */
-export async function accountCollections(store: Pick<DataStore, 'get' | 'query'>): Promise<Array<{ collection: string; field: string }>> {
+/** An app that keeps something for people: one installed manifest (D34). */
+export interface AppHoldings {
+  app: string
+  /** Installed now. A revoked app's rows still exist, but nobody can ask that app to delete them. */
+  live: boolean
+  /** Its collections that hold people's rows, with the field that says whose each is. */
+  collections: Array<{ collection: string; field: string }>
+}
+
+/** Every app here that keeps something for people, installed or revoked. */
+export async function appsWithHoldings(store: Pick<DataStore, 'get' | 'query'>): Promise<AppHoldings[]> {
   const grants = (await store.query('grant', { orderBy: '~', limit: 500 })).map((d) => d.data as unknown as Grant)
-  const found = new Map<string, string>()
+  const apps: AppHoldings[] = []
   for (const grant of grants) {
     if (!grant?.name || !grant.activeVersion) continue
     const manifest = await store.get(`manifest/${grant.name}@${grant.activeVersion}`)
-    const collections = (manifest.exists ? (manifest.data as { collections?: Record<string, { account?: unknown; blob?: unknown }> }).collections : undefined) ?? {}
-    for (const [name, c] of Object.entries(collections)) {
+    const declared = (manifest.exists ? (manifest.data as { collections?: Record<string, { account?: unknown; blob?: unknown }> }).collections : undefined) ?? {}
+    const found = new Map<string, string>()
+    let sells = false
+    for (const [name, c] of Object.entries(declared)) {
       if (typeof c?.account === 'string' && c.blob === undefined) found.set(name, c.account)
     }
     for (const cap of Object.values(grant.capabilities ?? {})) {
       const e = cap as { kind?: unknown; collection?: unknown }
       if (e.kind === 'entitlement' && typeof e.collection === 'string') found.set(e.collection, 'person')
+      if (e.kind === 'appstore') sells = true
     }
+    if (!found.size && !sells) continue
+    apps.push({
+      app: grant.name,
+      live: grant.status === 'active' || grant.status === 'pending',
+      collections: [...found].map(([collection, field]) => ({ collection, field })),
+    })
   }
-  return [...found].map(([collection, field]) => ({ collection, field }))
+  return apps
 }
 
+/** Does `person` hold anything in this app: a row, an entitlement, an account token or a purchase? */
+export async function holdsIn(store: Pick<DataStore, 'get' | 'query'>, person: string, { app, collections }: AppHoldings): Promise<boolean> {
+  for (const { collection, field } of collections) {
+    if ((await store.query(physicalCollection(collection), { equals: { field, value: person }, orderBy: '~', limit: 1 })).length) return true
+  }
+  if (tokensIn(await store.get(`${ACCOUNT_COLLECTION}/${person}`))[app]) return true
+  return (await claimsOf(store, person)).some((claim) => claim.data.app === app)
+}
+
+const claimsOf = (store: Pick<DataStore, 'query'>, person: string) =>
+  store.query(PURCHASE_CLAIM_COLLECTION, { equals: { field: 'person', value: person }, orderBy: '~', limit: 500 })
+
+/** Release a purchase claim: nobody's now, keeping what it remembers of refunds. */
+const release = (store: AccountStore, path: string, person: string): Promise<void> =>
+  store.transaction(async (tx) => {
+    const doc = await tx.get(path)
+    if (!doc.exists || doc.data.person !== person) return
+    const { person: _gone, at: _when, ...kept } = doc.data as Record<string, unknown>
+    void _gone
+    void _when
+    tx.set(physicalPath(path), { ...kept, releasedAt: new Date().toJSON() })
+  })
+
 /**
- * Delete (and release) everything the platform keeps for `person` and their
- * `signIns`. How many rows went. A sign-in with no person holds nothing but
- * its own pairings.
+ * Delete what `person` holds in one app: its rows, entitlements and account
+ * token go, and its purchases are released. How many rows went. Nothing of any
+ * other app's is touched.
  */
-export async function deleteAccountData(store: AccountStore, { person, signIns }: { person?: string; signIns: string[] }): Promise<number> {
-  let rows = person ? await deleteHoldings(store, person) : 0
-  for (const uid of signIns) rows += await forgetAccountPairings(store, uid)
+export async function deleteFromApp(store: AccountStore, person: string, { app, collections }: AppHoldings): Promise<number> {
+  let rows = 0
+  for (const { collection, field } of collections) rows += await deleteWhere(store, collection, field, person)
+  const token = await store.transaction(async (tx) => {
+    const { [app]: mine, ...others } = tokensIn(await tx.get(`${ACCOUNT_COLLECTION}/${person}`))
+    if (mine) tx.set(`${ACCOUNT_COLLECTION}/${person}`, { tokens: others })
+    return mine
+  })
+  if (token) await store.delete(`${ACCOUNT_TOKEN_COLLECTION}/${token}`)
+  for (const claim of await claimsOf(store, person)) if (claim.data.app === app) await release(store, claim.path, person)
   return rows
 }
 
-async function deleteHoldings(store: AccountStore, person: string): Promise<number> {
+/**
+ * Delete everything `person` holds, in every app, revoked ones included: the
+ * person is going, and nothing about them stays. How many rows went.
+ */
+export async function deleteHoldings(store: AccountStore, person: string): Promise<number> {
   let rows = 0
-  for (const { collection, field } of await accountCollections(store)) rows += await deleteWhere(store, collection, field, person)
-
-  // The account tokens, and the index a store notification finds each by.
-  for (const token of Object.values(tokensIn(await store.get(`${ACCOUNT_COLLECTION}/${person}`)))) {
-    await store.delete(`${ACCOUNT_TOKEN_COLLECTION}/${token}`)
-  }
+  for (const app of await appsWithHoldings(store)) rows += await deleteFromApp(store, person, app)
+  // What names no app here: a token or a purchase of one whose manifest is gone.
+  for (const token of Object.values(tokensIn(await store.get(`${ACCOUNT_COLLECTION}/${person}`)))) await store.delete(`${ACCOUNT_TOKEN_COLLECTION}/${token}`)
   await store.delete(`${ACCOUNT_COLLECTION}/${person}`)
-
-  // Purchase claims: released, keeping what they remember of refunds.
-  const claims = await store.query(PURCHASE_CLAIM_COLLECTION, { equals: { field: 'person', value: person }, orderBy: '~', limit: 500 })
-  for (const claim of claims) {
-    await store.transaction(async (tx) => {
-      const doc = await tx.get(claim.path)
-      if (!doc.exists || doc.data.person !== person) return
-      const { person: _gone, at: _when, ...kept } = doc.data as Record<string, unknown>
-      void _gone
-      void _when
-      tx.set(physicalPath(claim.path), { ...kept, releasedAt: new Date().toJSON() })
-    })
-  }
+  for (const claim of await claimsOf(store, person)) await release(store, claim.path, person)
   return rows
 }

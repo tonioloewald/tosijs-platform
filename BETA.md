@@ -975,26 +975,30 @@ await post({ action: 'approve', key })   // → { approved: true }; or { code: "
 ### Delete an account from inside the app
 
 App Review (5.1.1(v)) requires that an app which creates accounts lets people
-delete them from inside it. `POST /signin { action: "delete-account", confirm:
-true }`, with the person's ID token, answers `{ deleted: true }`:
+delete them from inside it. `POST /signin { action: "delete-account", app:
+"<ns>", confirm: true }`, with the person's ID token, answers `{ deleted: true }`.
+`app` is the app's manifest; on a host where one app keeps accounts, leave it out.
 
-1. every session of the person ends, whichever way they signed in, so no other
-   device writes meanwhile;
-2. the person's rows go: in every installed collection that declares `account`,
-   and in every entitlement capability's collection. Their account tokens and
-   approved pairings go too;
-3. their **purchase claims are released, not deleted:** each keeps what it knows
+1. The person's rows in that app go: in its collections that declare `account`,
+   and in its entitlement capability's collection. Their account token there
+   goes too.
+2. Their **purchase claims are released, not deleted:** each keeps what it knows
    of refunds, so a refunded purchase claimed again by a new account is not
-   granted, and the store's later notifications for it find no account;
-4. their sign-ins are deleted, the paired devices' included. No recent sign-in
-   is needed.
+   granted, and the store's later notifications for it find no account.
+3. **If that leaves them holding nothing here, they go too:** every way they
+   sign in is deleted, paired devices' included, and every session ends, before
+   anything is deleted, so no other device writes meanwhile.
+4. If they hold something else, in another app or as a role, nothing else
+   changes, their sessions included. So another device still signed in to this
+   app can write there again until they sign out on it.
 
 - **A person's sign-in, never an agent's token.** Someone holding a role on the
-  host (owner, configurator…) keeps what gives the role, their role document
-  and sign-ins, and loses everything else, whichever sign-in asks. The answer is
-  `{ deleted: true }` either way, since saying a role was kept would point at
-  the account. Their sessions end either way too, so the app signs out as it
-  would after any deletion. A host can't lose its owner this way.
+  host (owner, configurator…) keeps their role document and the sign-ins that
+  carry it: a host can't lose its owner this way. The answer is `{ deleted:
+  true }` either way, since saying a role was kept would point at the account.
+  Asked from a sign-in too weak to use the role, such as a paired device, that
+  sign-in goes as anyone's would, and the rest stays.
+- **No recent sign-in is needed.**
 - **`confirm: true`** is required: it can't be undone.
 - **Finishing a partial run:** if it stops partway (500), sign in again and
   delete again. What is gone stays gone.

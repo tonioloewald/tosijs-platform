@@ -89,10 +89,11 @@ loewald.com. Verified against a real deployed host by seven acceptance scripts
   code and a `redeem` secret; a signed-in device `inspect`s and `approve`s; the new one
   polls `redeem` for a `{customToken}`: a sign-in of its own on the approver's person,
   which carries no role. `{action:"end-all"}` ends every session of the person.
-  Needs `SIGNIN_PAIR_PAGE`. `{action:"delete-account", confirm:true}` deletes the
-  account and its rows (collections that declare `account`, entitlements), releasing
-  purchase claims; an account holding a role keeps its role and sign-in, and the
-  answer is `{deleted:true}` either way (the answer doesn't name roles).
+  Needs `SIGNIN_PAIR_PAGE`. `{action:"delete-account", app, confirm:true}` deletes
+  what that app keeps for the person (collections that declare `account`,
+  entitlements), releasing purchase claims; the person and their sign-ins go too when
+  they hold nothing else on the host, no other app's data and no role. The answer is
+  `{deleted:true}` either way. `app` may be left out where one app keeps accounts.
 - `/run/<ns:name>` — call an installed stored procedure (D30): `POST` its input as JSON, get
   what it returned. A procedure is ajs in a manifest's `procedures`, run with only the
   capabilities it declares (`appstore`, `entitlement`), installed only when its own tests

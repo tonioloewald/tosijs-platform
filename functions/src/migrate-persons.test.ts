@@ -23,8 +23,8 @@ import { getMethodAccess } from './collections/access'
 import { compileManifest } from './install/compile'
 import type { Manifest } from './install/manifest'
 import { ownPath } from './own-path'
-import { deleteAccountData } from './account-delete'
-import { forgetSignIn, signInsOf } from './persons'
+import { deleteHoldings } from './account-delete'
+import { forgetSignIn } from './persons'
 import { personForAccountToken } from './account-token'
 import { purchaseClaims } from './procedures/purchase-claim'
 import type { UserRoles } from './collections/roles'
@@ -301,7 +301,7 @@ describe('migrating to persons: what must not come back or go wrong', () => {
     // The new code deletes Ada's account: her person's holdings and sign-in go, the old copies stay.
     const { store, signIn } = await asNow(client)
     const { person } = await signIn(ADA)
-    await deleteAccountData(store, { person, signIns: await signInsOf(store, person as string) })
+    await deleteHoldings(store, person as string)
     await forgetSignIn(store, ADA)
     client.docs.clear()
     client.catchUp()

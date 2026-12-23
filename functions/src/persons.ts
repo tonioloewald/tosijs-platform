@@ -268,6 +268,23 @@ export async function authoriseOnlySignIn(store: Pick<Store, 'transaction'>, uid
   return authorised
 }
 
+/**
+ * Could this sign-in go without shutting its person out of their roles? A
+ * paired device's always could: it never carried one. Another's, only if it
+ * isn't authorised for them and there is another way in that isn't a pairing.
+ */
+export async function isSpareSignIn(store: Pick<Store, 'get'>, uid: string): Promise<boolean> {
+  const mine = recordOn(await store.get(`${SIGN_IN_COLLECTION}/${uid}`))
+  if (!mine) return false
+  if (mine.paired) return true
+  if (mine.authorised) return false
+  for (const other of await signInsOf(store, mine.person)) {
+    const record = other === uid ? null : recordOn(await store.get(`${SIGN_IN_COLLECTION}/${other}`))
+    if (record && !record.paired) return true
+  }
+  return false
+}
+
 /** Every sign-in of `person`, read fresh. */
 export async function signInsOf(store: Pick<Store, 'get'>, person: string): Promise<string[]> {
   return signInsIn(await store.get(`${PERSON_COLLECTION}/${person}`))
