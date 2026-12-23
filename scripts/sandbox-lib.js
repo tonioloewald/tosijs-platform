@@ -1035,6 +1035,52 @@ export async function listFunctions(
   return found
 }
 
+const indexKey = (collection, fields) =>
+  `${collection}: ${fields
+    .filter((f) => f.fieldPath !== '__name__')
+    .map((f) => `${f.fieldPath} ${f.order ?? f.arrayConfig}`)
+    .join(', ')}`
+
+/**
+ * Wait until every composite index the repo declares can be used.
+ *
+ * `firebase deploy --only firestore` returns once an index is REQUESTED, and
+ * Firestore then builds it for some minutes, even over a handful of documents.
+ * Functions that query it meanwhile fail with FAILED_PRECONDITION: the
+ * sandbox answered 500 to every signed-in request for about five minutes after
+ * the deploy that added `role.persons` (2026-12-23, #5036). So a deploy waits
+ * here, with the old functions, which don't need it, still serving.
+ *
+ * Throws when one needs repair, or after `timeoutMs`: nothing is broken then,
+ * and deploying again carries on from where it was.
+ */
+export async function waitForIndexes(
+  projectId,
+  database,
+  { declared, apiFn = api, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), timeoutMs = 30 * 60_000, everyMs = 10_000 } = {}
+) {
+  const wanted = declared ?? JSON.parse(fs.readFileSync(path.join(projectRoot, 'firestore.indexes.json'), 'utf-8')).indexes
+  const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${database}/collectionGroups/-/indexes`
+  for (let waited = 0; ; waited += everyMs) {
+    const states = new Map()
+    let pageToken = ''
+    do {
+      // No pageSize: this method refuses any but 0.
+      const res = await apiFn('GET', `${url}${pageToken ? `?pageToken=${pageToken}` : ''}`)
+      if (!res.ok) throw new Error(`cannot read the indexes of ${projectId}: ${res.status}`)
+      for (const i of res.json?.indexes ?? []) states.set(indexKey(i.name.split('/collectionGroups/')[1].split('/')[0], i.fields), i.state)
+      pageToken = res.json?.nextPageToken ?? ''
+    } while (pageToken)
+    const left = wanted.map((i) => indexKey(i.collectionGroup, i.fields)).filter((key) => states.get(key) !== 'READY')
+    if (!left.length) return { waitedMs: waited }
+    const broken = left.filter((key) => states.get(key) === 'NEEDS_REPAIR')
+    if (broken.length) throw new Error(`index needs repair: ${broken.join('; ')}`)
+    if (waited >= timeoutMs) throw new Error(`still not built after ${Math.round(waited / 60_000)} minutes: ${left.join('; ')}`)
+    if (!waited) console.log(`   waiting for Firestore to build: ${left.join('; ')}`)
+    await sleep(everyMs)
+  }
+}
+
 /**
  * Functions this deploy would take over (0.6.0 review B1). The CLI files an
  * existing function into the deploying codebase by project, region and id

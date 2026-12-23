@@ -14,8 +14,8 @@
  * rules, which exposed private storage areas. So the default is the whole set:
  *
  *   1. point the checkout at the target (client config + CLI) and build both;
- *   2. Firestore rules and INDEXES first — sign-in needs the contacts index
- *      before the functions that query it (BETA.md);
+ *   2. Firestore rules and INDEXES first — sign-in needs its indexes before the
+ *      functions that query them — and wait until they are BUILT (BETA.md);
  *   3. functions, storage rules and hosting together;
  *   4. put the checkout back on the project it was on;
  *   5. check, from outside: every endpoint runs OUR code (a CORS preflight
@@ -191,6 +191,13 @@ try {
 
   step('Firestore rules and indexes (first: sign-in needs the contacts index)')
   run(`${lib.FIREBASE} deploy -P ${alias} --only firestore --force${config}`)
+
+  if (!dryRun) {
+    // Requested is not built, and functions that query an index still building
+    // answer 500 to every signed-in request (sandbox-lib.js waitForIndexes).
+    const { waitedMs } = await lib.waitForIndexes(projectId, settings.database)
+    console.log(`   ok  every index is ready${waitedMs ? ` (waited ${Math.round(waitedMs / 1000)}s)` : ''}`)
+  }
 
   step(hasSite ? 'Functions, storage rules, hosting' : 'Functions and storage rules (no Hosting)')
   // A codebase other than `default` must be named in a filter, or the CLI reads

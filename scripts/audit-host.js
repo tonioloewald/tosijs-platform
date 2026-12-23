@@ -145,7 +145,7 @@ if (claimable.length) {
     console.log(
       '\n   ⚠ holds owner/configurator: ' + load.map((r) => `role/${r.id}`).join(', ') +
         '\n     Grant that authority to a VERIFIED identity of yours first, and confirm\n' +
-        '     it with GET /hello, BEFORE deleting these — or you lock yourself out.'
+        '     it with GET /user, BEFORE deleting these — or you lock yourself out.'
     )
   }
 }

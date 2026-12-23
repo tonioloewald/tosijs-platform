@@ -170,10 +170,13 @@ ship both.
 **Deploy indexes before functions** (`bun run deploy` does). `getUserRoles` finds
 a sign-in's roles by querying `role.persons`, and an invitation by querying
 `role.contacts`, and each needs a composite index. Without them the query
-throws and **every sign-in 500s**.
+throws and **every sign-in 500s**. Firestore takes some minutes to build a new
+one, and deploying the functions sooner has the same effect: `bun run deploy`
+waits until every index is ready.
 
 ```bash
 firebase deploy --only firestore:indexes   # first
+gcloud firestore indexes composite list    # until every STATE is READY
 firebase deploy --only functions           # then
 ```
 

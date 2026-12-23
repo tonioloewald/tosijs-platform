@@ -253,11 +253,11 @@ ok(
   `${replay.status} ${replay.text.slice(0, 80)}`
 )
 
-const who = await call('GET', '/hello', { bearer: idToken })
+const who = await call('GET', '/user', { bearer: idToken })
 ok(
   'the principal now holds configurator, with no token refresh',
-  who.json?.userRoles?.roles?.includes('configurator'),
-  JSON.stringify(who.json?.userRoles?.roles ?? [])
+  who.json?.roles?.includes('configurator'),
+  JSON.stringify(who.json?.roles ?? [])
 )
 
 // --- 5. install -------------------------------------------------------------

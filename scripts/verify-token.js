@@ -69,10 +69,14 @@ const call = async (method, pathAndQuery, { bearer, body } = {}) => {
   return { status: res.status, text, json }
 }
 
-const firestore = async (method, docPath, body) => {
+const firestore = async (method, target, body) => {
+  // Encode the path's segments and never the query: encoding both sent every
+  // PATCH with an updateMask to a document NAMED for the query, so the revoke
+  // below revoked nobody and left one more stray role document (2026-12-23).
+  const [docPath, query] = target.split('?')
   const res = await fetch(
     `https://firestore.googleapis.com/v1/projects/${projectId}` +
-      `/databases/${hostDatabaseOf(projectId, { alias: ALIAS })}/documents/${docPath.split('/').map(encodeURIComponent).join('/')}`,
+      `/databases/${hostDatabaseOf(projectId, { alias: ALIAS })}/documents/${docPath.split('/').map(encodeURIComponent).join('/')}${query ? `?${query}` : ''}`,
     {
       method,
       headers: {
@@ -216,16 +220,16 @@ ok(
 )
 
 // --- THE property: revoking the human revokes the agent ---------------------
-const before = await call('GET', '/hello', { bearer: agent })
+const before = await call('GET', '/user', { bearer: agent })
 ok(
   'the agent resolves to its attenuated role',
-  JSON.stringify(before.json?.userRoles?.roles ?? []) === '["author"]',
-  JSON.stringify(before.json?.userRoles?.roles ?? [])
+  JSON.stringify(before.json?.roles ?? []) === '["author"]',
+  JSON.stringify(before.json?.roles ?? [])
 )
 ok(
   'and carries its label as provenance',
-  before.json?.userRoles?.token?.label === 'ci × tosijs-platform',
-  JSON.stringify(before.json?.userRoles?.token ?? null)
+  before.json?.token?.label === 'ci × tosijs-platform',
+  JSON.stringify(before.json?.token ?? null)
 )
 
 // Revoke the HUMAN's roles, touching nothing about the token.
@@ -237,11 +241,12 @@ const revoked = await firestore(
   { fields: { roles: { arrayValue: { values: [] } } } }
 )
 if (!revoked.ok) fatal(`could not revoke ${ROLE_DOC}: ${revoked.status}`)
-const after = await call('GET', '/hello', { bearer: agent })
+const after = await call('GET', '/user', { bearer: agent })
 ok(
   'REVOKING THE HUMAN REVOKES THE AGENT — no revocation list, nothing to remember',
-  JSON.stringify(after.json?.userRoles?.roles ?? []) === '[]',
-  JSON.stringify(after.json?.userRoles?.roles ?? [])
+  // An answer that names no roles at all is not proof they are gone.
+  after.status === 200 && JSON.stringify(after.json?.roles) === '[]',
+  `${after.status} ${JSON.stringify(after.json?.roles)}`
 )
 
 const afterWrite = await call('POST', '/doc', {

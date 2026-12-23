@@ -296,3 +296,54 @@ describe("hostPersonFor — a test identity's person, for a role document to nam
     await expect(hostPersonFor('p', '(default)', 'u1', { apiFn })).rejects.toThrow('403')
   })
 })
+
+describe('waitForIndexes — a deploy waits until its indexes are built (#5036)', () => {
+  const declared = [
+    { collectionGroup: 'role', fields: [{ fieldPath: 'persons', arrayConfig: 'CONTAINS' }, { fieldPath: '_created', order: 'DESCENDING' }] },
+    { collectionGroup: 'token', fields: [{ fieldPath: 'hash', order: 'ASCENDING' }, { fieldPath: '_created', order: 'DESCENDING' }] },
+  ]
+  /** The API's answers in turn (the last repeats): the state of role.persons, `undefined` when it isn't listed yet. */
+  const api = (states: Array<string | undefined>) => {
+    let asked = 0
+    const slept: number[] = []
+    const index = (group: string, fields: unknown[], state: string) => ({
+      name: `projects/p/databases/(default)/collectionGroups/${group}/indexes/x`,
+      fields: [...fields, { fieldPath: '__name__', order: 'DESCENDING' }],
+      state,
+    })
+    const options = {
+      declared,
+      sleep: async (ms: number) => void slept.push(ms),
+      apiFn: async () => {
+        const state = states[Math.min(asked++, states.length - 1)]
+        const indexes = [index('token', declared[1].fields, 'READY'), ...(state ? [index('role', declared[0].fields, state)] : [])]
+        return { ok: true, status: 200, json: { indexes } }
+      },
+    }
+    return { options, slept }
+  }
+
+  test('ready: no wait. Not listed yet, or still building: waits until it is', async () => {
+    const { waitForIndexes } = await import('./sandbox-lib.js')
+    expect(await waitForIndexes('p', '(default)', api(['READY']).options)).toEqual({ waitedMs: 0 })
+    const slow = api([undefined, 'CREATING', 'CREATING', 'READY'])
+    expect(await waitForIndexes('p', '(default)', slow.options)).toEqual({ waitedMs: 30_000 })
+    expect(slow.slept).toEqual([10_000, 10_000, 10_000])
+  })
+
+  test('one that needs repair, never finishes, or cannot be read stops the deploy', async () => {
+    const { waitForIndexes } = await import('./sandbox-lib.js')
+    await expect(waitForIndexes('p', '(default)', api(['NEEDS_REPAIR']).options)).rejects.toThrow('role: persons CONTAINS, _created DESCENDING')
+    await expect(waitForIndexes('p', '(default)', { ...api(['CREATING']).options, timeoutMs: 60_000 })).rejects.toThrow('still not built after 1 minutes')
+    await expect(waitForIndexes('p', '(default)', { declared, apiFn: async () => ({ ok: false, status: 403 }) })).rejects.toThrow('403')
+  })
+
+  test('deploy.js waits between the indexes and the functions', async () => {
+    const { readFileSync } = await import('fs')
+    const src = readFileSync(new URL('./deploy.js', import.meta.url), 'utf8')
+    const [indexes, wait, functions] = ['--only firestore ', 'lib.waitForIndexes(', '--only ${functions}'].map((s) => src.indexOf(s))
+    expect(indexes).toBeGreaterThan(0)
+    expect(wait).toBeGreaterThan(indexes)
+    expect(functions).toBeGreaterThan(wait)
+  })
+})
