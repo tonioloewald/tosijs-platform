@@ -21,6 +21,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { serveLocal, type LocalHost } from './serve'
 import { dataStore } from '../../datastore'
+import { grantRole } from '../../role-fixture.suite'
 import { devToken } from '../local/identity'
 import { installAsOperator } from '../../install/operator'
 import type { Manifest } from '../../install/manifest'
@@ -85,9 +86,8 @@ describe('principal attributes on the Bun host (#4868)', () => {
     dir = mkdtempSync(join(tmpdir(), 'attributes-host-'))
     host = await serveLocal({ dataDir: dir, port: 0 })
     await installAsOperator(dataStore, MANIFEST)
-    const at = new Date().toJSON()
     const role = (id: string, roles: string[], attributes?: Record<string, string[]>) =>
-      dataStore.set(`role/${id}`, { name: id, roles, userIds: [id], contacts: [], ...(attributes ? { attributes } : {}), _created: at })
+      grantRole(dataStore, id, id, roles, attributes ? { attributes } : {})
     await role('v49-staff', ['editor'])
     await role('v49-member', ['editor'])
     await role('v49-ext-a', ['author'], { org: ['a'] })

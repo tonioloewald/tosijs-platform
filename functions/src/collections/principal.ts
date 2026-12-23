@@ -16,13 +16,14 @@ import type { Store, StoredDoc } from './store'
 import { anonymousUser, type UserRoles } from './roles'
 import {
   credentialName,
+  isInvitation,
   joinRoleDocs,
   lookupEmail,
   MAX_ROLE_DOCS,
   type RoleRecord,
 } from './join-roles'
-import { NO_SIGN_IN, signInLevel } from '../auth/sign-in-level'
-import { personOf } from '../persons'
+import { NO_SIGN_IN, atLeast, signInLevel } from '../auth/sign-in-level'
+import { acceptInvitations, personOf } from '../persons'
 import {
   TOKEN_PREFIX,
   hashToken,
@@ -41,11 +42,12 @@ export interface Credential {
 
 export interface PrincipalDeps {
   /**
-   * Reads `role`, `token` and the caller's sign-in record (its person).
-   * Nothing here writes (see `findRoleDocs`). Pass the same object on every
-   * call: the person cache is kept per store (persons.ts).
+   * Reads `role`, `token` and the caller's sign-in record (its person). The
+   * one write is accepting an invitation, once per document (`rolesFor`).
+   * Pass the same object on every call: the person cache is kept per store
+   * (persons.ts).
    */
-  store: Pick<Store, 'query' | 'get'>
+  store: Pick<Store, 'query' | 'get' | 'transaction'>
   /**
    * Verify a sign-in token. `null` for anything that is not a valid, unrevoked
    * credential — including a transient provider outage: an unverifiable token
@@ -79,21 +81,21 @@ async function rows<T>(
     orderBy: '_created desc',
     limit,
   })
-  return found
-    .filter((d) => d.data._deleted !== true)
-    .map((d) => ({
-      ...(d.data as T),
-      _id: d.path.split('/').pop() as string,
-      _collection: collection,
-    }))
+  return found.filter((d) => d.data._deleted !== true).map((d) => asRow<T>(d, collection))
 }
+
+const asRow = <T>(doc: StoredDoc, collection: string): Row<T> => ({
+  ...(doc.data as T),
+  _id: doc.path.split('/').pop() as string,
+  _collection: collection,
+})
 
 /**
  * Role documents naming this email as a contact: an equality match on the
  * whole `{type, value}` object, which needs a store that compares objects by
  * content (Firestore does; `MemoryStore` was fixed to, 2026-10-22).
  */
-const rolesByEmail = (store: Pick<Store, 'query'>, email: string) =>
+const rolesNaming = (store: Pick<Store, 'query'>, email: string) =>
   rows<RoleRecord>(
     store,
     'role',
@@ -101,39 +103,70 @@ const rolesByEmail = (store: Pick<Store, 'query'>, email: string) =>
     MAX_ROLE_DOCS
   )
 
-/**
- * Every role document granting authority to this principal: `userIds` first,
- * `contacts` only if that finds nothing. Both are AUTHORITY, neither a cache of
- * the other — the email path used to append the uid to `userIds` during a READ,
- * so removing a uid was silently undone on the next request (#6, B1). Nothing
- * in this module writes.
- */
-async function findRoleDocs(
-  store: Pick<Store, 'query'>,
-  uid: string,
-  email?: string
-): Promise<Array<Row<RoleRecord>>> {
-  const byUid = await rows<RoleRecord>(
-    store,
-    'role',
-    { arrayContains: { field: 'userIds', value: uid } },
-    MAX_ROLE_DOCS
-  )
-  if (byUid.length || !email) return byUid
+/** Every role document naming this person (D34, #5032): the grants, read live. */
+const rolesOfPerson = (store: Pick<Store, 'query'>, person: string): Promise<Array<Row<RoleRecord>>> =>
+  rows<RoleRecord>(store, 'role', { arrayContains: { field: 'persons', value: person } }, MAX_ROLE_DOCS)
 
+/**
+ * What a sign-in's person holds right now, for the paths that act for a
+ * person who isn't the caller (a token's owner, an approver). By person only:
+ * an address accepts an invitation when its holder signs in, never here.
+ */
+export async function rolesOfSignIn(store: Pick<Store, 'query' | 'get'>, uid: string): Promise<{ person: string | null; held: UserRoles }> {
+  const person = await personOf(store, uid)
+  return { person, held: joinRoleDocs(person ? await rolesOfPerson(store, person) : []) }
+}
+
+/** Open invitations to this address, as found (`acceptInvitations` checks each again). */
+async function invitationsTo(store: Pick<Store, 'query'>, email: string): Promise<Array<Row<RoleRecord>>> {
   const lower = email.toLowerCase()
-  const found = await rolesByEmail(store, lower)
-  if (found.length || lower === email) return found
+  const found = await rolesNaming(store, lower)
   // Stored contacts predating any normalisation may carry the original case.
-  return rolesByEmail(store, email)
+  const named = found.length || lower === email ? found : await rolesNaming(store, email)
+  return named.filter(isInvitation)
+}
+
+/**
+ * This sign-in's person and the role documents that name them, after accepting
+ * any invitation to the address it has proven (D34, #5032).
+ *
+ * Roles belong to persons, so a role document that names one grants through
+ * nothing else: an address it was offered to is spent. An invitation is
+ * accepted on the first request that proves its address, which is the only
+ * thing here that writes, and it writes once: the document then says it was
+ * accepted, so a person removed from it stays removed. (The email path used to
+ * append the uid to the document on EVERY read, which silently undid a
+ * revocation: #6, B1.)
+ *
+ * A failure to accept leaves the invitation open for the next request, and
+ * this one without the role.
+ */
+async function rolesFor(deps: PrincipalDeps, uid: string, email: string | undefined): Promise<{ person: string | null; docs: Array<Row<RoleRecord>> }> {
+  const [person, open] = await Promise.all([personOf(deps.store, uid), email ? invitationsTo(deps.store, email) : []])
+  const docs = person ? await rolesOfPerson(deps.store, person) : []
+  if (!open.length || !email) return { person, docs }
+  try {
+    const outcome = await acceptInvitations(deps.store, uid, email, open.map((d) => `role/${d._id}`))
+    if (!outcome) {
+      // No longer open: most likely accepted by this same sign-in's other
+      // first request (a page makes several at once). Read again, so each of
+      // them has the role.
+      const now = await personOf(deps.store, uid)
+      return { person: now, docs: now ? await rolesOfPerson(deps.store, now) : [] }
+    }
+    for (const { path } of outcome.accepted) deps.log.warn(`${path}: invitation accepted by sign-in ${uid}`)
+    return { person: outcome.person, docs: [...docs, ...outcome.accepted.map((d) => asRow<RoleRecord>(d, 'role'))] }
+  } catch (e) {
+    deps.log.error(`could not accept an invitation for sign-in ${uid}: ${e instanceof Error ? e.message : typeof e}`)
+    return { person, docs }
+  }
 }
 
 /**
  * A capability token → what it can do RIGHT NOW (B2, #6). The principal's roles
  * are read live on every request, never trusted from mint time, so revoking a
  * human revokes every agent they authorised. Lookup is by hash (the secret is
- * never stored) and by uid only: the email fallback would let a token outlive
- * the uid it was minted against.
+ * never stored), and the roles are its owner's person's.
  */
 async function rolesForToken(
   secret: string,
@@ -150,26 +183,18 @@ async function rolesForToken(
     return anonymousUser
   }
 
-  const principal = joinRoleDocs(
-    await rows<RoleRecord>(
-      deps.store,
-      'role',
-      { arrayContains: { field: 'userIds', value: record.principalUid } },
-      MAX_ROLE_DOCS
-    )
-  )
+  const { person, held } = await rolesOfSignIn(deps.store, record.principalUid)
 
   const now = deps.now ?? Date.now
-  const authority = tokenAuthority(record, principal.roles, now())
+  const authority = tokenAuthority(record, held.roles, now())
   if (authority.status === 'refused') {
     // Specific in the log, anonymous on the wire.
     deps.log.warn(`token ${record._id} refused: ${authority.reason}`)
     return anonymousUser
   }
 
-  const person = await personOf(deps.store, record.principalUid)
   return {
-    ...principal,
+    ...held,
     // The token acts for its owner's person (#5031), when they have one.
     ...(person ? { person } : {}),
     // The token's OWNER authenticated, named as they name themselves (#28).
@@ -210,9 +235,13 @@ export async function resolvePrincipal(
   const credential = await deps.verify(bearer)
   if (!credential) return anonymousUser
 
-  // Only a VERIFIED email may resolve a role by contact (M1): with email
-  // sign-in enabled anyone can create an account under any address.
-  const docs = await findRoleDocs(deps.store, credential.uid, lookupEmail(credential))
+  // How strongly it signed in, from the same verified credential (D34, #5030).
+  const signIn = signInLevel(credential)
+  // Only a VERIFIED email may accept an invitation (M1): with email sign-in
+  // enabled anyone can create an account under any address. And only a sign-in
+  // that proves something itself, which a paired one or a stranger's doesn't.
+  const email = atLeast(signIn.level, 'basic') ? lookupEmail(credential) : undefined
+  const { person, docs } = await rolesFor(deps, credential.uid, email)
   if (docs.length >= MAX_ROLE_DOCS) {
     deps.log.error(
       `role lookup for ${credential.uid} hit the ${MAX_ROLE_DOCS}-document bound — ` +
@@ -221,16 +250,12 @@ export async function resolvePrincipal(
   }
   const userRole = joinRoleDocs(docs, (m) => deps.log.warn(m))
 
-  // Who AUTHENTICATED, from the verified credential — not the first uid on the
-  // matched role document, which for a contact match or a shared document is
-  // someone else (#28). Never the email (0.2.1 review, B2).
+  // Who AUTHENTICATED, from the verified credential — never whoever a role
+  // document names first, which on a shared one is someone else (#28). Never
+  // the email (0.2.1 review, B2).
   const name = credentialName(credential)
   const principal = { uid: credential.uid, ...(name ? { name } : {}) }
-  // How strongly it signed in, from the same verified credential (D34, #5030).
-  const signIn = signInLevel(credential)
-  // Its person, when it has one (D34, #5031). A sign-in that proves nothing
-  // can't have one made, but is looked up all the same: cheap, and honest.
-  const person = await personOf(deps.store, credential.uid)
+  // Its person, when it has one (D34, #5031).
   const found = person ? { person } : {}
 
   // No role document: no roles, so only `public` grants apply, exactly as for

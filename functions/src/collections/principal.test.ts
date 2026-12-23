@@ -40,6 +40,11 @@ function setup(
 }
 
 const role = (created: string, fields: Record<string, unknown>) => ({ _created: created, ...fields })
+/** `u1` signs in as the person `p-1`. */
+const U1 = { 'system:sign-in/u1': { person: 'p-1', _created: '2026-01-01' } }
+/** A sign-in that proves something of its own (level `provider`), as an invitation needs. */
+const GOOGLE = { firebase: { sign_in_provider: 'google.com' }, auth_time: 1_766_000_000 }
+const inviting = (email: string) => [{ type: 'email', value: email }]
 
 const token = (fields: Record<string, unknown> = {}) => ({
   _created: '2026-10-01T00:00:00Z',
@@ -63,7 +68,7 @@ describe('who is calling', () => {
   })
 
   test('an unverifiable sign-in token is anonymous (fails closed)', async () => {
-    const { deps } = setup({ 'role/r1': role('2026-01-01', { roles: ['admin'], userIds: ['u1'] }) })
+    const { deps } = setup({ ...U1, 'role/r1': role('2026-01-01', { roles: ['admin'], persons: ['p-1'] }) })
     expect(await resolvePrincipal('Bearer forged', deps)).toBe(anonymousUser)
   })
 
@@ -73,7 +78,7 @@ describe('who is calling', () => {
     // No roles: only `public` grants apply, exactly as for anonymous…
     expect(got).toEqual({ ...anonymousUser, principal: { uid: 'nobody', name: 'Nobody' }, signIn: NO_SIGN_IN })
     expect(got.roles).toEqual([])
-    expect(got.userIds).toEqual([])
+    expect(got.persons).toBeUndefined()
     // …but a public rule can now compare a row to their uid.
     expect(got.principal?.uid).toBe('nobody')
     // A fresh object: the shared anonymous identity is frozen and never carries a principal.
@@ -85,8 +90,9 @@ describe('who is calling', () => {
   test('all matching role documents are JOINED, not the first one (B1)', async () => {
     const { deps, logs } = setup(
       {
-        'role/a': role('2026-01-01', { name: 'A', roles: ['author'], userIds: ['u1'] }),
-        'role/b': role('2026-02-01', { name: 'B', roles: ['admin'], userIds: ['u1'] }),
+        ...U1,
+        'role/a': role('2026-01-01', { name: 'A', roles: ['author'], persons: ['p-1'] }),
+        'role/b': role('2026-02-01', { name: 'B', roles: ['admin'], persons: ['p-1'] }),
       },
       { t: { uid: 'u1' } }
     )
@@ -95,66 +101,16 @@ describe('who is calling', () => {
     expect(logs.some((l) => l.includes('joining them'))).toBe(true)
   })
 
-  test('resolution never WRITES: removing a uid is not undone by a read (B1)', async () => {
-    const seed = {
-      'role/r': role('2026-01-01', {
-        roles: ['author'],
-        userIds: [],
-        contacts: [{ type: 'email', value: 'a@example.com' }],
-      }),
-    }
-    const { deps, store } = setup(seed, {
-      t: { uid: 'u1', email: 'a@example.com', email_verified: true },
-    })
-    await resolvePrincipal('Bearer t', deps)
-    expect((await store.get('role/r')).data.userIds).toEqual([])
-  })
-
-  test('a VERIFIED email resolves a role by contact; an unverified one does not (M1)', async () => {
-    const seed = {
-      'role/r': role('2026-01-01', {
-        roles: ['author'],
-        contacts: [{ value: 'a@example.com', type: 'email' }], // key order differs
-      }),
-    }
-    const { deps } = setup(seed, {
-      ok: { uid: 'u1', email: 'a@example.com', email_verified: true },
-      bad: { uid: 'u2', email: 'a@example.com' },
-      falsy: { uid: 'u3', email: 'a@example.com', email_verified: 'yes' as unknown as boolean },
-    })
-    expect((await resolvePrincipal('Bearer ok', deps)).roles).toEqual(['author'])
-    // No role: anonymous authority, under their own uid only.
-    expect(await resolvePrincipal('Bearer bad', deps)).toEqual({ ...anonymousUser, principal: { uid: 'u2' }, signIn: NO_SIGN_IN })
-    expect(await resolvePrincipal('Bearer falsy', deps)).toEqual({ ...anonymousUser, principal: { uid: 'u3' }, signIn: NO_SIGN_IN })
-  })
-
-  test('a contact stored with its original case still matches', async () => {
-    const seed = {
-      'role/r': role('2026-01-01', { roles: ['author'], contacts: [{ type: 'email', value: 'A@Example.com' }] }),
-    }
-    const { deps } = setup(seed, { t: { uid: 'u1', email: 'A@Example.com', email_verified: true } })
-    expect((await resolvePrincipal('Bearer t', deps)).roles).toEqual(['author'])
-  })
-
-  test('a uid match wins; contacts are consulted only when it finds nothing', async () => {
-    const seed = {
-      'role/byUid': role('2026-01-01', { roles: ['author'], userIds: ['u1'] }),
-      'role/byMail': role('2026-01-01', { roles: ['admin'], contacts: [{ type: 'email', value: 'a@example.com' }] }),
-    }
-    const { deps } = setup(seed, { t: { uid: 'u1', email: 'a@example.com', email_verified: true } })
-    expect((await resolvePrincipal('Bearer t', deps)).roles).toEqual(['author'])
-  })
-
   test('a soft-deleted role document grants nothing', async () => {
     const { deps } = setup(
-      { 'role/r': role('2026-01-01', { roles: ['admin'], userIds: ['u1'], _deleted: true }) },
+      { ...U1, 'role/r': role('2026-01-01', { roles: ['admin'], persons: ['p-1'], _deleted: true }) },
       { t: { uid: 'u1' } }
     )
-    expect(await resolvePrincipal('Bearer t', deps)).toEqual({ ...anonymousUser, principal: { uid: 'u1' }, signIn: NO_SIGN_IN })
+    expect(await resolvePrincipal('Bearer t', deps)).toEqual({ ...anonymousUser, principal: { uid: 'u1' }, signIn: NO_SIGN_IN, person: 'p-1' })
   })
 
   test('the principal is WHO AUTHENTICATED, named by their credential, never their email (#28, B2)', async () => {
-    const seed = { 'role/r': role('2026-01-01', { name: 'Shared', roles: ['author'], userIds: ['someone-else', 'u1'] }) }
+    const seed = { ...U1, 'role/r': role('2026-01-01', { name: 'Shared', roles: ['author'], persons: ['p-other', 'p-1'] }) }
     const { deps } = setup(seed, {
       named: { uid: 'u1', name: ' Tonio ', email: 'a@example.com' },
       unnamed: { uid: 'u1', email: 'a@example.com' },
@@ -164,7 +120,7 @@ describe('who is calling', () => {
   })
 
   test('the request carries how strongly it signed in, from the same credential (D34, #5030)', async () => {
-    const seed = { 'role/r': role('2026-01-01', { roles: ['owner'], userIds: ['u1'] }) }
+    const seed = { ...U1, 'role/r': role('2026-01-01', { roles: ['owner'], persons: ['p-1'] }) }
     const { deps } = setup(seed, {
       google: { uid: 'u1', auth_time: 1_766_000_000, firebase: { sign_in_provider: 'google.com', sign_in_second_factor: 'totp' } },
       paired: { uid: 'u1', auth_time: 1_766_000_000, firebase: { sign_in_provider: 'custom' }, [SIGNED_IN_BY]: 'pairing' },
@@ -181,7 +137,7 @@ describe('who is calling', () => {
 
   test('the request carries its person, once the sign-in has one (D34, #5031)', async () => {
     const seed = {
-      'role/r': role('2026-01-01', { roles: ['author'], userIds: ['u1'] }),
+      'role/r': role('2026-01-01', { roles: ['author'], persons: ['p-1'] }),
       'system:sign-in/u1': { person: 'p-1', _created: '2026-12-01' },
       'system:sign-in/u2': { person: 'p-2', _created: '2026-12-01' },
     }
@@ -195,7 +151,7 @@ describe('who is calling', () => {
 
   test('onResolved (the Firebase custom-claims sync) gets the joined roles', async () => {
     const { deps, synced } = setup(
-      { 'role/r': role('2026-01-01', { roles: ['author'], userIds: ['u1'] }) },
+      { ...U1, 'role/r': role('2026-01-01', { roles: ['author'], persons: ['p-1'] }) },
       { t: { uid: 'u1' } }
     )
     await resolvePrincipal('Bearer t', deps)
@@ -203,16 +159,137 @@ describe('who is calling', () => {
   })
 
   test('hitting the role-document bound is logged as an error', async () => {
-    const seed: Record<string, Record<string, unknown>> = {}
-    for (let i = 0; i < 12; i++) seed[`role/r${i}`] = role(`2026-01-${10 + i}`, { roles: ['author'], userIds: ['u1'] })
+    const seed: Record<string, Record<string, unknown>> = { ...U1 }
+    for (let i = 0; i < 12; i++) seed[`role/r${i}`] = role(`2026-01-${10 + i}`, { roles: ['author'], persons: ['p-1'] })
     const { deps, logs } = setup(seed, { t: { uid: 'u1' } })
     await resolvePrincipal('Bearer t', deps)
     expect(logs.some((l) => l.startsWith('error') && l.includes('bound'))).toBe(true)
   })
 })
 
+describe('invitations (D34, #5032): the first sign-in that proves the address accepts, once', () => {
+  const invitation = (fields: Record<string, unknown> = {}) =>
+    role('2026-01-01', { name: 'Ada', roles: ['author'], contacts: inviting('a@example.com'), persons: [], ...fields })
+  const ada = { uid: 'u1', email: 'a@example.com', email_verified: true, ...GOOGLE }
+
+  test("accepting binds the role to the sign-in's person, made then, and says when", async () => {
+    const { deps, store, logs } = setup({ 'role/r': invitation() }, { t: ada })
+    const got = await resolvePrincipal('Bearer t', deps)
+    expect(got.roles).toEqual(['author'])
+    expect(typeof got.person).toBe('string')
+    const stored = (await store.get('role/r')).data
+    expect(stored).toMatchObject({ name: 'Ada', roles: ['author'], persons: [got.person], contacts: inviting('a@example.com') })
+    expect(typeof stored.accepted).toBe('string')
+    expect((await store.get('system:sign-in/u1')).data.person).toBe(got.person)
+    expect(logs.some((l) => l.includes('role/r: invitation accepted by sign-in u1'))).toBe(true)
+    // The next request finds the role by person, and writes nothing.
+    const before = JSON.stringify((await store.get('role/r')).data)
+    expect((await resolvePrincipal('Bearer t', deps)).roles).toEqual(['author'])
+    expect(JSON.stringify((await store.get('role/r')).data)).toBe(before)
+  })
+
+  test('a person made earlier accepts as that person', async () => {
+    const { deps, store } = setup({ ...U1, 'role/r': invitation() }, { t: ada })
+    expect((await resolvePrincipal('Bearer t', deps)).person).toBe('p-1')
+    expect((await store.get('role/r')).data.persons).toEqual(['p-1'])
+  })
+
+  test('once accepted, the address alone grants nothing: whoever takes it over gets no role', async () => {
+    const { deps, store } = setup({ 'role/r': invitation() }, { t: ada, taker: { ...ada, uid: 'u-taker' } })
+    const holder = (await resolvePrincipal('Bearer t', deps)).person as string
+    const taker = await resolvePrincipal('Bearer taker', deps)
+    expect(taker.roles).toEqual([])
+    expect(taker.person).toBeUndefined()
+    expect((await store.get('role/r')).data.persons).toEqual([holder])
+  })
+
+  test('removing the person revokes, and the address does not take it back (#6, B1)', async () => {
+    const { deps, store } = setup({ 'role/r': invitation() }, { t: ada })
+    await resolvePrincipal('Bearer t', deps)
+    await store.transaction(async (tx) => tx.set('role/r', { persons: [] }, { merge: true }))
+    expect((await resolvePrincipal('Bearer t', deps)).roles).toEqual([])
+    expect((await store.get('role/r')).data.persons).toEqual([])
+  })
+
+  test('two sign-ins that prove one address at once: one of them has it', async () => {
+    const { deps, store } = setup({ 'role/r': invitation() }, { t: ada, other: { ...ada, uid: 'u2' } })
+    const both = await Promise.all(['t', 'other'].map((t) => resolvePrincipal(`Bearer ${t}`, deps)))
+    expect(both.map((r) => r.roles.length).sort()).toEqual([0, 1])
+    const holder = both.find((r) => r.roles.length)
+    expect((await store.get('role/r')).data.persons).toEqual([holder?.person])
+  })
+
+  test("a page's first requests, made at once, all have the role", async () => {
+    const { deps, store } = setup({ 'role/r': invitation() }, { t: ada })
+    const all = await Promise.all(Array.from({ length: 5 }, () => resolvePrincipal('Bearer t', deps)))
+    expect(all.map((r) => r.roles)).toEqual(Array(5).fill(['author']))
+    expect(new Set(all.map((r) => r.person)).size).toBe(1)
+    expect(store.paths().filter((p) => p.startsWith('system:person/'))).toHaveLength(1)
+  })
+
+  test('only a VERIFIED email accepts (M1)', async () => {
+    const { deps, store } = setup(
+      { 'role/r': invitation({ contacts: [{ value: 'a@example.com', type: 'email' }] }) }, // key order differs
+      {
+        bad: { ...ada, uid: 'u2', email_verified: undefined },
+        falsy: { ...ada, uid: 'u3', email_verified: 'yes' as unknown as boolean },
+        ok: ada,
+      }
+    )
+    for (const t of ['bad', 'falsy']) expect((await resolvePrincipal(`Bearer ${t}`, deps)).roles).toEqual([])
+    expect((await store.get('role/r')).data.persons).toEqual([])
+    expect((await resolvePrincipal('Bearer ok', deps)).roles).toEqual(['author'])
+  })
+
+  test('only a sign-in that proves something itself accepts: not a paired one, nor one this platform did not make', async () => {
+    const { deps, store } = setup(
+      { 'role/r': invitation() },
+      {
+        paired: { ...ada, firebase: { sign_in_provider: 'custom' }, [SIGNED_IN_BY]: 'pairing' },
+        stranger: { ...ada, firebase: { sign_in_provider: 'custom' } },
+      }
+    )
+    for (const t of ['paired', 'stranger']) expect((await resolvePrincipal(`Bearer ${t}`, deps)).roles).toEqual([])
+    expect((await store.get('role/r')).data.persons).toEqual([])
+  })
+
+  test('an address stored in its original case still matches', async () => {
+    const { deps } = setup(
+      { 'role/r': invitation({ contacts: inviting('A@Example.com') }) },
+      { t: { ...ada, email: 'A@Example.com' } }
+    )
+    expect((await resolvePrincipal('Bearer t', deps)).roles).toEqual(['author'])
+  })
+
+  test('someone who already holds a role accepts another, and has both', async () => {
+    const { deps } = setup(
+      { ...U1, 'role/held': role('2026-01-01', { roles: ['author'], persons: ['p-1'] }), 'role/r': invitation({ roles: ['admin'] }) },
+      { t: ada }
+    )
+    expect([...(await resolvePrincipal('Bearer t', deps)).roles].sort()).toEqual(['admin', 'author'])
+  })
+
+  test('not an invitation: one that grants nothing, was deleted, or still lists sign-ins from before 0.9.0', async () => {
+    for (const fields of [{ roles: [] }, { _deleted: true }, { userIds: ['u-before'] }]) {
+      const { deps, store } = setup({ 'role/r': invitation(fields) }, { t: ada })
+      const got = await resolvePrincipal('Bearer t', deps)
+      expect([fields, got.roles, got.person]).toEqual([fields, [], undefined])
+      expect((await store.get('role/r')).data.persons).toEqual([])
+    }
+  })
+
+  test('failing to accept costs this request the role, not its sign-in, and leaves the invitation open', async () => {
+    const { deps, store, logs } = setup({ 'role/r': invitation() }, { t: ada })
+    const broken = Object.create(store, { transaction: { value: async () => Promise.reject(new Error('contention')) } })
+    const got = await resolvePrincipal('Bearer t', { ...deps, store: broken })
+    expect([got.roles, got.principal?.uid]).toEqual([[], 'u1'])
+    expect(logs.some((l) => l.startsWith('error could not accept an invitation'))).toBe(true)
+    expect((await resolvePrincipal('Bearer t', deps)).roles).toEqual(['author'])
+  })
+})
+
 describe('capability tokens (B2, #6)', () => {
-  const human = { 'role/r': role('2026-01-01', { name: 'Ops', roles: ['author', 'admin', 'owner'], userIds: ['u1'] }) }
+  const human = { ...U1, 'role/r': role('2026-01-01', { name: 'Ops', roles: ['author', 'admin', 'owner'], persons: ['p-1'] }) }
 
   test('a token bearer is routed by prefix and never reaches verify', async () => {
     const { deps, verified } = setup({ ...human, 'token/k': token() })
@@ -228,7 +305,7 @@ describe('capability tokens (B2, #6)', () => {
   })
 
   test('the principal is read LIVE: revoking the human revokes the agent', async () => {
-    const { deps } = setup({ 'role/r': role('2026-01-01', { roles: ['admin'], userIds: ['u1'] }), 'token/k': token() })
+    const { deps } = setup({ ...U1, 'role/r': role('2026-01-01', { roles: ['admin'], persons: ['p-1'] }), 'token/k': token() })
     expect(await resolvePrincipal(`Bearer ${SECRET}`, deps)).toBe(anonymousUser)
   })
 
@@ -250,7 +327,7 @@ describe('capability tokens (B2, #6)', () => {
   })
 
   test("a capability token carries its owner's person (#5031)", async () => {
-    const { deps } = setup({ ...human, 'token/k': token(), 'system:sign-in/u1': { person: 'p-1', _created: '2026-12-01' } })
+    const { deps } = setup({ ...human, 'token/k': token() })
     expect((await resolvePrincipal(`Bearer ${SECRET}`, deps)).person).toBe('p-1')
   })
 
@@ -264,11 +341,12 @@ describe('capability tokens (B2, #6)', () => {
     expect((await resolvePrincipal(`Bearer ${SECRET}`, deps)).principal).toEqual({ uid: 'u1', name: 'Tonio' })
   })
 
-  test('a token never resolves its human by email', async () => {
-    const { deps } = setup({
+  test('a token never accepts an invitation for its human, nor resolves them by email', async () => {
+    const { deps, store } = setup({
       'role/r': role('2026-01-01', { roles: ['author'], contacts: [{ type: 'email', value: 'u1' }] }),
       'token/k': token(),
     })
     expect(await resolvePrincipal(`Bearer ${SECRET}`, deps)).toBe(anonymousUser)
+    expect((await store.get('role/r')).data.persons).toBeUndefined()
   })
 })

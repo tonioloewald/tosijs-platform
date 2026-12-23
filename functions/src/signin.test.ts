@@ -133,7 +133,7 @@ function call(handler: ReturnType<typeof signinHandler>, body: unknown, method =
 const ONE = { status: SIGNIN_ONE_ANSWER.status, body: SIGNIN_ONE_ANSWER.body }
 
 /** Signed in, with no roles: the caller the one-answer rule doesn't cover (D35). */
-const SIGNED_IN = { name: '', contacts: [], roles: [], userIds: ['uid-ada'], principal: { uid: 'uid-ada' } }
+const SIGNED_IN = { name: '', contacts: [], roles: [], principal: { uid: 'uid-ada' } }
 
 function harness({ sender = true, mints = true, disabled = false, linkPage = null as string | null, signedIn: asSignedIn = false } = {}) {
   const store = new MemoryStore()

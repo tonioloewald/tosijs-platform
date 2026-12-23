@@ -25,8 +25,8 @@ import { describe, test, expect } from 'bun:test'
  * The integration suites used to authenticate as the seeded `owner@gmail.com`,
  * whose seeded role granted everything. That seed was a claimable grant on
  * every real host it touched (#23) and now grants nothing, so a suite that
- * needs an owner mints one: an identity of its own plus a role document keyed
- * on the uid the emulator assigned. `Bearer owner` is the emulator's admin
+ * needs an owner mints one: an identity of its own, its person (D34) and a
+ * role document naming that person. `Bearer owner` is the emulator's admin
  * credential, which is what lets this skip the endpoint — it works against an
  * emulator and nowhere else.
  *
@@ -39,23 +39,31 @@ export async function grantEmulatorRoles(
   uid: string,
   roles: string[]
 ): Promise<boolean> {
-  const res = await emulatorFetch(
-    `http://127.0.0.1:8080/v1/projects/${projectId}/databases/(default)/documents/role/${docId}`,
-    {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer owner' },
-      body: JSON.stringify({
-        fields: {
-          name: { stringValue: docId },
-          roles: { arrayValue: { values: roles.map((r) => ({ stringValue: r })) } },
-          userIds: { arrayValue: { values: [{ stringValue: uid }] } },
-          contacts: { arrayValue: { values: [] } },
-          _created: { stringValue: new Date().toJSON() },
-        },
-      }),
-    }
-  )
-  return res.ok
+  const documents = `http://127.0.0.1:8080/v1/projects/${projectId}/databases/(default)/documents`
+  const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer owner' }
+  const string = (value: string) => ({ stringValue: value })
+  const strings = (values: string[]) => ({ arrayValue: { values: values.map(string) } })
+  const put = async (path: string, fields: Record<string, unknown>) =>
+    (await emulatorFetch(`${documents}/${path}`, { method: 'PATCH', headers, body: JSON.stringify({ fields }) })).ok
+
+  const at = new Date().toJSON()
+  // The sign-in's person: the one it has (another suite, or a first write), or a new one.
+  const signIn = `system%3Asign-in/${uid}`
+  const found = await emulatorFetch(`${documents}/${signIn}`, { headers })
+  const held = found.ok ? ((await found.json()) as { fields?: { person?: { stringValue?: string } } }).fields?.person?.stringValue : undefined
+  const person = held ?? `person-${uid}`
+  if (!held) {
+    if (!(await put(`system%3Aperson/${person}`, { signIns: strings([uid]), _created: string(at) }))) return false
+    if (!(await put(signIn, { person: string(person), _created: string(at) }))) return false
+  }
+  return put(`role/${docId}`, {
+    name: string(docId),
+    roles: strings(roles),
+    persons: strings([person]),
+    accepted: string(at),
+    contacts: strings([]),
+    _created: string(at),
+  })
 }
 
 /** Every role, for a suite that needs an owner. */

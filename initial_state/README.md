@@ -85,28 +85,29 @@ admin can access owner-level functionality after signing in.
 
 ## How Roles Work
 
-Roles use a `contacts` array to define who should have access:
+A role document says which persons hold its roles, or invites someone by email
+address:
 
 ```json
 {
   "_id": "owner-role",
   "name": "Owner",
-  "contacts": [{ "type": "email", "value": "owner@gmail.com" }],
+  "contacts": [{ "type": "email", "value": "ada@example.org" }],
   "roles": ["owner", "developer", "admin", "editor", "author"],
-  "userIds": []
+  "persons": []
 }
 ```
 
-The `userIds` array is populated **automatically** at runtime:
+One that names nobody in `persons` is an **invitation** (D34):
 
-1. User signs in via Firebase Auth (Google or email/password)
-2. Cloud function looks up roles by `userIds` array-contains (fast path)
-3. If no match, falls back to searching `contacts` for matching email
-4. If found by email, user's Firebase UID is automatically added to `userIds`
-5. Subsequent requests use `userIds` for fast permission checks
+1. Someone signs in with an address in `contacts`, and the sign-in proves it
+   (Google, or an emailed link or code).
+2. The platform puts that sign-in's person in `persons`, and the time in
+   `accepted`.
+3. From then on the role is that person's. The address alone grants nothing.
 
-This allows assigning roles before a user has ever signed in - just add their
-email to a role's `contacts` array.
+So a role can be given to someone who has never signed in. The seeded role
+documents grant no roles, so nobody can accept them (see their `_seedNote`).
 
 ## Usage
 

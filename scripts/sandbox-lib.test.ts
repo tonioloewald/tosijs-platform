@@ -171,7 +171,7 @@ describe('claimableGrant — the existing-host audit (B1)', () => {
       claimableGrant('abc123', {
         contacts: [{ type: 'email', value: 'alice@example.org' }],
         roles: ['owner'],
-        userIds: ['u1'],
+        persons: ['p1'],
       })
     ).toBeNull()
   })
@@ -259,5 +259,40 @@ describe('assertRecentBackup: one check for every script that writes production 
       snapshot(root, '2026-12-05T10-00-00Z', JSON.stringify({}))
       expect(() => assertRecentBackup('p', { root, now: NOW })).toThrow(/no readable takenAt/)
     })
+  })
+})
+
+describe("hostPersonFor — a test identity's person, for a role document to name (D34, #5032)", () => {
+  /** The datastore's REST, over a plain map. */
+  const host = (docs: Record<string, unknown> = {}) => ({
+    docs,
+    apiFn: async (method: string, url: string, body?: { fields: unknown }) => {
+      const path = decodeURIComponent(url.split('/documents/')[1])
+      if (method === 'PATCH') docs[path] = body
+      return path in docs ? { ok: true, status: 200, json: docs[path] } : { ok: false, status: 404, json: {} }
+    },
+  })
+
+  test('makes both records once, and finds them after', async () => {
+    const { hostPersonFor } = await import('./sandbox-lib.js')
+    const { docs, apiFn } = host()
+    const person = await hostPersonFor('p', '(default)', 'u1', { apiFn })
+    expect(docs[`system:person/${person}`]).toMatchObject({ fields: { signIns: { arrayValue: { values: [{ stringValue: 'u1' }] } } } })
+    expect(docs['system:sign-in/u1']).toMatchObject({ fields: { person: { stringValue: person } } })
+    expect(await hostPersonFor('p', '(default)', 'u1', { apiFn })).toBe(person)
+    expect(Object.keys(docs)).toHaveLength(2)
+  })
+
+  test('with make: false it only looks', async () => {
+    const { hostPersonFor } = await import('./sandbox-lib.js')
+    const { docs, apiFn } = host()
+    expect(await hostPersonFor('p', '(default)', 'u1', { apiFn, make: false })).toBeNull()
+    expect(docs).toEqual({})
+  })
+
+  test('a failed read is an error, never taken for "no person"', async () => {
+    const { hostPersonFor } = await import('./sandbox-lib.js')
+    const apiFn = async () => ({ ok: false, status: 403, json: {} })
+    await expect(hostPersonFor('p', '(default)', 'u1', { apiFn })).rejects.toThrow('403')
   })
 })

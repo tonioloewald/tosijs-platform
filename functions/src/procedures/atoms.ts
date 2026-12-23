@@ -91,7 +91,6 @@ export const callerRoles = (caller: ProcedureCaller): UserRoles =>
     name: '',
     contacts: [],
     roles: caller.roles,
-    userIds: caller.uid ? [caller.uid] : [],
     ...(caller.uid ? { principal: { uid: caller.uid } } : {}),
   }) as unknown as UserRoles
 

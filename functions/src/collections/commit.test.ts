@@ -18,7 +18,7 @@ const admin: UserRoles = {
   name: 'Test',
   contacts: [],
   roles: [ROLES.admin] as RoleName[],
-  userIds: ['uid'],
+  principal: { uid: 'uid' },
 }
 const NOW = '2026-10-22T00:00:00.000Z'
 const access = { [ROLES.admin]: { read: ALL, write: ALL, list: ALL, delete: true } }

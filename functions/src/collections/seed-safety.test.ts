@@ -26,7 +26,7 @@ interface SeedRole {
   _id?: string
   roles?: string[]
   contacts?: Array<{ type: string; value: string }>
-  userIds?: string[]
+  persons?: string[]
 }
 
 const seeded = JSON.parse(
@@ -49,7 +49,7 @@ describe('seeded role documents grant nothing', () => {
     })
 
     test(`${doc._id}: no uid grant`, () => {
-      expect(doc.userIds ?? []).toEqual([])
+      expect(doc.persons ?? []).toEqual([])
     })
 
     test(`${doc._id}: its email is on a reserved, unownable domain`, () => {

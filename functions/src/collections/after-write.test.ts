@@ -22,7 +22,7 @@ const roles: UserRoles = {
   name: 'tester',
   contacts: [],
   roles: ['admin'],
-  userIds: ['u1'],
+  principal: { uid: 'u1' },
 } as UserRoles
 
 const deps = { now: () => '2026-09-05T12:00:00.000Z', isUnique: async () => true }

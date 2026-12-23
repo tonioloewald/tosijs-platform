@@ -33,17 +33,21 @@ export const RoleSchema = s
     contacts: s
       .array(ContactSchema)
       .title('Contacts')
-      .describe('Contact methods used to match users to this role'),
+      .describe('Who is invited to this role: the first sign-in that proves an email address here accepts it'),
     roles: s
       .array(s.string)
       .title('Roles')
       .describe(
         'Permission roles assigned (owner, developer, admin, editor, author)'
       ),
-    userIds: s
+    // Persons, never sign-ins (D34, #5032).
+    persons: s
       .array(s.string)
-      .title('User IDs')
-      .describe('Firebase UIDs matched to this role (auto-populated)'),
+      .title('Persons')
+      .describe('The ids of the persons who hold this role (filled when an invitation is accepted)'),
+    accepted: s.string.optional
+      .title('Accepted')
+      .describe('When the invitation was accepted; from then on its contacts grant nothing'),
     // Principal attributes (#4868; owner, 2026-12-05): a few named values,
     // such as `org`, that rules compare a row field to (`principal:
     // 'attr.org'`). Set by whoever may write role documents (the owner, D4);
@@ -63,5 +67,5 @@ export const emptyRole: Role = {
   name: '',
   contacts: [],
   roles: [],
-  userIds: [],
+  persons: [],
 }

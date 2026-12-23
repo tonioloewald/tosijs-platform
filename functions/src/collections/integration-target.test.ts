@@ -25,6 +25,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { emulatorFetch, grantEmulatorRoles } from './emulator-fetch.test'
+import { grantRole } from '../role-fixture.suite'
 
 export interface IntegrationTarget {
   kind: 'emulators' | 'local'
@@ -110,13 +111,7 @@ async function startLocal() {
     idTokenFor: async (sub, email) => ({ token: devToken({ sub, email, email_verified: true }), uid: sub }),
     async grantRoles(docId, uid, roles) {
       // As grantEmulatorRoles writes it: `_created` too, which role lookup orders by.
-      await dataStore.set(`role/${docId}`, {
-        name: docId,
-        roles,
-        userIds: [uid],
-        contacts: [],
-        _created: new Date().toJSON(),
-      })
+      await grantRole(dataStore, docId, uid, roles)
       return true
     },
     release: async () => {

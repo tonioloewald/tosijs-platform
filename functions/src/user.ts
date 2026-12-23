@@ -16,8 +16,8 @@ const compressResponse = compression()
  * a caller's own information is allowed), who signed in, and the token it
  * presented, if any.
  *
- * Never the role document's `userIds` or `contacts`: a document may be shared,
- * and those are the other holders' accounts and addresses, which no caller is
+ * Never the role document's `persons` or `contacts`: a document may be shared,
+ * and those are the other holders and their addresses, which no caller is
  * told, a trusted one included. Nor the document's id.
  */
 export function ownView(userRoles: UserRoles): Record<string, unknown> {

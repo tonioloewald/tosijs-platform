@@ -32,7 +32,7 @@ const createUserRoles = (roles: string[]): UserRoles => ({
   name: 'Test User',
   contacts: [{ type: 'email', value: 'test@example.com' }],
   roles: roles as RoleName[],
-  userIds: ['test-uid'],
+  principal: { uid: 'test-uid' },
 })
 
 // Mirror of doc.ts:validateWithSchema so these tests exercise the exact
@@ -249,7 +249,7 @@ describe('schema validation leg (mirrors doc.ts:validateWithSchema)', () => {
             name: 'admins',
             contacts: [{ type: 'email', value: 'a@b.com' }],
             roles: ['admin'],
-            userIds: [],
+            persons: [],
           },
           RoleSchema
         ).valid
@@ -263,7 +263,7 @@ describe('schema validation leg (mirrors doc.ts:validateWithSchema)', () => {
             name: 'admins',
             contacts: [{ type: 'email', value: 'not-an-email' }],
             roles: ['admin'],
-            userIds: [],
+            persons: [],
           },
           RoleSchema
         ).valid

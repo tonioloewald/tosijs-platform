@@ -71,6 +71,8 @@ export type ClaimRefusal =
   | 'mismatch'
   | 'no-principal'
   | 'wrong-claimant'
+  /** Signed in by something that proves nothing itself (D34, #5032). */
+  | 'weak-sign-in'
 
 export type ClaimDecision =
   | { status: 'granted'; principal: string; rotate: true }

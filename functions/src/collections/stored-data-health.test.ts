@@ -84,7 +84,7 @@ const SCHEMAS: Record<string, unknown> = {
  *   - **module (2/2)** — both carry `type: 'js'`, undeclared in `ModuleSchema`;
  *     one predates `version`.
  *
- * Only `role` passes. `config` has no schema.
+ * `config` has no schema.
  *
  * Why this matters rather than being cosmetic: `blog.ts`'s editor loads a post
  * with `{...post}` (`editPost`) and PUTs the whole object back (`savePost` →
@@ -112,6 +112,9 @@ const KNOWN_BAD: Record<string, number> = {
   post: 0,
   page: 0,
   module: 0,
+  // loewald.com's owner, whose document names a sign-in until the migration to
+  // persons (D34, #5036). Back to 0 with the first backup after it.
+  role: 1,
 }
 
 const BACKUP_ROOT = join(

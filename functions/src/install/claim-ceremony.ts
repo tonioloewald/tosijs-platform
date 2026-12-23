@@ -10,12 +10,17 @@
  * proof in the datastore (a standing back door) or a rotated nonce with nobody
  * granted.
  *
+ * The role is the claimer's PERSON's (D34, #5032), made in the same transaction
+ * when the sign-in has none, so a claim never leaves a role naming nobody.
+ *
  * Bodies are retry-safe (the store may re-run them): the clock, the nonces and
  * the new document ids are drawn once, outside the transaction.
  */
 import type { Store } from '../collections/store'
 import { ROLES } from '../collections/roles'
-import { credentialName, lookupEmail } from '../collections/join-roles'
+import { MAX_ROLE_DOCS, credentialName, lookupEmail } from '../collections/join-roles'
+import { atLeast, signInLevel } from '../auth/sign-in-level'
+import { makePerson, newPersonId, personIn } from '../persons'
 import {
   CLAIM_PATH,
   NONCE_TTL_MS,
@@ -109,15 +114,18 @@ export function claimConfigurator(
   const nextNonce = deps.nonce()
   const roleId = deps.newId('role')
   const logId = deps.newId('install-log')
+  const newPerson = newPersonId()
+  // A role belongs to a person, and a sign-in that proves nothing itself (an
+  // anonymous one, a paired one) isn't a way to become one with authority.
+  if (!atLeast(signInLevel(user).level, 'basic')) return Promise.resolve({ status: 'refused', reason: 'weak-sign-in' })
   return store.transaction(async (tx) => {
     // All reads before any write — a transaction rule, and the reason the role
     // lookup happens up here rather than next to the grant.
     const state = await readState(tx)
-    const existingRoles = await tx.query('role', {
-      arrayContains: { field: 'userIds', value: user.uid },
-      orderBy: '~',
-      limit: 1,
-    })
+    const held = await personIn(tx, user.uid)
+    const existingRoles = held
+      ? await tx.query('role', { arrayContains: { field: 'persons', value: held }, orderBy: '~', limit: MAX_ROLE_DOCS })
+      : []
 
     const decision = decideClaim({
       state,
@@ -130,12 +138,14 @@ export function claimConfigurator(
     if (decision.status === 'refused') return decision
 
     const reclaim = hasBeenClaimed(state)
+    const person = held ?? newPerson
+    if (!held) makePerson(tx, user.uid, person, nowIso)
 
     // Grant `configurator` on the caller's existing role document, or make
     // one. Written directly, NOT through /doc: `role` is owner-only (D4), and
     // this is a privileged internal write of the same kind the principal
     // resolver already performs.
-    const roleDoc = existingRoles[0]
+    const roleDoc = existingRoles.find((d) => d.data._deleted !== true)
     if (roleDoc) {
       const roles = (roleDoc.data.roles ?? []) as string[]
       if (!roles.includes(ROLES.configurator)) {
@@ -146,9 +156,9 @@ export function claimConfigurator(
         )
       }
     } else {
-      // A contact is authority (role lookup matches on it), so only a
-      // VERIFIED email may be recorded as one — the same rule as M1. The
-      // grant itself rides on the uid either way.
+      // Only a VERIFIED email is recorded as a contact — the same rule as M1.
+      // The grant is the person's either way, and `accepted` says the address
+      // is no invitation.
       const contactEmail = lookupEmail(user)
       tx.set(`role/${roleId}`, {
         // Never the email: a role document's name is what "curated when
@@ -160,7 +170,8 @@ export function claimConfigurator(
         name: credentialName(user) ?? `Host owner ${user.uid.slice(0, 8)}`,
         contacts: contactEmail ? [{ type: 'email', value: contactEmail }] : [],
         roles: [ROLES.configurator],
-        userIds: [user.uid],
+        persons: [person],
+        accepted: nowIso,
         _created: nowIso,
         _modified: nowIso,
       })

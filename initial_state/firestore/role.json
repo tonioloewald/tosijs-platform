@@ -9,8 +9,8 @@
       }
     ],
     "roles": [],
-    "userIds": [],
-    "_seedNote": "Placeholder only. Roles are deliberately EMPTY and the address is unregisterable (RFC 2606 .invalid): a seeded grant keyed on an email is claimable by whoever owns that address, and getUserRoles resolves by email contact. Grant real roles through the claim ceremony or by editing role documents directly."
+    "persons": [],
+    "_seedNote": "Placeholder only. Roles are deliberately EMPTY and the address is unregisterable (RFC 2606 .invalid): a seeded grant keyed on an email is an invitation, which whoever owns that address accepts by signing in. Grant real roles through the claim ceremony or by editing role documents directly."
   },
   {
     "_id": "admin-role",
@@ -22,8 +22,8 @@
       }
     ],
     "roles": [],
-    "userIds": [],
-    "_seedNote": "Placeholder only. Roles are deliberately EMPTY and the address is unregisterable (RFC 2606 .invalid): a seeded grant keyed on an email is claimable by whoever owns that address, and getUserRoles resolves by email contact. Grant real roles through the claim ceremony or by editing role documents directly."
+    "persons": [],
+    "_seedNote": "Placeholder only. Roles are deliberately EMPTY and the address is unregisterable (RFC 2606 .invalid): a seeded grant keyed on an email is an invitation, which whoever owns that address accepts by signing in. Grant real roles through the claim ceremony or by editing role documents directly."
   },
   {
     "_id": "writer-role",
@@ -35,8 +35,8 @@
       }
     ],
     "roles": [],
-    "userIds": [],
-    "_seedNote": "Placeholder only. Roles are deliberately EMPTY and the address is unregisterable (RFC 2606 .invalid): a seeded grant keyed on an email is claimable by whoever owns that address, and getUserRoles resolves by email contact. Grant real roles through the claim ceremony or by editing role documents directly."
+    "persons": [],
+    "_seedNote": "Placeholder only. Roles are deliberately EMPTY and the address is unregisterable (RFC 2606 .invalid): a seeded grant keyed on an email is an invitation, which whoever owns that address accepts by signing in. Grant real roles through the claim ceremony or by editing role documents directly."
   },
   {
     "_id": "rando-role",
@@ -48,7 +48,7 @@
       }
     ],
     "roles": [],
-    "userIds": [],
-    "_seedNote": "Placeholder only. Roles are deliberately EMPTY and the address is unregisterable (RFC 2606 .invalid): a seeded grant keyed on an email is claimable by whoever owns that address, and getUserRoles resolves by email contact. Grant real roles through the claim ceremony or by editing role documents directly."
+    "persons": [],
+    "_seedNote": "Placeholder only. Roles are deliberately EMPTY and the address is unregisterable (RFC 2606 .invalid): a seeded grant keyed on an email is an invitation, which whoever owns that address accepts by signing in. Grant real roles through the claim ceremony or by editing role documents directly."
   }
 ]

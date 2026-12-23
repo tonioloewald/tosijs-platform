@@ -197,8 +197,8 @@ const user = await fb.service.user.get()
 ```
 
 A caller presenting a capability token also gets `token`, that token's own
-caveats. The role document's `userIds` and `contacts` are never returned: a
-document may be shared, and they are the other holders' accounts and addresses
+caveats. The role document's `persons` and `contacts` are never returned: a
+document may be shared, and they are the other holders and their addresses
 (D35, #5069).
 
 ## Security Model

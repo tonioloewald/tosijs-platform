@@ -136,9 +136,9 @@ const { idToken, localId } = res.json
  * datastore holder can always establish roles directly, and that is exactly the
  * credential being used here.
  *
- * Matching is by `userIds` AND `contacts`, because `getUserRoles` tries the uid
- * fast path first and falls back to email — seeding both means the test does not
- * depend on which path runs.
+ * It names the test user's PERSON (D34, #5032), as an accepted invitation
+ * does: a role document never names a sign-in, and this user's address is not
+ * verified, so it could not accept an invitation.
  */
 if (val('grant')) {
   // Comma-separated, because roles are INDEPENDENT rather than hierarchical:
@@ -147,7 +147,8 @@ if (val('grant')) {
   // and write content holds both, exactly as a real role document does.
   const roles = val('grant').split(',').map((r) => r.trim()).filter(Boolean)
   const role = roles.join('+')
-  const { token } = await import('./sandbox-lib.js')
+  const { token, hostPersonFor } = await import('./sandbox-lib.js')
+  const person = await hostPersonFor(projectId, hostDatabaseOf(projectId, { alias: ALIAS }), localId)
   const docPath =
     `https://firestore.googleapis.com/v1/projects/${projectId}` +
     `/databases/${hostDatabaseOf(projectId, { alias: ALIAS })}/documents/role/sandbox-${ROLE}-${RUN}`
@@ -156,7 +157,8 @@ if (val('grant')) {
     fields: {
       name: { stringValue: `Sandbox ${role}` },
       roles: { arrayValue: { values: roles.map((r) => ({ stringValue: r })) } },
-      userIds: { arrayValue: { values: [{ stringValue: localId }] } },
+      persons: { arrayValue: { values: [{ stringValue: person }] } },
+      accepted: { stringValue: now },
       contacts: {
         arrayValue: {
           values: [

@@ -81,13 +81,13 @@ const SUBJECT_ROLE = 'role/lifecycle-subject-role'
 const setSubjectRoles = async (
   roles: string[],
   contacts = true,
-  userIds?: string[]
+  persons?: string[]
 ) => {
   const body = {
     name: 'lifecycle-subject-role',
     roles,
     contacts: contacts ? [{ type: 'email', value: SUBJECT_EMAIL }] : [],
-    userIds: userIds ?? [],
+    persons: persons ?? [],
   }
   let r = await doc(ownerToken, 'PUT', SUBJECT_ROLE, body)
   if (r.status !== 200) {
@@ -185,7 +185,7 @@ describe('privilege lifecycle: grant → exercise → change → revoke → re-a
       name: 'lifecycle-subject-role',
       roles: ['owner', 'developer', 'admin'],
       contacts: [{ type: 'email', value: SUBJECT_EMAIL }],
-      userIds: [],
+      persons: [],
     })
     expect([401, 403, 404]).toContain(attempt.status)
 
@@ -211,36 +211,39 @@ describe('privilege lifecycle: grant → exercise → change → revoke → re-a
   })
 })
 
-describe('uid and contact are BOTH grants — neither caches the other', () => {
-  // FIXED 2026-09-19. getUserRoles used to do a WRITE during a read: if the uid
-  // lookup missed it matched `contacts` by email and then APPENDED the uid back
-  // into userIds "for future fast lookups". That made userIds a derived cache
-  // wearing the costume of a grant — so removing a uid was not revocation, the
-  // next request silently re-added it, and because it happened during a read it
-  // appeared in no audit of writes. Only a stateful test can see any of this.
-  test('7. granting by email alone works, and writes NOTHING back', async () => {
+describe('a role belongs to a person; an address only invites one (D34, #5032)', () => {
+  // getUserRoles once APPENDED the uid it matched by email back into the
+  // document on every read, so removing one was not revocation: the next
+  // request silently re-added it (#6, B1; fixed 2026-09-19). An invitation is
+  // accepted by a write during a read too, so what matters here is that it
+  // happens once. Only a stateful test can see any of this.
+  type RoleDoc = { persons?: string[]; accepted?: string }
+  const stored = async () => JSON.parse((await doc(ownerToken, 'GET', SUBJECT_ROLE)).text) as RoleDoc & Record<string, unknown>
+  /** What the owner may send back: the document without what the endpoint stamps. */
+  const patch = async (data: Record<string, unknown>) => {
+    const r = await doc(ownerToken, 'PATCH', SUBJECT_ROLE, data)
+    if (r.status !== 200) throw new Error(`setup failed: owner could not patch ${SUBJECT_ROLE} — ${r.status} ${r.text.slice(0, 120)}`)
+  }
+
+  test('7. inviting by email alone works, and the first request that proves it is recorded', async () => {
     if (guard()) return expect(true).toBe(true)
-    const w = await setSubjectRoles(['author'], true, []) // email only, NO uid
-    if (w.status !== 200) return
+    await doc(ownerToken, 'DELETE', SUBJECT_ROLE)
+    await setSubjectRoles(['author'])
+    expect((await whoAmI()).roles).toContain('author')
 
-    const me = await whoAmI()
-    expect(me.roles).toContain('author') // matched via contacts
-
-    // The read path must leave the document alone. If the uid reappears here,
-    // the writeback is back and so is the un-revokable grant.
-    const after = await doc(ownerToken, 'GET', SUBJECT_ROLE)
-    if (after.status === 200) {
-      const role = JSON.parse(after.text) as { userIds?: string[] }
-      expect(role.userIds ?? []).not.toContain(subjectUid)
-    }
+    const role = await stored()
+    expect(role.persons).toHaveLength(1)
+    // A person, not the sign-in.
+    expect(role.persons).not.toContain(subjectUid)
+    expect(typeof role.accepted).toBe('string')
   })
 
-  test('7b. a contact-matched writer is stamped as THEMSELVES, not the document\'s first uid (#28)', async () => {
+  test('7b. a writer on a SHARED document is stamped as THEMSELVES (#28)', async () => {
     if (guard()) return expect(true).toBe(true)
-    // The document lists a DIFFERENT principal first — the shape virta hit
+    // The document names a DIFFERENT person first — the shape virta hit
     // (a human given a role through a service principal's document).
-    const w = await setSubjectRoles(['author'], true, ['someone-else-uid'])
-    if (w.status !== 200) return
+    const [person] = (await stored()).persons as string[]
+    await patch({ persons: ['someone-else', person] })
     const id = `lifecycle-prov-${Date.now()}`
     const created = await doc(subjectToken, 'POST', `blog:post/${id}`, {
       title: `provenance ${id}`,
@@ -249,47 +252,38 @@ describe('uid and contact are BOTH grants — neither caches the other', () => {
       author: 'Subject',
     })
     expect(created.status).toBe(200)
-    const stored = await doc(ownerToken, 'GET', `blog:post/${id}`)
-    const by = (JSON.parse(stored.text) as { _by?: { uid?: string } })._by
+    const post = await doc(ownerToken, 'GET', `blog:post/${id}`)
+    const by = (JSON.parse(post.text) as { _by?: { uid?: string } })._by
     expect(by?.uid).toBe(subjectUid)
-    expect(by?.uid).not.toBe('someone-else-uid')
     await doc(ownerToken, 'DELETE', `blog:post/${id}`)
   })
 
-  test('8. a contact grant survives on its own merit, not via a cached uid', async () => {
+  test('8. removing the PERSON revokes, with the address still on the document', async () => {
     if (guard()) return expect(true).toBe(true)
-    // Same state as 7 — the point is that it is re-derived every request from
-    // contacts, so it is still `author` for a reason that can be revoked.
-    await setSubjectRoles(['author'], true, [])
-    const me = await whoAmI()
-    expect(me.roles).toContain('author')
-  })
-
-  test('8b. removing the CONTACT revokes, with the uid never having been set', async () => {
-    if (guard()) return expect(true).toBe(true)
-    await setSubjectRoles(['author'], false, []) // role kept, contact dropped
-    const me = await whoAmI()
-    expect(me.roles).toEqual([])
-  })
-
-  test('8c. and a uid grant revokes by removing the uid', async () => {
-    if (guard()) return expect(true).toBe(true)
-    // The revocation an operator would reach for first. It used to be undone
-    // on the very next request.
-    const granted = await setSubjectRoles(['author'], false, [subjectUid])
-    if (granted.status !== 200) return
-    expect((await whoAmI()).roles).toContain('author')
-
-    await setSubjectRoles(['author'], false, [])
+    // The revocation an operator would reach for first.
+    await patch({ persons: [] })
     expect((await whoAmI()).roles).toEqual([])
+    // And it stays revoked: nothing puts the person back.
+    expect((await whoAmI()).roles).toEqual([])
+    expect((await stored()).persons).toEqual([])
   })
 
-  test('9. revocation requires removing the CONTACT, not just the uid', async () => {
+  test('8b. an owner who writes the invitation afresh invites them again', async () => {
     if (guard()) return expect(true).toBe(true)
-    const w = await setSubjectRoles([], false, []) // no roles, no contacts
-    if (w.status !== 200) return
-    const me = await whoAmI()
-    expect(me.roles).toEqual([])
+    await setSubjectRoles(['author'])
+    expect((await whoAmI()).roles).toContain('author')
+  })
+
+  test('8c. removing the CONTACT does not revoke: the role is the person\'s now', async () => {
+    if (guard()) return expect(true).toBe(true)
+    await patch({ contacts: [] })
+    expect((await whoAmI()).roles).toContain('author')
+  })
+
+  test('9. a document naming nobody and inviting nobody grants nothing', async () => {
+    if (guard()) return expect(true).toBe(true)
+    await setSubjectRoles(['author'], false)
+    expect((await whoAmI()).roles).toEqual([])
   })
 
   test('10. cleanup', async () => {
@@ -321,7 +315,7 @@ describe('D4 escalation: can a privileged user raise their OWN authority?', () =
       name: 'lifecycle-admin-role',
       roles: ['admin'],
       contacts: [{ type: 'email', value: ADMIN_EMAIL }],
-      userIds: [],
+      persons: [],
     }
     let r = await doc(ownerToken, 'PUT', ADMIN_ROLE, body)
     if (r.status !== 200) r = await doc(ownerToken, 'POST', ADMIN_ROLE, body)
@@ -337,7 +331,7 @@ describe('D4 escalation: can a privileged user raise their OWN authority?', () =
       name: 'lifecycle-admin-role',
       roles: ['admin', 'developer'], // self-elevation attempt
       contacts: [{ type: 'email', value: ADMIN_EMAIL }],
-      userIds: [],
+      persons: [],
     })
     expect([401, 403, 404]).toContain(attempt.status)
   })

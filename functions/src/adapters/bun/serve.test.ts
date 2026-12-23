@@ -12,6 +12,7 @@ import { request as httpRequest } from 'http'
 import { WebSocket as WsClient } from 'ws'
 import { serveLocal, type LocalHost } from './serve'
 import { dataStore } from '../../datastore'
+import { grantRole } from '../../role-fixture.suite'
 import { devToken } from '../local/identity'
 import { installAsOperator } from '../../install/operator'
 
@@ -56,14 +57,7 @@ describe('serving the platform from a data directory', () => {
     await start()
     // Posts are the blog manifest's collection (D28): a bare host has none.
     await installAsOperator(dataStore, BLOG_MANIFEST)
-    await dataStore.set('role/local-owner', {
-      name: 'local-owner',
-      roles: ['owner', 'developer', 'admin', 'editor', 'author'],
-      userIds: ['local-owner'],
-      contacts: [],
-      // Role lookups order by `_created`, which (as on Firestore) skips documents without it.
-      _created: new Date().toJSON(),
-    })
+    await grantRole(dataStore, 'local-owner', 'local-owner', ['owner', 'developer', 'admin', 'editor', 'author'])
   })
   afterAll(async () => {
     await host?.close()
@@ -156,9 +150,10 @@ describe('serving the platform from a data directory', () => {
   })
 
   test('the page escapes what it shows', async () => {
-    await dataStore.set('role/xss', { name: '<script>alert(1)</script>', roles: [], userIds: ['u"x'], contacts: [] })
+    await grantRole(dataStore, 'xss', 'u"x', [], { name: '<script>alert(1)</script>' })
     const html = await (await fetch(`${host.url}/__dev/login`)).text()
     expect(html).not.toContain('<script>alert(1)</script>')
+    expect(html).toContain('u&#34;x')
     expect(html).toContain('&#60;script&#62;')
   })
 
@@ -192,7 +187,7 @@ describe('serving the platform from a data directory', () => {
       const res = await fetch(`${fn('doc')}?p=role/evil`, {
         method: 'POST',
         headers: { Origin: 'https://evil.example', 'Content-Type': 'application/json', Authorization: `Bearer ${owner}` },
-        body: JSON.stringify({ name: 'evil', roles: ['owner'], userIds: ['attacker'], contacts: [] }),
+        body: JSON.stringify({ name: 'evil', roles: ['owner'], persons: ['attacker'], contacts: [] }),
       })
       expect(res.status).toBe(403)
       expect((await dataStore.get('role/evil')).exists).toBe(false)

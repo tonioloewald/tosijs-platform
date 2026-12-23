@@ -17,7 +17,7 @@ const principal = (roles: RoleName[]): UserRoles => ({
   name: 'test',
   contacts: [],
   roles,
-  userIds: ['uid'],
+  principal: { uid: 'uid' },
 })
 
 // public sees only published posts (and only some fields); admin sees everything.

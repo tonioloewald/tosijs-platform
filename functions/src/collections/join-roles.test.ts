@@ -24,7 +24,7 @@ const doc = (over: Partial<RoleRecord> = {}): RoleRecord => ({
   _id: 'r1',
   name: 'Someone',
   roles: [ROLES.author],
-  userIds: ['uid-1'],
+  persons: ['p-1'],
   contacts: [{ type: 'email', value: 'a@example.com' }],
   ...over,
 })
@@ -47,7 +47,7 @@ describe('several documents JOIN rather than compete', () => {
     doc({
       _id: 'r2',
       roles: [ROLES.admin],
-      userIds: ['uid-2'],
+      persons: ['p-2'],
       contacts: [{ type: 'email', value: 'b@example.com' }],
     }),
   ]
@@ -67,9 +67,9 @@ describe('several documents JOIN rather than compete', () => {
     expect(forward).toEqual(backward)
   })
 
-  test('userIds and contacts come along', () => {
+  test('persons and contacts come along', () => {
     const joined = joinRoleDocs(docs)
-    expect(joined.userIds.sort()).toEqual(['uid-1', 'uid-2'])
+    expect(joined.persons?.sort()).toEqual(['p-1', 'p-2'])
     expect(joined.contacts.map((c) => c.value).sort()).toEqual([
       'a@example.com',
       'b@example.com',
@@ -80,7 +80,7 @@ describe('several documents JOIN rather than compete', () => {
     const joined = joinRoleDocs([doc({ _id: 'r1' }), doc({ _id: 'r2' })])
     expect(joined.roles).toEqual([ROLES.author])
     expect(joined.contacts).toHaveLength(1)
-    expect(joined.userIds).toEqual(['uid-1'])
+    expect(joined.persons).toEqual(['p-1'])
   })
 
   test('joining more than one is reported', () => {
@@ -112,11 +112,11 @@ describe('missing fields never become authority', () => {
     expect(joined.name).toBe('unknown')
   })
 
-  test('missing contacts/userIds do not throw', () => {
+  test('missing contacts/persons do not throw', () => {
     const joined = joinRoleDocs([{ _id: 'x', roles: [ROLES.owner] }])
     expect(joined.roles).toEqual([ROLES.owner])
     expect(joined.contacts).toEqual([])
-    expect(joined.userIds).toEqual([])
+    expect(joined.persons).toEqual([])
   })
 })
 

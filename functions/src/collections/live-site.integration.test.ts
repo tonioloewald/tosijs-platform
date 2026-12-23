@@ -307,7 +307,7 @@ describe('authenticated behaviour', () => {
 
   test('role resolution does not 500 — the missing-index regression', async () => {
     if (needsToken()) return
-    // `getUserRoles` queries `role` by `userIds array-contains` with an orderBy,
+    // `getUserRoles` queries `role` by `persons array-contains` with an orderBy,
     // which REQUIRES a composite index. It has no try/catch, so a missing index
     // took every authenticated request to a 500. Production had the index by
     // console; source control did not, so a freshly provisioned host had none

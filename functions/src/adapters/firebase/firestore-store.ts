@@ -143,7 +143,7 @@ export class FirestoreStore implements Store {
  * `_created desc`, `~` for none), then `limit`. Kept identical on purpose — an
  * `array-contains` or `==` combined with an order on another field needs a
  * COMPOSITE INDEX, and the ones production has (`firestore.indexes.json`:
- * role.userIds, role.contacts, token.hash, each with `_created desc`) are
+ * role.persons, role.contacts, token.hash, each with `_created desc`) are
  * exactly this shape. A different shape would 500 on a fresh host, and the
  * emulator would not notice (indexes.test.ts).
  *

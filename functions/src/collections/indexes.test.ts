@@ -6,7 +6,7 @@
  *
  * `getUserRoles`'s fast path (`utilities.ts`) runs
  *
- *   getRecords('role', 'userIds', 'array-contains', uid, 2)
+ *   getRecords('role', 'persons', 'array-contains', person, 10)
  *
  * and `getRecords` unconditionally appends `orderBy('_created', 'desc')`.
  * Firestore requires a COMPOSITE INDEX for `array-contains` combined with an
@@ -89,8 +89,8 @@ describe('firestore.indexes.json covers the queries the code actually makes', ()
     expect(principal).toMatch(/orderBy: '_created desc'/)
   })
 
-  test('the resolver uses array-contains on role.userIds', () => {
-    expect(principal).toMatch(/arrayContains: \{ field: 'userIds'/)
+  test('the resolver uses array-contains on role.persons', () => {
+    expect(principal).toMatch(/arrayContains: \{ field: 'persons'/)
   })
 
   test('the token lookup is hash equality, and its index is declared', () => {
@@ -105,8 +105,14 @@ describe('firestore.indexes.json covers the queries the code actually makes', ()
     ).toBe(true)
   })
 
-  test('role: userIds array-contains + _created order IS declared', () => {
-    // The index production has, and the sandbox did not.
+  test('role: persons array-contains + _created order IS declared', () => {
+    expect(hasIndex('role', 'persons', '_created')).toBe(true)
+  })
+
+  test('role: the userIds index stays while 0.8 functions may still serve', () => {
+    // A deploy ships indexes before functions, and until the new functions
+    // serve, the old ones look roles up by `userIds`. Dropping its index in
+    // the same release would break every sign-in in between (#5032).
     expect(hasIndex('role', 'userIds', '_created')).toBe(true)
   })
 

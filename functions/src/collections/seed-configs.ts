@@ -94,7 +94,7 @@ export const PLATFORM_CONFIGS: StoredCollectionConfig[] = [
         properties: {
           name: { type: 'string' },
           // Exactly RoleSchema's contacts (shared/role.ts). A contact is
-          // AUTHORITY — `findRoleDocs` resolves a principal by it — so the
+          // AUTHORITY — whoever proves it accepts the invitation — so the
           // seed's bare `{type:'array'}` accepted contacts the shipped code
           // refuses (0.2.0-beta.5 re-review). Pinned by seed-parity's role
           // schema fixtures.
@@ -133,7 +133,8 @@ export const PLATFORM_CONFIGS: StoredCollectionConfig[] = [
             },
           },
           roles: { type: 'array', items: { type: 'string' } },
-          userIds: { type: 'array', items: { type: 'string' } },
+          persons: { type: 'array', items: { type: 'string' } },
+          accepted: { type: ['string', 'null'] },
           // Exactly RoleSchema's attributes (shared/role.ts, #4868).
           attributes: {
             type: ['object', 'null'],
@@ -142,7 +143,7 @@ export const PLATFORM_CONFIGS: StoredCollectionConfig[] = [
           _created: { type: 'string' },
           _modified: { type: 'string' },
         },
-        required: ['name', 'contacts', 'roles', 'userIds'],
+        required: ['name', 'contacts', 'roles', 'persons'],
       },
       unique: ['name'],
       // OWNER ONLY (D4). Granting `admin` here was the whole escalation chain:

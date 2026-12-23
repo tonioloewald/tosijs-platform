@@ -36,7 +36,7 @@ const seeded = compileStored(PLATFORM_CONFIGS).collections
 const METHODS = ['GET', 'LIST', 'POST', 'PUT', 'PATCH', 'DELETE'] as const
 const EVERY_ROLE = Object.values(ROLES)
 const who = (roles: string[]) =>
-  ({ name: 'x', contacts: [], roles, userIds: ['uid'] }) as never
+  ({ name: 'x', contacts: [], roles, principal: { uid: 'uid' } }) as never
 
 await import('./module')
 await import('./config')
@@ -51,7 +51,7 @@ const FIXTURES: Record<string, Array<Record<string, unknown>>> = {
     { name: 'm4', source: 'export {}', version: '1.0.0' },
   ],
   config: [{ name: 'app', host: 'example.org' }, { name: 'blog' }],
-  role: [{ name: 'r', roles: ['author'], userIds: ['u'], contacts: [] }],
+  role: [{ name: 'r', roles: ['author'], persons: ['p'], contacts: [] }],
 }
 
 /** What a decision does to a document: allowed, denied, or which fields survive. */
@@ -136,22 +136,27 @@ test('the blog\'s posts keep their side effect by name (D28)', () => {
 // documents must be accepted and refused by both.
 const SCHEMA_FIXTURES: Record<string, Array<Record<string, unknown>>> = {
   role: [
-    { name: 'r', contacts: [], roles: [], userIds: [] },
-    { name: 'r', contacts: [{ type: 'email', value: 'a@b.org' }], roles: ['author'], userIds: [] },
-    { name: 'r', contacts: [{ type: 'email', value: 'not-an-email' }], roles: [], userIds: [] },
-    { name: 'r', contacts: [{ type: 'twitter', value: '@x' }], roles: [], userIds: [] },
-    { name: 'r', contacts: [{ type: 'phone', value: '+1 555-123-4567' }], roles: [], userIds: [] },
-    { name: 'r', contacts: [{ type: 'phone', value: 'call me' }], roles: [], userIds: [] },
-    { name: 'r', contacts: [{ type: 'address', value: '' }], roles: [], userIds: [] },
-    { name: 'r', contacts: [{ type: 'email', value: 'a@b.org', extra: 1 }], roles: [], userIds: [] },
-    { name: 'r', contacts: ['a@b.org'], roles: [], userIds: [] },
-    { name: 'r', roles: [], userIds: [] },
+    { name: 'r', contacts: [], roles: [], persons: [] },
+    { name: 'r', contacts: [{ type: 'email', value: 'a@b.org' }], roles: ['author'], persons: [] },
+    { name: 'r', contacts: [{ type: 'email', value: 'not-an-email' }], roles: [], persons: [] },
+    { name: 'r', contacts: [{ type: 'twitter', value: '@x' }], roles: [], persons: [] },
+    { name: 'r', contacts: [{ type: 'phone', value: '+1 555-123-4567' }], roles: [], persons: [] },
+    { name: 'r', contacts: [{ type: 'phone', value: 'call me' }], roles: [], persons: [] },
+    { name: 'r', contacts: [{ type: 'address', value: '' }], roles: [], persons: [] },
+    { name: 'r', contacts: [{ type: 'email', value: 'a@b.org', extra: 1 }], roles: [], persons: [] },
+    { name: 'r', contacts: ['a@b.org'], roles: [], persons: [] },
+    { name: 'r', roles: [], persons: [] },
+    // Holders and acceptance (D34, #5032). Sign-ins no longer hold a role.
+    { name: 'r', contacts: [], roles: [], persons: ['p-1'], accepted: '2026-12-23T00:00:00.000Z' },
+    { name: 'r', contacts: [], roles: [], persons: [7] },
+    { name: 'r', contacts: [], roles: [], persons: [], accepted: 7 },
+    { name: 'r', contacts: [], roles: [], userIds: ['u'] },
     // Principal attributes (#4868).
-    { name: 'r', contacts: [], roles: [], userIds: [], attributes: { org: ['acme'] } },
-    { name: 'r', contacts: [], roles: [], userIds: [], attributes: { org: 'acme' } },
-    { name: 'r', contacts: [], roles: [], userIds: [], attributes: { org: [7] } },
-    { name: 'r', contacts: [], roles: [], userIds: [], attributes: { org: ['x'.repeat(129)] } },
-    { name: 'r', contacts: [], roles: [], userIds: [], attributes: { org: Array.from({ length: 17 }, (_, i) => `o${i}`) } },
+    { name: 'r', contacts: [], roles: [], persons: [], attributes: { org: ['acme'] } },
+    { name: 'r', contacts: [], roles: [], persons: [], attributes: { org: 'acme' } },
+    { name: 'r', contacts: [], roles: [], persons: [], attributes: { org: [7] } },
+    { name: 'r', contacts: [], roles: [], persons: [], attributes: { org: ['x'.repeat(129)] } },
+    { name: 'r', contacts: [], roles: [], persons: [], attributes: { org: Array.from({ length: 17 }, (_, i) => `o${i}`) } },
   ],
   module: [
     { name: 'm', source: 's', version: '1.0.0' },

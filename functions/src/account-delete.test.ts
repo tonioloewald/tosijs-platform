@@ -129,7 +129,7 @@ async function harness({ without = [] as Array<'endSessions' | 'deleteUser'> } =
     identity: () => provider,
     roles: async (req) => {
       const c = (req as unknown as { caller: Caller }).caller
-      return { name: '', contacts: [], roles: c.roles ?? [], userIds: c.uid ? [c.uid] : [], ...(c.uid ? { principal: { uid: c.uid } } : {}), ...(c.token ? { token: {} } : {}), ...(c.person ? { person: c.person } : {}) } as never
+      return { name: '', contacts: [], roles: c.roles ?? [], ...(c.uid ? { principal: { uid: c.uid } } : {}), ...(c.token ? { token: {} } : {}), ...(c.person ? { person: c.person } : {}) } as never
     },
   })
   const call = (body: Record<string, unknown>, caller: Caller = {}): Promise<Sent> =>

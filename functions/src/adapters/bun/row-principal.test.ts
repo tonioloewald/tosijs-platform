@@ -15,6 +15,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { serveLocal, type LocalHost } from './serve'
 import { dataStore } from '../../datastore'
+import { grantRole } from '../../role-fixture.suite'
 import { devToken } from '../local/identity'
 import { installAsOperator } from '../../install/operator'
 import { installedRegistry } from '../../install/installed'
@@ -144,20 +145,8 @@ describe('row visibility relative to the caller (#4449)', () => {
     await installAsOperator(dataStore, MANIFEST)
     // Only the developer has a role document. ada and bob are signed in and
     // nothing more, like a podcast player's accounts.
-    await dataStore.set('role/row-hum', {
-      name: 'row-hum',
-      roles: ['author'],
-      userIds: ['row-hum'],
-      contacts: [],
-      _created: new Date().toJSON(),
-    })
-    await dataStore.set('role/row-dev', {
-      name: 'row-dev',
-      roles: ['developer'],
-      userIds: ['row-dev'],
-      contacts: [],
-      _created: new Date().toJSON(),
-    })
+    await grantRole(dataStore, 'row-hum', 'row-hum', ['author'])
+    await grantRole(dataStore, 'row-dev', 'row-dev', ['developer'])
     await write('ll:library/ada', { owner: 'ada', shows: ['a'] })
     await write('ll:library/bob', { owner: 'bob', shows: ['b'] })
     await write('ll:task/open', { title: 'open' })

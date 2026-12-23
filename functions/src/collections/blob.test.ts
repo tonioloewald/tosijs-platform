@@ -19,7 +19,7 @@ import {
 } from './blob'
 
 const who = (roles: string[]): UserRoles =>
-  ({ name: 'x', contacts: [], roles, userIds: ['u1'] }) as never
+  ({ name: 'x', contacts: [], roles, principal: { uid: 'u1' } }) as never
 
 const areas: CollectionMap = {
   // The blog's two classes (owner, 2026-09-28).

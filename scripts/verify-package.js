@@ -61,7 +61,7 @@ try {
     const out = m.getMethodAccess(
       { thing: { access: { author: { read: m.ALL } } } },
       'thing', 'GET',
-      { name: 'x', contacts: [], roles: ['author'], userIds: ['u'] }
+      { name: 'x', contacts: [], roles: ['author'], principal: { uid: 'u' } }
     )
     if (out !== m.ALL) { console.error('WRONG:' + String(out)); process.exit(3) }
     console.log('OK:' + Object.keys(m).length)

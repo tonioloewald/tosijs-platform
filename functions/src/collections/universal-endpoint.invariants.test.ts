@@ -96,7 +96,7 @@ describe('§9 universal-endpoint invariants (Phase-1 acceptance)', () => {
           body: { t: 'same' },
           existing: { t: 'same', _created: 'a', _modified: 'a', _by: { uid: 'x' } },
           config: {},
-          userRoles: { name: 'n', contacts: [], roles: [], userIds: ['u'] },
+          userRoles: { name: 'n', contacts: [], roles: [], principal: { uid: 'u' }, person: 'p', persons: ['p'] },
         },
         { now: () => 'b', isUnique: async () => true }
       )
@@ -121,7 +121,7 @@ describe('§9 universal-endpoint invariants (Phase-1 acceptance)', () => {
           },
           existing: null,
           config: {},
-          userRoles: { name: 'n', contacts: [], roles: [], userIds: ['u'] },
+          userRoles: { name: 'n', contacts: [], roles: [], principal: { uid: 'u' }, person: 'p', persons: ['p'] },
         },
         { now: () => 'NOW', isUnique: async () => true }
       )) as { status: string; data: Record<string, unknown> }

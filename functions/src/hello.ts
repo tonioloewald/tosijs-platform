@@ -11,7 +11,7 @@ const compressResponse = compression()
  * answers, and `signedIn` says whether it accepted the caller's credential.
  *
  * It used to return the caller's whole role record (with its co-holders'
- * userIds and contacts) and echo the request's headers, which behind Cloud
+ * persons and contacts) and echo the request's headers, which behind Cloud
  * Functions carry the platform's own (D35, #5069). The caller's own roles
  * come from `GET /user`.
  */

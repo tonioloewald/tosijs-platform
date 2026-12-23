@@ -25,7 +25,6 @@ const anonymous: UserRoles = {
   name: 'anon',
   contacts: [],
   roles: [ROLES.public],
-  userIds: [],
 } as unknown as UserRoles
 
 // ── B3 — the demo collection must not exist in a deployed function ──────────
@@ -142,7 +141,7 @@ describe('F1: non-ALL write configs fail closed', () => {
     name: 'a',
     contacts: [],
     roles: [ROLES.admin],
-    userIds: ['u1'],
+    principal: { uid: 'u1' },
   } as unknown as UserRoles
 
   const withWrite = (write: unknown) =>

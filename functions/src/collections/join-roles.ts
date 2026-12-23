@@ -27,7 +27,10 @@ export interface RoleRecord {
   _id?: string
   name?: string
   roles?: string[]
-  userIds?: string[]
+  /** The persons who hold it (D34, #5032): person ids, never sign-ins. */
+  persons?: string[]
+  /** When its invitation was accepted. Set, its contacts grant nothing, whoever `persons` names since. */
+  accepted?: string
   contacts?: Array<{ type: string; value: string }>
   /** Principal attributes (#4868): a few named values rules compare rows to. */
   attributes?: Record<string, unknown>
@@ -89,12 +92,12 @@ export function joinRoleDocs(
     )
   }
   const roles = new Set<string>()
-  const userIds = new Set<string>()
+  const persons = new Set<string>()
   const contacts: UserRoles['contacts'] = []
   const seenContacts = new Set<string>()
   for (const doc of docs) {
     for (const role of doc.roles ?? []) roles.add(role)
-    for (const id of doc.userIds ?? []) userIds.add(id)
+    for (const id of doc.persons ?? []) persons.add(id)
     for (const contact of doc.contacts ?? []) {
       // Deduped: the same email listed on two documents is one contact, and a
       // caller counting contacts should not see the join.
@@ -113,15 +116,39 @@ export function joinRoleDocs(
     name: docs[0].name || 'unknown',
     contacts,
     roles: [...roles] as UserRoles['roles'],
-    userIds: [...userIds],
+    persons: [...persons],
     ...(attributes ? { attributes } : {}),
   }
 }
 
 /**
- * The email a principal may be looked up by, or nothing.
+ * Is this role document an open invitation (D34, #5032): one that names an
+ * address and, so far, nobody? The first sign-in that proves the address binds
+ * it to its person, and from then on the role goes with the person: the
+ * address alone grants nothing.
  *
- * A role document can name a principal by `contacts` email — that is how a
+ * Not an invitation:
+ * - one that names a person, or has been `accepted`. Emptying `persons` on an
+ *   accepted document therefore revokes it, and the address can't take it
+ *   back on the next request (#6, B1, the defect this replaces);
+ * - one that grants nothing (no role, no attribute): there is nothing to accept;
+ * - one that still lists sign-ins (`userIds`, before 0.9.0): somebody already
+ *   holds it, and the migration (#5036) says who.
+ */
+export function isInvitation(doc: RoleRecord): boolean {
+  if (doc.persons?.length || doc.accepted) return false
+  if ((doc as { userIds?: unknown[] }).userIds?.length) return false
+  return Boolean(doc.roles?.length || Object.keys(doc.attributes ?? {}).length)
+}
+
+/** Does this document name the email address as a contact, whatever its case? */
+export const namesEmail = (doc: RoleRecord, email: string): boolean =>
+  (doc.contacts ?? []).some((c) => c?.type === 'email' && String(c.value).toLowerCase() === email.toLowerCase())
+
+/**
+ * The email a principal may accept an invitation by, or nothing.
+ *
+ * A role document can invite somebody by `contacts` email — that is how a
  * role is pre-assigned to somebody who has not signed in yet. So the email in
  * the ID token is AUTHORITY, and it is only authority if Auth has verified it.
  * With email/password sign-in enabled (every provisioned host, #17) and a

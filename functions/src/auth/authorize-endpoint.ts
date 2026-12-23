@@ -56,6 +56,7 @@ import { storeSweepable, sweepExpired } from '../sweep'
 import { dataStore } from '../datastore'
 import { approveRequest, denyRequest, exchangeRequest, readRequest } from './authorize-store'
 import { createDocument, newDocId } from '../collections/store'
+import { rolesOfSignIn } from '../collections/principal'
 import { consentPage } from './consent-page'
 import { fail, noStore } from '../errors'
 import { credentialName } from '../collections/join-roles'
@@ -248,10 +249,5 @@ export const handleAuthorize: Handler = async (request, response: Response) => {
   }
 }
 
-/** The principal's roles, read live. Same shape `getUserRoles` uses. */
-async function rolesOf(uid: string): Promise<string[]> {
-  const { getRecords } = await import('../utilities')
-  const { joinRoleDocs, MAX_ROLE_DOCS } = await import('../collections/join-roles')
-  const docs = await getRecords('role', 'userIds', 'array-contains', uid, MAX_ROLE_DOCS)
-  return joinRoleDocs(docs as never).roles
-}
+/** The approver's roles, read live: their person's (D34, #5032). */
+const rolesOf = async (uid: string): Promise<string[]> => (await rolesOfSignIn(dataStore, uid)).held.roles

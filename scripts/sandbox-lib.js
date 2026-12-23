@@ -17,6 +17,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { execSync } from 'child_process'
+import { randomBytes } from 'crypto'
 import { fileURLToPath } from 'url'
 import { functionsBase, isRegion, regionFrom } from '../functions/shared/region.ts'
 import { hostSettings } from '../functions/shared/host.ts'
@@ -627,6 +628,32 @@ export function fixtureUser(email) {
     : { severity: 'claimable', why: 'a FIXED sandbox identity (its password was public)' }
 }
 
+/**
+ * The id of `uid`'s person on a host (D34), made if it has none, straight in
+ * the datastore: what `functions/src/persons.ts` does for a first write. Role
+ * documents name persons, so a script that grants a test identity a role needs
+ * its person first. For test identities made moments ago: it takes no
+ * transaction, so it must not race the identity's own first write.
+ */
+export async function hostPersonFor(projectId, database, uid, { apiFn = api, make = true } = {}) {
+  const documents = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${database}/documents`
+  const signIn = `${documents}/system%3Asign-in/${encodeURIComponent(uid)}`
+  const found = await apiFn('GET', signIn)
+  const held = found.ok ? found.json?.fields?.person?.stringValue : undefined
+  if (held || !make) return held ?? null
+  if (!found.ok && found.status !== 404) throw new Error(`could not read the sign-in record: ${found.status}`)
+  const person = randomBytes(15).toString('base64url')
+  const _created = { stringValue: new Date().toISOString() }
+  for (const [url, fields] of [
+    [`${documents}/system%3Aperson/${person}`, { signIns: { arrayValue: { values: [{ stringValue: uid }] } }, _created }],
+    [signIn, { person: { stringValue: person }, _created }],
+  ]) {
+    const wrote = await apiFn('PATCH', url, { fields })
+    if (!wrote.ok) throw new Error(`could not make a person: ${wrote.status}`)
+  }
+  return person
+}
+
 export function claimableGrant(id, doc) {
   const roles = doc?.roles ?? []
   const granting = roles.length ? `, granting ${roles.join(',')}` : ''
@@ -770,7 +797,7 @@ export async function ensureSignedUrlCors(projectId, { dryRun = false, bucket: n
  * caveats asked for, and never more than the approver holds.
  */
 export async function agentToken(base, { label, caveats, open = true, timeoutMs = 5 * 60 * 1000 }) {
-  const { randomBytes, createHash } = await import('crypto')
+  const { createHash } = await import('crypto')
   const verifier = randomBytes(32).toString('base64url')
   const post = (action, body) =>
     fetch(`${base}/authorize?action=${action}`, {

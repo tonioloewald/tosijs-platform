@@ -37,7 +37,9 @@ const roles: UserRoles = {
   name: 'tester',
   contacts: [],
   roles: ['admin'],
-  userIds: ['u1'],
+  principal: { uid: 'u1' },
+  person: 'p-1',
+  persons: ['p-1'],
 } as UserRoles
 
 const bare: CollectionConfig = {}
@@ -572,7 +574,6 @@ describe('provenance is stamped, not claimed (#18)', () => {
     name: 'unknown',
     contacts: [],
     roles: [],
-    userIds: [],
   } as UserRoles
 
   const write = (userRoles: UserRoles, config: CollectionConfig = bare, body = { t: 'x' }) =>
@@ -779,14 +780,13 @@ describe('a unique field must be a checkable scalar (0.2.0 review, M1)', () => {
 })
 
 describe('provenance stamps who AUTHENTICATED, not the role document (#28)', () => {
-  // A caller matched by contact email on a document whose `userIds` holds a
+  // A caller matched by contact email on a document whose holder list holds a
   // service principal was stamped as that service principal.
   const shared: UserRoles = {
     _id: 'role-doc',
     name: 'configurator@host.example',
     contacts: [{ type: 'email', value: 'human@example.org' }] as never,
     roles: ['author'] as never,
-    userIds: ['service-principal-uid'],
     principal: { uid: 'human-uid', name: 'Human Being' },
   }
 
@@ -812,14 +812,14 @@ describe('provenance stamps who AUTHENTICATED, not the role document (#28)', () 
     expect((o.data._by as { uid: string }).uid).toBe('human-uid')
   })
 
-  test('without a principal (a kernel consumer that does not set it), the old behaviour holds', async () => {
-    const legacy: UserRoles = { ...shared }
+  test('without a principal (a kernel consumer that does not set it), no sign-in is made up', async () => {
+    const legacy: UserRoles = { ...shared, persons: ['p-service'] }
     delete legacy.principal
     const o = (await runWritePipeline(
       { method: 'POST', body: { t: 'x' }, existing: null, config: {}, userRoles: legacy },
       deps()
     )) as { data: Record<string, unknown> }
-    expect((o.data._by as { uid: string }).uid).toBe('service-principal-uid')
+    expect('_by' in o.data).toBe(false)
   })
 })
 
@@ -832,28 +832,28 @@ describe('_by.name: curated when owned (owner decision 2026-09-26)', () => {
   const base = { contacts: [], roles: ['author'] as never, _id: 'doc' }
 
   test('SOLE owner → the role document\'s curated name, even when the credential has another', async () => {
-    const by = await byOf({ ...base, name: 'Curated Name', userIds: ['me'], principal: { uid: 'me', name: 'Whatever I Typed' } })
+    const by = await byOf({ ...base, name: 'Curated Name', person: 'p-me', persons: ['p-me'], principal: { uid: 'me', name: 'Whatever I Typed' } })
     expect(by).toMatchObject({ uid: 'me', name: 'Curated Name' })
   })
 
   test('sole owner of a nameless document → the credential name', async () => {
-    const by = await byOf({ ...base, name: 'unknown', userIds: ['me'], principal: { uid: 'me', name: 'Ada' } })
+    const by = await byOf({ ...base, name: 'unknown', person: 'p-me', persons: ['p-me'], principal: { uid: 'me', name: 'Ada' } })
     expect(by.name).toBe('Ada')
   })
 
   test('contact match (someone else on the document) → the credential name, never the document\'s', async () => {
-    const by = await byOf({ ...base, name: 'Service Principal', userIds: ['svc'], principal: { uid: 'me', name: 'Ada' } })
+    const by = await byOf({ ...base, name: 'Service Principal', person: 'p-me', persons: ['p-svc'], principal: { uid: 'me', name: 'Ada' } })
     expect(by).toMatchObject({ uid: 'me', name: 'Ada' })
   })
 
   test('contact match with no credential name → no name at all, not someone else\'s', async () => {
-    const by = await byOf({ ...base, name: 'Service Principal', userIds: ['svc'], principal: { uid: 'me' } })
+    const by = await byOf({ ...base, name: 'Service Principal', person: 'p-me', persons: ['p-svc'], principal: { uid: 'me' } })
     expect(by.uid).toBe('me')
     expect('name' in by).toBe(false)
   })
 
   test('a shared document (several uids) → the credential name', async () => {
-    const by = await byOf({ ...base, name: 'Team', userIds: ['me', 'you'], principal: { uid: 'me', name: 'Ada' } })
+    const by = await byOf({ ...base, name: 'Team', person: 'p-me', persons: ['p-me', 'p-you'], principal: { uid: 'me', name: 'Ada' } })
     expect(by.name).toBe('Ada')
   })
 })
@@ -869,29 +869,28 @@ describe('_by.name is NEVER an email or a contact value (0.2.1 re-review)', () =
   const contacts = [{ type: 'email', value: 'owner@example.org' }] as never
 
   test('sole owner of an email-named document, with a display name → the display name', async () => {
-    const by = await byOf({ name: 'owner@example.org', contacts, roles: [], userIds: ['me'], principal: { uid: 'me', name: 'Ada' } })
+    const by = await byOf({ name: 'owner@example.org', contacts, roles: [], person: 'p-me', persons: ['p-me'], principal: { uid: 'me', name: 'Ada' } })
     expect(by.name).toBe('Ada')
   })
 
   test('…and with no display name → NO name', async () => {
-    const by = await byOf({ name: 'owner@example.org', contacts, roles: [], userIds: ['me'], principal: { uid: 'me' } })
+    const by = await byOf({ name: 'owner@example.org', contacts, roles: [], person: 'p-me', persons: ['p-me'], principal: { uid: 'me' } })
     expect('name' in by).toBe(false)
   })
 
   test('an email stored as a token\'s principalName is dropped too', async () => {
-    const by = await byOf({ name: 'Curated', contacts: [], roles: [], userIds: ['svc'], principal: { uid: 'me', name: 'me@example.org' } })
+    const by = await byOf({ name: 'Curated', contacts: [], roles: [], person: 'p-me', persons: ['p-svc'], principal: { uid: 'me', name: 'me@example.org' } })
     expect('name' in by).toBe(false)
   })
 
   test('a name equal to a contact value (not only emails) is dropped', async () => {
     const phone = [{ type: 'phone', value: '+1 555 123 4567' }] as never
-    const by = await byOf({ name: '+1 555 123 4567', contacts: phone, roles: [], userIds: ['me'], principal: { uid: 'me' } })
+    const by = await byOf({ name: '+1 555 123 4567', contacts: phone, roles: [], person: 'p-me', persons: ['p-me'], principal: { uid: 'me' } })
     expect('name' in by).toBe(false)
   })
 
   test('no principal (a kernel consumer): an email document name is still never published', async () => {
-    const by = await byOf({ name: 'owner@example.org', contacts, roles: [], userIds: ['me'] })
-    expect(by.uid).toBe('me')
-    expect('name' in by).toBe(false)
+    const by = await byOf({ name: 'owner@example.org', contacts, roles: [], token: { id: 't', label: 'a kernel', methods: ['PUT'] } })
+    expect(by).toEqual({ token: 't', label: 'a kernel' })
   })
 })

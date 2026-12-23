@@ -21,6 +21,11 @@
  * (Firebase's anonymous sign-in, a custom token another program minted, a
  * guest) is not a way into a person, and gets none.
  *
+ * An invitation to a role is a holding too: the first sign-in that proves the
+ * address a role document invites accepts it (`acceptInvitations`, #5032), and
+ * the document names its person from then on. So is claiming a host
+ * (install/claim-ceremony.ts).
+ *
  * **Found on every request** (`personOf`), through a per-instance cache of the
  * people found, 10 s, as session ends are. Only a found person is cached, so a
  * person made on another instance is seen on the next request here.
@@ -30,7 +35,8 @@
  * here trusts the record to mean the user exists: verification does that.
  */
 import { randomBytes } from 'crypto'
-import type { Store } from './collections/store'
+import type { Store, Tx, StoredDoc } from './collections/store'
+import { isInvitation, namesEmail, type RoleRecord } from './collections/join-roles'
 import { signInOf, type UserRoles } from './collections/roles'
 import { atLeast } from './auth/sign-in-level'
 import { dataStore, onDataStoreChange } from './datastore'
@@ -75,7 +81,7 @@ function remember(store: object, uid: string, person: string, now: number): void
 /** A fresh person id: 120 random bits, URL-safe. */
 export const newPersonId = (): string => randomBytes(15).toString('base64url')
 
-const personIn = (doc: { exists: boolean; data: Record<string, unknown> }): string | null => {
+const personOn = (doc: { exists: boolean; data: Record<string, unknown> }): string | null => {
   const person = doc.exists ? doc.data.person : undefined
   return typeof person === 'string' && person !== '' ? person : null
 }
@@ -84,10 +90,24 @@ const personIn = (doc: { exists: boolean; data: Record<string, unknown> }): stri
 export async function personOf(store: Pick<Store, 'get'>, uid: string, now = Date.now()): Promise<string | null> {
   const hit = cacheOf(store).get(uid)
   if (hit && hit.until > now) return hit.person
-  const person = personIn(await store.get(`${SIGN_IN_COLLECTION}/${uid}`))
+  const person = personOn(await store.get(`${SIGN_IN_COLLECTION}/${uid}`))
   if (person) remember(store, uid, person, now)
   else cacheOf(store).delete(uid)
   return person
+}
+
+/** This sign-in's person, read inside a transaction (never from the cache), or null. */
+export const personIn = async (tx: Pick<Tx, 'get'>, uid: string): Promise<string | null> =>
+  personOn(await tx.get(`${SIGN_IN_COLLECTION}/${uid}`))
+
+/**
+ * Write a new person whose one sign-in is `uid`, inside a transaction whose
+ * body has read (`personIn`) that it has none. After every read: a
+ * transaction's reads come first.
+ */
+export function makePerson(tx: Pick<Tx, 'set'>, uid: string, id: string, at: string): void {
+  tx.set(`${PERSON_COLLECTION}/${id}`, { signIns: [uid], _created: at })
+  tx.set(`${SIGN_IN_COLLECTION}/${uid}`, { person: id, _created: at })
 }
 
 /**
@@ -101,18 +121,53 @@ export async function ensurePerson(
   { now = () => new Date(), newId = newPersonId }: { now?: () => Date; newId?: () => string } = {}
 ): Promise<string> {
   const person = await store.transaction(async (tx) => {
-    const existing = personIn(await tx.get(`${SIGN_IN_COLLECTION}/${uid}`))
+    const existing = await personIn(tx, uid)
     if (existing) return existing
     // Made inside the body: a transaction that re-runs makes a new id and
     // discards the old one's writes.
     const id = newId()
-    const at = now().toJSON()
-    tx.set(`${PERSON_COLLECTION}/${id}`, { signIns: [uid], _created: at })
-    tx.set(`${SIGN_IN_COLLECTION}/${uid}`, { person: id, _created: at })
+    makePerson(tx, uid, id, now().toJSON())
     return id
   })
   remember(store, uid, person, Date.now())
   return person
+}
+
+/**
+ * Accept the invitations at `paths` (role documents naming `email`, which this
+ * sign-in has proven) for the sign-in's person, made if it has none (D34,
+ * #5032). Each document then names the person and says when it was accepted.
+ *
+ * One transaction, which reads each document again: one accepted, removed or
+ * re-addressed since it was found is left alone, so two sign-ins that prove
+ * one address at once can't both have it. Returns the person and the
+ * documents accepted; no person is made when there are none.
+ */
+export async function acceptInvitations(
+  store: Pick<Store, 'transaction'>,
+  uid: string,
+  email: string,
+  paths: string[],
+  { now = () => new Date(), newId = newPersonId }: { now?: () => Date; newId?: () => string } = {}
+): Promise<{ person: string; accepted: StoredDoc[] } | null> {
+  const outcome = await store.transaction(async (tx) => {
+    const held = await personIn(tx, uid)
+    const open: StoredDoc[] = []
+    for (const path of paths) {
+      const doc = await tx.get(path)
+      const role = doc.data as RoleRecord & { _deleted?: unknown }
+      if (doc.exists && role._deleted !== true && isInvitation(role) && namesEmail(role, email)) open.push(doc)
+    }
+    if (!open.length) return null
+    const at = now().toJSON()
+    const person = held ?? newId()
+    if (!held) makePerson(tx, uid, person, at)
+    const accepted = open.map((doc) => ({ ...doc, data: { ...doc.data, persons: [person], accepted: at } }))
+    for (const { path } of accepted) tx.set(path, { persons: [person], accepted: at, _modified: at }, { merge: true })
+    return { person, accepted }
+  })
+  if (outcome) remember(store, uid, outcome.person, Date.now())
+  return outcome
 }
 
 /**
@@ -137,7 +192,7 @@ export async function withPerson(store: Pick<Store, 'transaction'>, caller: User
  */
 export async function forgetSignIn(store: Pick<Store, 'transaction' | 'delete'>, uid: string): Promise<void> {
   const left = await store.transaction(async (tx) => {
-    const person = personIn(await tx.get(`${SIGN_IN_COLLECTION}/${uid}`))
+    const person = await personIn(tx, uid)
     if (!person) return null
     const record = await tx.get(`${PERSON_COLLECTION}/${person}`)
     if (!record.exists) return { person, others: 0 }

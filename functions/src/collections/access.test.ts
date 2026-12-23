@@ -9,7 +9,7 @@ const createUserRoles = (roles: string[]): UserRoles => ({
   name: 'Test User',
   contacts: [{ type: 'email', value: 'test@example.com' }],
   roles: roles as RoleName[],
-  userIds: ['test-uid'],
+  principal: { uid: 'test-uid' },
 })
 
 const publicUser = createUserRoles([ROLES.public])
@@ -579,7 +579,7 @@ describe('capability-token caveats narrow every grant — behaviour, not source 
     name: 'agent',
     contacts: [],
     roles: [ROLES.author],
-    userIds: ['u1'],
+    principal: { uid: 'u1' },
     token: { id: 't', label: 'Tosi × test', methods, ...(collections ? { collections } : {}) },
   })
 

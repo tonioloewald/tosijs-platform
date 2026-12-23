@@ -200,8 +200,8 @@ function call(
 type Route = { status?: number; body?: string; headers?: Record<string, string> }
 
 /** A signed-in caller with no roles: it gets what it can act on (D35). */
-const READER = { name: '', contacts: [], roles: [], userIds: ['uid-reader'], principal: { uid: 'uid-reader' } } as unknown as UserRoles
-const NOBODY = { name: 'unknown', contacts: [], roles: [], userIds: [] } as unknown as UserRoles
+const READER = { name: '', contacts: [], roles: [], principal: { uid: 'uid-reader' } } as unknown as UserRoles
+const NOBODY = { name: 'unknown', contacts: [], roles: [], } as unknown as UserRoles
 
 function harness(
   routes: Record<string, Route>,

@@ -61,7 +61,7 @@ describe('service-compris public surface (0.3.x)', () => {
         { thing: { access: { [pkg.ROLES.author]: { write: { title: true } as never } } } },
         'thing',
         'PUT',
-        { name: 'a', contacts: [], roles: [pkg.ROLES.author], userIds: ['u'] }
+        { name: 'a', contacts: [], roles: [pkg.ROLES.author], principal: { uid: 'u' } }
       )
       expect(decision).toBeUndefined()
       expect(seen.length).toBeGreaterThan(0)

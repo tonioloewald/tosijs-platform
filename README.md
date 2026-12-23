@@ -43,7 +43,7 @@ const collections: CollectionMap = {
   },
 }
 
-const author = { name: 'ada', contacts: [], roles: [ROLES.author], userIds: ['u1'] }
+const author = { name: 'ada', contacts: [], roles: [ROLES.author], principal: { uid: 'u1' } }
 
 // An authorization decision — no I/O.
 getMethodAccess(collections, 'note', 'PUT', author, false) // → ALL

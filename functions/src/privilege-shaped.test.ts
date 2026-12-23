@@ -23,6 +23,8 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { serveLocal, type LocalHost } from './adapters/bun/serve'
 import { dataStore } from './datastore'
+import { grantRole } from './role-fixture.suite'
+import { ensurePerson } from './persons'
 import { devSignIn, devToken } from './adapters/local/identity'
 import { installAsOperator } from './install/operator'
 import type { Manifest } from './install/manifest'
@@ -88,20 +90,18 @@ describe('a refusal a privilege causes looks like any other (D35, #5069)', () =>
     dir = mkdtempSync(join(tmpdir(), 'privilege-shaped-'))
     host = await serveLocal({ dataDir: dir, port: 0 })
     await installAsOperator(dataStore, MANIFEST)
-    const at = new Date().toJSON()
     // Not developer: a developer reads every module, and the module test
     // below needs a refusal.
-    await dataStore.set('role/d69-boss', {
+    const coHolder = await ensurePerson(dataStore, CO_HOLDER)
+    await grantRole(dataStore, 'd69-boss', BOSS, ['owner', 'admin', 'configurator', 'editor'], {
       name: 'Boss',
-      roles: ['owner', 'admin', 'configurator', 'editor'],
-      userIds: [BOSS, CO_HOLDER],
+      persons: [await ensurePerson(dataStore, BOSS), coHolder],
       contacts: [
         { type: 'email', value: `${BOSS}@example.invalid` },
         { type: 'email', value: `${CO_HOLDER}@example.invalid` },
       ],
-      _created: at,
     })
-    await dataStore.set('role/d69-dev', { name: 'Dev', roles: ['developer'], userIds: [DEV], contacts: [], _created: at })
+    await grantRole(dataStore, 'd69-dev', DEV, ['developer'], { name: 'Dev' })
     await dataStore.set('d69:closed/secret', { title: 'hidden' })
     await dataStore.set('module/d69-private', { name: 'd69-private', source: 'export default 1', tags: [] })
   })
@@ -205,7 +205,7 @@ describe('a refusal a privilege causes looks like any other (D35, #5069)', () =>
     expect([...(body.roles as string[])].sort()).toEqual(['admin', 'configurator', 'editor', 'owner'])
     expect((body.principal as { uid: string }).uid).toBe(BOSS)
     expect(JSON.stringify(body)).not.toContain(CO_HOLDER)
-    expect(JSON.stringify(body)).not.toContain('userIds')
+    expect(JSON.stringify(body)).not.toContain('persons')
     expect(JSON.stringify(body)).not.toContain('contacts')
   })
 })

@@ -135,8 +135,8 @@ function compileNode(v: Visibility): (row: Record<string, unknown>, who?: UserRo
   }
   if ('principal' in v) {
     // Compared to the CALLER (#4449). The uid is the verified credential's own
-    // (`UserRoles.principal`), never `userIds[0]`, which for a contact match or
-    // a shared role document is someone else (#28). The person is the one the
+    // (`UserRoles.principal`), never whom a role document names, which on a
+    // shared one is someone else (#28). The person is the one the
     // request found from its sign-in (D34, #5031). No uid or person, no match,
     // whatever the op: an anonymous caller must never satisfy a rule about "you".
     const { field, op } = v

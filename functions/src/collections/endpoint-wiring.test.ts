@@ -50,14 +50,6 @@ describe('getUserRoles: the B1 defects stay fixed (#6)', () => {
     expect(utilities).toMatch(/identity\(\)\.verifyIdToken\(idToken\)/)
   })
 
-  test('the read path no longer WRITES', () => {
-    // The uid writeback made `userIds` a cache wearing a grant's costume:
-    // removing a uid was undone on the principal's next request, by a write
-    // that happened during a read and so appeared in no audit.
-    expect(utilities).not.toMatch(/\.update\(\{\s*userIds/)
-    expect(utilities).not.toMatch(/userIds\.push\(/)
-  })
-
   test('getUserRoles delegates to the kernel resolver, bound to the installed datastore', () => {
     // Joining (not [0]), verified-email lookup, token attenuation and #28
     // attribution are behaviour tests in principal.test.ts now. They only
@@ -71,15 +63,19 @@ describe('getUserRoles: the B1 defects stay fixed (#6)', () => {
     expect(utilities).not.toMatch(/tokenAuthority\(/)
   })
 
-  test('the resolver can only READ (its store is query-only)', () => {
-    expect(principalTs).toMatch(/store: Pick<Store, 'query'>/)
-    expect(principalTs).not.toMatch(/\.(set|delete|update)\(/)
+  test('the resolver writes nothing itself: accepting an invitation is the one write, in persons.ts', () => {
+    // A write on every read once made the role document's uids a cache wearing
+    // a grant's costume: removing one was undone on the next request (#6, B1).
+    // Accepting happens once per document (principal.test.ts).
+    expect(principalTs).toMatch(/store: Pick<Store, 'query' \| 'get' \| 'transaction'>/)
+    expect(principalTs).not.toMatch(/\.(set|delete|update|transaction)\(/)
+    expect(principalTs.match(/acceptInvitations\(deps\.store/g)).toHaveLength(1)
   })
 
   test('/install attributes the act to the TOKEN, not the role document', () => {
     const installTs = src('install/endpoint.ts')
     expect(installTs).toMatch(/const uid = user\.uid/)
-    expect(installTs).not.toMatch(/userRoles\.userIds\[0\]/)
+    expect(installTs).not.toMatch(/userRoles\.persons/)
   })
 })
 
@@ -161,8 +157,9 @@ describe('doc.ts denial branches do not disclose existence', () => {
   })
 
   test('role lookup by email requires a VERIFIED email (M1)', () => {
-    // Behaviour: principal.test.ts ("a VERIFIED email resolves a role…").
-    expect(principalTs).toContain('findRoleDocs(deps.store, credential.uid, lookupEmail(credential))')
+    // Behaviour: principal.test.ts ("a VERIFIED email accepts an invitation…").
+    expect(principalTs).toContain("atLeast(signIn.level, 'basic') ? lookupEmail(credential) : undefined")
+    expect(principalTs).toContain('rolesFor(deps, credential.uid, email)')
   })
 
   test('doc.ts is wired to the pipeline and keeps no second write path', () => {

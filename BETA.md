@@ -167,10 +167,10 @@ site serves. `firebase deploy --only …` still works, but it deploys only what
 you name, and a release that changes rules and code together (0.3.0 did) must
 ship both.
 
-**Deploy indexes before functions** (`bun run deploy` does). `getUserRoles` resolves a first-time
-sign-in by querying `role.contacts`, which needs a composite index. Without it
-the query throws and **every sign-in 500s for anyone not already in a role
-document** — including, notably, not you, because your own uid is in one.
+**Deploy indexes before functions** (`bun run deploy` does). `getUserRoles` finds
+a sign-in's roles by querying `role.persons`, and an invitation by querying
+`role.contacts`, and each needs a composite index. Without them the query
+throws and **every sign-in 500s**.
 
 ```bash
 firebase deploy --only firestore:indexes   # first
@@ -235,6 +235,28 @@ curl -X POST -H "Authorization: Bearer $ID_TOKEN" .../claim
 > match. Use `?updateMask.fieldPaths=proof` (and `&updateMask.fieldPaths=for`).
 
 ---
+
+### Give someone else a role
+
+A role belongs to a **person**, not to a sign-in (D34). The owner invites
+someone by writing a role document that names their address and nobody yet:
+
+```json
+{ "name": "Ada", "roles": ["editor"], "persons": [],
+  "contacts": [{ "type": "email", "value": "ada@example.org" }] }
+```
+
+- **The first sign-in that proves the address accepts it.** The platform puts
+  that sign-in's person in `persons` and the time in `accepted`. A sign-in made
+  by pairing can't accept one, and neither can an unverified address.
+- **From then on the role is the person's.** The address alone grants nothing,
+  so whoever holds it later gets no role.
+- **To revoke,** take the person out of `persons`, empty `roles`, or delete the
+  document. Taking out only the contact revokes nothing. An accepted document
+  whose `persons` is emptied stays revoked. Writing it afresh without
+  `accepted` invites the address again.
+- **Invite one person per document.** The first to accept it closes it.
+- Agent tokens carry their owner's roles, within the token's own limits.
 
 ## 3. Write a manifest
 

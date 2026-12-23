@@ -31,14 +31,6 @@ export interface FirestoreDoc {
   _deleted?: boolean
 }
 
-// Role document as stored in Firestore
-export interface RoleDoc extends FirestoreDoc {
-  name?: string
-  roles?: string[]
-  userIds?: string[]
-  contacts?: Array<{ type: string; value: string }>
-}
-
 function getOrigin(req: Request): string {
   // service request vs. front-end server redirect
   const origin = req.headers.origin

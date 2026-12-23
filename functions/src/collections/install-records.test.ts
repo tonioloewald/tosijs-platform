@@ -33,7 +33,7 @@ const who = (roles: string[]): UserRoles => ({
   name: 'x',
   contacts: [],
   roles: roles as RoleName[],
-  userIds: ['uid'],
+  principal: { uid: 'uid' },
 })
 
 describe('no principal can write an install record through /doc', () => {

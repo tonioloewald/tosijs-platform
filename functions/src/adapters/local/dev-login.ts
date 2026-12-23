@@ -1,7 +1,9 @@
 /**
  * `/__dev/login`: sign the browser in as anyone, on a LOCAL host only.
  *
- * Lists the host's role documents; choosing one (or typing a uid and email)
+ * Lists the host's role documents: one that names a person signs in as that
+ * person's first sign-in, and an open invitation as somebody new with its
+ * address (who then accepts it). Choosing one (or typing a uid and email)
  * stores a dev identity token (identity.ts) in the site's localStorage under
  * `dev-identity-token`, which the client (src/firebase.ts) sends in place of a
  * Firebase ID token in TEST_MODE. `?signout` clears it.
@@ -12,6 +14,7 @@
 import type { Express, Request, Response } from 'express'
 import { dataStore } from '../../datastore'
 import { devSignIn, devToken } from './identity'
+import { PERSON_COLLECTION } from '../../persons'
 import { SIGN_IN_LEVELS, type SignInLevel } from '../../auth/sign-in-level'
 
 export const DEV_LOGIN_PATH = '/__dev/login'
@@ -48,13 +51,19 @@ async function page(req: Request, res: Response) {
   }
 
   const roles = await dataStore.query('role', { orderBy: '~', limit: 200 })
+  const signInOf = async (persons: unknown): Promise<string> => {
+    const [first] = Array.isArray(persons) ? persons : []
+    if (typeof first !== 'string') return ''
+    const { signIns } = (await dataStore.get(`${PERSON_COLLECTION}/${first}`)).data as { signIns?: string[] }
+    return signIns?.[0] ?? ''
+  }
+  const holders = await Promise.all(roles.map(({ data }) => signInOf(data.persons)))
   const rows = roles
-    .map(({ data }) => {
-      const uids = (data.userIds as string[] | undefined) ?? []
+    .map(({ data }, i) => {
       const email = ((data.contacts as Array<{ type?: string; value?: string }> | undefined) ?? []).find(
         (c) => c.type === 'email'
       )?.value
-      const as = uids[0] ?? ''
+      const as = holders[i]
       const href = `${DEV_LOGIN_PATH}?${new URLSearchParams({
         uid: as || `email:${email ?? 'unknown'}`,
         ...(email ? { email } : {}),
@@ -62,7 +71,7 @@ async function page(req: Request, res: Response) {
       })}`
       return `<tr><td><a data-as href="${escape(href)}">${escape(data.name ?? as)}</a></td>
         <td>${escape(((data.roles as string[] | undefined) ?? []).join(', '))}</td>
-        <td>${escape(as || '(by email)')}</td><td>${escape(email ?? '')}</td></tr>`
+        <td>${escape(as || '(invited by email)')}</td><td>${escape(email ?? '')}</td></tr>`
     })
     .join('\n')
   res.send(`<!doctype html><meta charset="utf-8"><title>Dev sign-in</title>

@@ -17,6 +17,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { serveLocal, type LocalHost } from './serve'
 import { dataStore } from '../../datastore'
+import { grantRole } from '../../role-fixture.suite'
 import { devSignIn, devToken } from '../local/identity'
 import { installAsOperator } from '../../install/operator'
 import type { Manifest } from '../../install/manifest'
@@ -74,7 +75,7 @@ describe('persons on the Bun host (#5031)', () => {
     dir = mkdtempSync(join(tmpdir(), 'persons-host-'))
     host = await serveLocal({ dataDir: dir, port: 0 })
     await installAsOperator(dataStore, MANIFEST)
-    await dataStore.set('role/p31-dev', { name: 'Dev', roles: ['developer'], userIds: ['p31-dev'], contacts: [], _created: new Date().toJSON() })
+    await grantRole(dataStore, 'p31-dev', 'p31-dev', ['developer'])
   })
   afterAll(async () => {
     await host?.close()

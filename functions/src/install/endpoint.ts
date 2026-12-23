@@ -490,10 +490,9 @@ export const handleInstall: Handler = async (request, response: Response) => {
     fail(response, 403, 'forbidden', "this sign-in can't install on this host")
     return
   }
-  // The uid comes from the TOKEN, never from the role document. A role
-  // document's `userIds` is a list of everyone it grants — and since roles are
-  // joined across documents it is now a union of several such lists — so
-  // `userIds[0]` would attribute an install to whoever happens to be first.
+  // The uid comes from the TOKEN, never from the role document, which names
+  // everyone it grants: reading its first holder attributed an install to
+  // whoever happened to be first.
   // The ledger's entire value is saying who did it.
   const user = await getUser(req)
   if (!user) {

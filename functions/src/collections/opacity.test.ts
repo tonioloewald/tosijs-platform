@@ -24,7 +24,7 @@ import type { UserRoles } from './roles'
 import { SIGN_IN_LEVELS, type SignInLevel } from '../auth/sign-in-level'
 
 const withRoles = (roles: string[], more: Partial<UserRoles> = {}): UserRoles =>
-  ({ name: 'u', contacts: [], roles, userIds: ['u1'], ...more } as unknown as UserRoles)
+  ({ name: 'u', contacts: [], roles, principal: { uid: 'u1' }, ...more } as unknown as UserRoles)
 
 const sent = () => {
   const out: { status?: number; body?: unknown; headers: Record<string, string> } = { headers: {} }

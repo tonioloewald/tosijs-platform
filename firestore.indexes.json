@@ -5,6 +5,20 @@
       "queryScope": "COLLECTION",
       "fields": [
         {
+          "fieldPath": "persons",
+          "arrayConfig": "CONTAINS"
+        },
+        {
+          "fieldPath": "_created",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "role",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
           "fieldPath": "userIds",
           "arrayConfig": "CONTAINS"
         },

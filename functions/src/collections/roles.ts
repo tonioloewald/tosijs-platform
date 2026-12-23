@@ -61,22 +61,25 @@ export interface UserRoles {
   name: string
   contacts: UserContact[]
   roles: RoleName[]
-  userIds: string[]
+  /**
+   * The persons on the role document(s) that granted authority (D34, #5032).
+   * Set by role resolution; `person`, below, is who this request acts as.
+   */
+  persons?: string[]
   /** Present only when the caller authenticated with a capability token. */
   token?: TokenContext
   /**
    * WHO AUTHENTICATED — the credential's own identity, not the role
    * document's.
    *
-   * `userIds` lists every uid on the role document(s) that granted authority,
-   * so its first entry is whoever happens to be listed first. A principal
-   * matched by contact email, or one sharing a document, was stamped as that
-   * person (#28, found by tosijs-virta: every board write read as the host's
-   * service principal). Provenance uses this when present; `_by.role` still
-   * records which document granted the authority, so both facts are kept.
+   * A role document may name several persons, so nothing on it says who is
+   * calling: reading its first holder stamped writes as someone else (#28,
+   * found by tosijs-virta: every board write read as the host's service
+   * principal). Provenance uses this; `_by.role` still records which document
+   * granted the authority, so both facts are kept.
    *
-   * Set by the host's role resolution from the verified credential. Optional,
-   * so a kernel consumer that does not set it gets the old behaviour.
+   * Set by the host's role resolution from the verified credential. A kernel
+   * consumer that sets none makes writes attributed to no sign-in.
    */
   principal?: { uid: string; name?: string }
   /**
@@ -109,7 +112,6 @@ export const anonymousUser: UserRoles = Object.freeze({
   name: 'unknown',
   contacts: [],
   roles: [],
-  userIds: [],
 })
 
 /**
@@ -117,13 +119,13 @@ export const anonymousUser: UserRoles = Object.freeze({
  * attributes (provenance, a manifest's `derive: principal`, /token), so none
  * can drift back to the role document's first uid (#28; 0.2.1 review, B1).
  *
- * `uid`: who AUTHENTICATED when the host supplied it, else the matched
- * document's first uid (a kernel consumer that sets no principal).
+ * `uid`: who AUTHENTICATED, or nothing when the host supplied nobody.
  *
  * `name` (owner's decision, 2026-09-26, "curated when owned"):
- *   - the principal is the role document's SOLE owner → the document's name,
- *     which an operator curated (the credential's name only if it has none);
- *   - a contact or shared match → the credential's display name, or nothing.
+ *   - the caller's person is the role document's SOLE holder → the document's
+ *     name, which an operator curated (the credential's name only if it has
+ *     none);
+ *   - a shared document → the credential's display name, or nothing.
  *     Never the document's name: it names someone else (#28's visible
  *     symptom). A display name is self-asserted, so spoofing is confined to
  *     the case where no curated name exists for this person;
@@ -152,13 +154,10 @@ export function principalIdentity(userRoles: UserRoles | null | undefined): {
       : undefined
   const docName = publishable(userRoles.name)
   const principal = userRoles.principal
-  if (!principal) {
-    const uid = userRoles.userIds?.[0]
-    return { ...(uid ? { uid } : {}), ...(docName ? { name: docName } : {}) }
-  }
+  if (!principal) return docName ? { name: docName } : {}
   const credential = publishable(principal.name)
-  const soleOwner =
-    userRoles.userIds?.length === 1 && userRoles.userIds[0] === principal.uid
-  const name = soleOwner ? (docName ?? credential) : credential
+  const { person, persons } = userRoles
+  const soleHolder = person !== undefined && persons?.length === 1 && persons[0] === person
+  const name = soleHolder ? (docName ?? credential) : credential
   return { uid: principal.uid, ...(name ? { name } : {}) }
 }

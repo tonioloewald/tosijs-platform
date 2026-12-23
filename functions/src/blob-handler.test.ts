@@ -11,7 +11,7 @@ import { deliveryHeaders, handleBlob, objectKey, parseBlobRoute, type BlobDeps }
 import type { CommitOutcome } from './commit'
 
 const who = (roles: string[]): UserRoles =>
-  ({ name: 'x', contacts: [], roles, userIds: ['u1'] }) as never
+  ({ name: 'x', contacts: [], roles, principal: { uid: 'u1' } }) as never
 const author = who([ROLES.author])
 
 const areas: CollectionMap = {

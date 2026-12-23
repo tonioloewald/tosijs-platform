@@ -142,7 +142,7 @@ describe('uniqueness WITHIN one batch (0.2.0 re-review, M1)', () => {
       store,
       [{ p: 'm/a', data: { n: 'same' } }, { p: 'm/b', data: { n: 'same' } }],
       { m: { unique: ['n'], access: { [ROLES.admin]: { read: ALL, write: ALL } } } } as never,
-      { name: 't', contacts: [], roles: [ROLES.admin], userIds: ['u'] } as never
+      { name: 't', contacts: [], roles: [ROLES.admin], principal: { uid: 'u' } } as never
     )
     expect(outcome).toMatchObject({ status: 'refused', refusal: { p: 'm/b', reason: 'unique' } })
     expect(store.paths()).toEqual([])

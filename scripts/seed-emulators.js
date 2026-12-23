@@ -211,8 +211,8 @@ async function seedFirestore() {
         data._modified = data._modified || now
         data._path = `${collectionPath}/${docId}`
 
-        // Note: userIds are auto-populated by the cloud function on first login
-        // based on email matching in contacts
+        // Role documents name persons (D34). A seeded one names nobody: it is
+        // an invitation, accepted by the first sign-in that proves its address.
 
         // Write to Firestore emulator using REST API
         const url = `${FIRESTORE_HOST}/v1/projects/${PROJECT_ID}/databases/(default)/documents/${collectionPath
@@ -465,7 +465,7 @@ async function main() {
 
   // Seed auth first to build email -> uid mapping
   await seedAuth()
-  // Then seed firestore (roles will get userIds populated from contacts)
+  // Then seed firestore (its role documents are invitations: they name an address, and nobody yet)
   await seedFirestore()
   await installBlogManifest()
 

@@ -36,7 +36,7 @@
 import fs from 'fs'
 import path from 'path'
 import { execSync } from 'child_process'
-import { resolveSandbox, projectRoot, parseArgs, token, assertProbeAllowed, functionsBaseOf, hostDatabaseOf } from './sandbox-lib.js'
+import { resolveSandbox, projectRoot, parseArgs, token, assertProbeAllowed, functionsBaseOf, hostDatabaseOf, hostPersonFor } from './sandbox-lib.js'
 
 const { val } = parseArgs(process.argv)
 const ALIAS = val('alias') ?? 'sandbox'
@@ -132,19 +132,24 @@ if (!idToken) fatal('sandbox-token produced no token')
  * But `uid` is the right key only because the identity is now PER RUN. When it
  * was deterministic, a consumer who followed BETA.md shared it — and this
  * function deleted their `configurator` as if it were its own. Matching on the
- * uid of an identity created seconds ago cannot collide with anyone.
+ * person of an identity created seconds ago cannot collide with anyone. Its
+ * person and sign-in records go too.
  */
 const wipeRolesFor = async (subject) => {
+  const person = await hostPersonFor(projectId, hostDatabaseOf(projectId, { alias: ALIAS }), subject, { make: false })
+  if (!person) return
   const listed = await firestore('GET', 'role?pageSize=300')
   for (const d of listed.json?.documents ?? []) {
-    const ids = (d.fields?.userIds?.arrayValue?.values ?? []).map(
+    const ids = (d.fields?.persons?.arrayValue?.values ?? []).map(
       (v) => v.stringValue
     )
-    if (ids.includes(subject)) {
+    if (ids.includes(person)) {
       const id = d.name.split('/documents/')[1]
       await firestore('DELETE', id)
     }
   }
+  await firestore('DELETE', `system%3Asign-in/${subject}`)
+  await firestore('DELETE', `system%3Aperson/${person}`)
 }
 /**
  * Manifests are append-only AND a version's content is immutable, so a previous

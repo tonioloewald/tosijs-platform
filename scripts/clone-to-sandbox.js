@@ -268,7 +268,8 @@ async function main() {
     name: 'Sandbox Owner',
     contacts: [{ type: 'email', value: account }],
     roles: ['owner'],
-    userIds: [],
+    // An invitation (D34): the first sign-in that proves the address accepts it.
+    persons: [],
     _created: now,
     _modified: now,
   }

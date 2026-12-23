@@ -31,7 +31,7 @@ const who = (roles: string[]): UserRoles => ({
   name: 'x',
   contacts: [],
   roles: roles as RoleName[],
-  userIds: ['uid'],
+  principal: { uid: 'uid' },
 })
 
 const opts = {

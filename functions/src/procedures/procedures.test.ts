@@ -616,7 +616,7 @@ async function runHarness({ roles = [] as string[], uid = null as string | null,
   }
   const handler = runHandler({
     store,
-    roles: async () => ({ name: '', contacts: [], roles: as.roles, userIds: as.uid ? [as.uid] : [], ...(as.uid ? { principal: { uid: as.uid } } : {}) }) as unknown as UserRoles,
+    roles: async () => ({ name: '', contacts: [], roles: as.roles, ...(as.uid ? { principal: { uid: as.uid } } : {}) }) as unknown as UserRoles,
     atoms: (held, caller, unavailable) =>
       procedureAtoms(
         held,
