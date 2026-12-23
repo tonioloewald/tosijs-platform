@@ -44,6 +44,8 @@ import { Response } from 'express'
 import { validateWriteSet } from './collections/write-set'
 import { commitTransactionally } from './commit'
 import { ownPath } from './own-path'
+import { refusedAct } from './requirements'
+import { ROLE_COLLECTION } from './collections/roles'
 import {
   denyOpaquely,
   fail,
@@ -181,6 +183,9 @@ async function commitWriteSet(
       return
     }
   }
+
+  // As /doc asks: only once every write is known to be theirs to make.
+  if (writes.some((w) => collectionPath(w.p) === ROLE_COLLECTION) && refusedAct(res, 'assign-roles', userRoles)) return
 
   try {
     // `@me` becomes the caller's person id, past the access gate (own-path.ts).

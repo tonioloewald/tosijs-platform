@@ -65,6 +65,10 @@ export const SIGNED_IN_BY = 'tosijs_signed_in_by'
 const PLATFORM_SIGN_INS = {
   'email-code': 'basic',
   pairing: 'paired',
+  // A test identity on a sandbox, signed in by its operator, who can sign
+  // tokens for the project anyway (scripts/sandbox-token.js). Nothing deployed
+  // mints one.
+  operator: 'provider',
   // No mint site yet: the passkey step-up lands with passkeys (D34).
   passkey: 'passkey',
 } as const satisfies Record<string, SignInLevel>

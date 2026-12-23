@@ -71,7 +71,7 @@ export type ClaimRefusal =
   | 'mismatch'
   | 'no-principal'
   | 'wrong-claimant'
-  /** Signed in by something that proves nothing itself (D34, #5032). */
+  /** Signed in too weakly to use the role it would grant (D34, #5037). */
   | 'weak-sign-in'
 
 export type ClaimDecision =

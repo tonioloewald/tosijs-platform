@@ -89,6 +89,8 @@ describe('claimConfigurator', () => {
     expect(roles[0].data.persons).toEqual([signIn.person])
     expect((await store.get(`system:person/${signIn.person}`)).data.signIns).toEqual([alice.uid])
     expect('userIds' in roles[0].data).toBe(false)
+    // And it is the sign-in that may use it (#5037).
+    expect(signIn.authorised).toBe(iso(NOW))
     const claim = (await store.get(CLAIM_PATH)).data
     expect(claim).toEqual({ nonce: 'nonce-1', issuedAt: iso(NOW), claimedBy: alice.uid, claimedAt: iso(NOW) })
     const log = await store.query('install-log', { orderBy: '~' })
@@ -135,8 +137,8 @@ describe('claimConfigurator', () => {
     expect(log.data.action).toBe('claim-again')
   })
 
-  test('a sign-in that proves nothing itself is refused, and writes nothing (D34)', async () => {
-    for (const firebase of [{ sign_in_provider: 'anonymous' }, { sign_in_provider: 'custom' }]) {
+  test('a sign-in too weak to use the role is refused, and writes nothing: the proof is still good (D34, #5037)', async () => {
+    for (const firebase of [{ sign_in_provider: 'anonymous' }, { sign_in_provider: 'custom' }, { sign_in_provider: 'password' }]) {
       const { store, deps } = setup(armed())
       expect(await claimConfigurator(store, { ...alice, firebase }, deps)).toEqual({ status: 'refused', reason: 'weak-sign-in' })
       expect(store.paths()).toEqual([CLAIM_PATH])

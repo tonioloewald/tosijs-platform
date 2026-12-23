@@ -65,6 +65,7 @@ import { commitInstall, updateProposalIf } from './install-store'
 import { createDocument, newDocId } from '../collections/store'
 import { dataStore } from '../datastore'
 import { fail, noStore } from '../errors'
+import { refusedAct } from '../requirements'
 
 const MANIFESTS = 'manifest'
 const GRANTS = 'grant'
@@ -418,6 +419,8 @@ async function handleProposal(
     answer(await runInstall({ manifest: proposal.manifest, principal, dryRun: true }))
     return true
   }
+  // Before it is taken: a refusal here leaves the proposal to approve again (D34, #5037).
+  if (refusedAct(response, 'approve-install', userRoles)) return true
   // approve: the flow (single use, ask, approve, record) is proposal-handler.ts.
   answer(
     await approveProposal(
@@ -501,6 +504,7 @@ export const handleInstall: Handler = async (request, response: Response) => {
   }
   const uid = user.uid
   const principal = { uid, roles: userRoles.roles as readonly string[] }
+  if (req.method !== 'GET' && refusedAct(response, 'approve-install', userRoles)) return
 
   try {
     switch (req.method) {

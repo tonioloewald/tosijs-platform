@@ -21,6 +21,7 @@ import { randomBytes } from 'crypto'
 import { fileURLToPath } from 'url'
 import { functionsBase, isRegion, regionFrom } from '../functions/shared/region.ts'
 import { hostSettings } from '../functions/shared/host.ts'
+import { MINTED_AT, SIGNED_IN_BY } from '../functions/src/auth/sign-in-level.ts'
 import { hostVariables } from './dotenv.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -700,6 +701,66 @@ export function namePublishesContact(name, contacts = []) {
 }
 
 /**
+ * The account the functions actually RUN as — read from a deployed service,
+ * not assumed (a host may set its own).
+ */
+export async function functionsAccount(projectId, { region, probe = 'user', apiFn = api }) {
+  const svc = await apiFn('GET', `https://run.googleapis.com/v2/projects/${projectId}/locations/${region}/services/${probe}`)
+  const account = svc.ok ? svc.json?.template?.serviceAccount : null
+  if (account) return account
+  const proj = await apiFn('GET', `https://cloudresourcemanager.googleapis.com/v1/projects/${projectId}`)
+  if (!proj.ok) throw new Error(`cannot read project ${projectId}: ${proj.status}`)
+  return `${proj.json.projectNumber}-compute@developer.gserviceaccount.com`
+}
+
+/**
+ * Sign a test identity in at D34's `provider` level, on a sandbox: a custom
+ * token for `uid`, signed as the project's own functions account and marked
+ * `operator` (functions/src/auth/sign-in-level.ts), exchanged for an ID token.
+ *
+ * A password sign-in is `basic`, too weak for the owner, configurator and
+ * developer roles (#5037), and no host can lower that. So a script that needs
+ * one signs its test person in as the operator, which takes the "Service
+ * Account Token Creator" role on that one account: a grant to make on a
+ * sandbox, never on production, whose callers refuse it before they get here.
+ * `provenAt` (ms) makes it a sign-in from earlier, for acts that need a fresh one.
+ */
+export async function operatorSignIn(projectId, { region, uid, apiKey, provenAt = Date.now(), apiFn = api, exchange } = {}) {
+  const account = await functionsAccount(projectId, { region, apiFn })
+  const now = Date.now()
+  const iat = Math.floor(now / 1000)
+  const payload = JSON.stringify({
+    iss: account,
+    sub: account,
+    aud: 'https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit',
+    iat,
+    exp: iat + 600,
+    uid,
+    claims: { [MINTED_AT]: provenAt, [SIGNED_IN_BY]: 'operator' },
+  })
+  const signed = await apiFn('POST', `https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${account}:signJwt`, { payload })
+  if (!signed.ok) {
+    throw new Error(
+      `cannot sign a test identity in at provider level (${signed.status}). On a sandbox, let yourself sign as its functions account, once:\n` +
+        `  gcloud iam service-accounts add-iam-policy-binding ${account} --project ${projectId} \\\n` +
+        '    --member="user:$(gcloud config get-value account)" --role=roles/iam.serviceAccountTokenCreator\n' +
+        '  It takes a minute or two to work. Or sign in at basic, for a test that needs no more: --level basic'
+    )
+  }
+  const swap =
+    exchange ??
+    ((body) =>
+      fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=${apiKey}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }).then((r) => r.json()))
+  const session = await swap({ token: signed.json.signedJwt, returnSecureToken: true })
+  if (!session.idToken) throw new Error(`Auth refused the signed token: ${session.error?.message ?? 'no idToken'}`)
+  return session.idToken
+}
+
+/**
  * Let the functions SIGN URLs: grant their runtime service account "Service
  * Account Token Creator" ON ITSELF (D22). Signed URLs need `signBlob`; without
  * it /blob and /stored stream every file through the function.
@@ -714,15 +775,7 @@ export function namePublishesContact(name, contacts = []) {
  */
 export async function grantSelfSigning(projectId, { dryRun = false, region, probe = 'blob' } = {}) {
   if (!region) throw new Error(`grantSelfSigning(${projectId}): pass the host's region`)
-  // The account the functions actually RUN as — read from a deployed service,
-  // not assumed (a host may set its own).
-  const svc = await api('GET', `https://run.googleapis.com/v2/projects/${projectId}/locations/${region}/services/${probe}`)
-  let account = svc.ok ? svc.json?.template?.serviceAccount : null
-  if (!account) {
-    const proj = await api('GET', `https://cloudresourcemanager.googleapis.com/v1/projects/${projectId}`)
-    if (!proj.ok) throw new Error(`cannot read project ${projectId}: ${proj.status}`)
-    account = `${proj.json.projectNumber}-compute@developer.gserviceaccount.com`
-  }
+  const account = await functionsAccount(projectId, { region, probe })
   const base = `https://iam.googleapis.com/v1/projects/${projectId}/serviceAccounts/${account}`
   const current = await api('POST', `${base}:getIamPolicy`, {})
   // In a fresh project the default account appears only once the provisioner's

@@ -22,8 +22,8 @@
  *
  * A sign-in level (D34, #5030) comes from the same Firebase-shaped claims a
  * real token carries, so `signInLevel` reads both the same way. A token made
- * without them signs in at `basic` (a password), now; `devSignIn(level)` gives
- * the claims for any level:
+ * without them signs in at `provider` (Google), now, as a host's owner does;
+ * `devSignIn(level)` gives the claims for any level:
  *
  *   devToken({ sub: 'alice', ...devSignIn('two-factor') })
  */
@@ -52,9 +52,9 @@ export const devSignIn = (level: SignInLevel, now = Date.now()): Record<string, 
   auth_time: Math.floor(now / 1000),
 })
 
-/** A dev token for these claims, signed by this process. Without sign-in claims it signs in at `basic`, now. */
+/** A dev token for these claims, signed by this process. Without sign-in claims it signs in at `provider`, now. */
 export const devToken = (claims: { sub?: string; uid?: string; [claim: string]: unknown }): string => {
-  const signedIn = 'firebase' in claims ? claims : { ...devSignIn('basic'), ...claims }
+  const signedIn = 'firebase' in claims ? claims : { ...devSignIn('provider'), ...claims }
   const payload = Buffer.from(JSON.stringify(signedIn)).toString('base64url')
   return `${DEV_TOKEN_PREFIX}${payload}.${sign(payload)}`
 }

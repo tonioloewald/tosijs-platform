@@ -27,7 +27,7 @@ describe('a paired sign-in carries its person and no role (D34, #5063)', () => {
   // Same length, so an answer that quotes one is comparable once it is masked.
   const OWNER = 'paired-own'
   const PLAIN = 'paired-non'
-  const session = (sub: string, level: 'paired' | 'basic') => devToken({ sub, ...devSignIn(level) })
+  const session = (sub: string, level: 'paired' | 'basic' | 'provider') => devToken({ sub, ...devSignIn(level) })
   const call = async (method: string, path: string, token: string, body?: unknown) => {
     const res = await fetch(`${host.url}/demo-local/us-central1/${path}`, {
       method,
@@ -49,11 +49,14 @@ describe('a paired sign-in carries its person and no role (D34, #5063)', () => {
   })
 
   test('signed in themselves, the owner has their roles', async () => {
-    const me = JSON.parse((await call('GET', 'user', session(OWNER, 'basic'))).body)
+    const me = JSON.parse((await call('GET', 'user', session(OWNER, 'provider'))).body)
     expect([me.name, [...me.roles].sort()]).toEqual(['The Owner', [...ROLES_HELD].sort()])
   })
 
-  test("paired, every answer is the one a person with no role gets", async () => {
+  // Too weak for any role; and strong enough for some, on a person who holds
+  // only roles that need more (D34, #5037's own case: an owner by email link).
+  test.each([['paired', ROLES_HELD], ['basic', ['owner', 'configurator', 'developer']]] as const)("signed in at %s, every answer is the one a person with no role gets", async (level, held) => {
+    await grantRole(dataStore, 'paired-own', OWNER, [...held], { name: 'The Owner', attributes: { org: ['acme'] } })
     const asks: Array<[string, string, unknown?]> = [
       ['GET', 'user'],
       ['GET', `doc?p=role/${OWNER}`],
@@ -69,12 +72,13 @@ describe('a paired sign-in carries its person and no role (D34, #5063)', () => {
       ['GET', 'cachedQuery?url=https://example.com/x.json'],
     ]
     for (const [method, path, body] of asks) {
-      const owner = await call(method, path, session(OWNER, 'paired'), body)
-      const plain = await call(method, path, session(PLAIN, 'paired'), body)
+      const owner = await call(method, path, session(OWNER, level), body)
+      const plain = await call(method, path, session(PLAIN, level), body)
       expect([method, path, owner]).toEqual([method, path, plain])
     }
     expect((await dataStore.get('role/planted')).exists).toBe(false)
     expect((await dataStore.get(`role/${OWNER}`)).exists).toBe(true)
+    await grantRole(dataStore, 'paired-own', OWNER, ROLES_HELD, { name: 'The Owner', attributes: { org: ['acme'] } })
   })
 
   test('an address put on a paired sign-in later does not lift it: it is paired however it signs in (D34)', async () => {
@@ -113,7 +117,7 @@ describe('a paired sign-in carries its person and no role (D34, #5063)', () => {
     expect([owner.approved, owner.exchanged]).toEqual([200, 403])
     expect(await dataStore.query('token', { orderBy: '~' })).toEqual([])
     // The same flow from the owner signed in themselves does mint.
-    expect(await flow(session(OWNER, 'basic'))).toMatchObject({ approved: 200, exchanged: 200 })
+    expect(await flow(session(OWNER, 'provider'))).toMatchObject({ approved: 200, exchanged: 200 })
     expect(await dataStore.query('token', { orderBy: '~' })).toHaveLength(1)
   })
 })

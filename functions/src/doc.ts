@@ -32,7 +32,7 @@ import {
 } from './collections/access'
 import { isTrusted } from './collections/trusted'
 import { collectionsFor } from './install/installed'
-import { UserRoles } from './collections/roles'
+import { ROLE_COLLECTION, UserRoles } from './collections/roles'
 import {
   runWritePipeline,
   type WriteMethod,
@@ -51,6 +51,7 @@ import {
 import { commitTransactionally, type CommitOutcome } from './commit'
 import { withPerson } from './persons'
 import { ownPath } from './own-path'
+import { refusedAct } from './requirements'
 import { isDocumentTooLarge, refusalMessage, tooLarge } from './collections/document-size'
 
 // Schema validation moved into `runWritePipeline` at the 2026-09-16 cutover —
@@ -282,6 +283,10 @@ const answerDoc = async (
     denyOpaquely(res, userRoles)
     return
   }
+
+  // Past the gate: their own roles reach this, so naming what it needs tells
+  // them nothing about who holds one (D34, #5037).
+  if (isWrite && _collectionPath === ROLE_COLLECTION && refusedAct(res, 'assign-roles', userRoles)) return
 
   // SUBSTRATE PORT (tosijs-platform#7): mutations go through `Store`, not
   // Firestore. `resolve` canonicalizes `collection/field=value` to

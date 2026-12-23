@@ -15,7 +15,7 @@ test('the claims of a signed token, and nothing from anything else', () => {
     sub: 'ada',
     email: 'ada@example.invalid',
     name: 'Ada',
-    firebase: { sign_in_provider: 'password' },
+    firebase: { sign_in_provider: 'google.com' },
     auth_time: expect.any(Number),
   })
   for (const bad of ['', 'dev.', 'dev.!!!.x', 'Bearer x', `dev.${btoa('[1]')}.x`]) expect(devTokenClaims(bad)).toBeNull()

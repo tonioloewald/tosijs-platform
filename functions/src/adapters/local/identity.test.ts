@@ -20,13 +20,13 @@ describe('dev identity tokens', () => {
     expect(who.email).toBe('alice@example.invalid')
   })
 
-  test('a dev token signs in at the level asked for, and at basic when none is (#5030)', async () => {
+  test('a dev token signs in at the level asked for, and at provider when none is (#5030, #5037)', async () => {
     for (const level of SIGN_IN_LEVELS) {
       const who = await ids.verifyIdToken(devToken({ sub: 'alice', ...devSignIn(level) }))
       expect([level, signInLevel(who).level]).toEqual([level, level])
     }
     const plain = await ids.verifyIdToken(devToken({ sub: 'alice' }))
-    expect(signInLevel(plain).level).toBe('basic')
+    expect(signInLevel(plain).level).toBe('provider')
     expect(signInLevel(plain).at).toBeGreaterThan(Date.now() - 60_000)
   })
 

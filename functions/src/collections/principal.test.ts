@@ -12,6 +12,7 @@ import { resolvePrincipal, type Credential, type PrincipalDeps } from './princip
 import { anonymousUser } from './roles'
 import { hashToken } from '../auth/token'
 import { NO_SIGN_IN, SIGNED_IN_BY } from '../auth/sign-in-level'
+import { requirementsFrom } from '../auth/requirements'
 
 const NOW = Date.parse('2026-10-22T12:00:00Z')
 const SECRET = 'tsp_test-secret'
@@ -287,6 +288,103 @@ describe('invitations (D34, #5032): the first sign-in that proves the address ac
     expect([got.roles, got.principal?.uid]).toEqual([[], 'u1'])
     expect(logs.some((l) => l.startsWith('error could not accept an invitation'))).toBe(true)
     expect((await resolvePrincipal('Bearer t', deps)).roles).toEqual(['author'])
+  })
+})
+
+describe('a role the sign-in is too weak for is withheld (D34, #5037)', () => {
+  const by = (provider: string, more: Record<string, unknown> = {}) => ({ uid: 'u1', firebase: { sign_in_provider: provider }, auth_time: 1_766_000_000, ...more })
+  const holding = (roles: string[], fields: Record<string, unknown> = {}) => ({
+    ...U1,
+    'system:person/p-1': { signIns: ['u1'], _created: 'x' },
+    'role/r': role('2026-01-01', { name: 'The Owner', roles, persons: ['p-1'], attributes: { org: ['acme'] }, ...fields }),
+  })
+  const credentials = { google: by('google.com'), email: by('password'), second: { ...by('google.com'), uid: 'u2' } }
+
+  test('an owner by email link is, in every field, the same person holding no role', async () => {
+    const holder = setup(holding(['owner', 'configurator', 'developer']), credentials)
+    const nobody = setup({ ...U1, 'system:person/p-1': { signIns: ['u1'], _created: 'x' } }, credentials)
+    expect(await resolvePrincipal('Bearer email', holder.deps)).toEqual(await resolvePrincipal('Bearer email', nobody.deps))
+    // And the log says nothing a client could be shown.
+    expect((await resolvePrincipal('Bearer google', holder.deps)).roles).toEqual(['owner', 'configurator', 'developer'])
+  })
+
+  test('who also writes keeps the writing', async () => {
+    const { deps } = setup(holding(['owner', 'author', 'editor']), credentials)
+    const got = await resolvePrincipal('Bearer email', deps)
+    expect([got.roles, got.name, got.attributes]).toEqual([['author', 'editor'], 'The Owner', { org: ['acme'] }])
+    expect((await resolvePrincipal('Bearer google', deps)).roles).toEqual(['owner', 'author', 'editor'])
+  })
+
+  test('a document is dropped whole only when every role on it is: another still counts', async () => {
+    const seed = { ...holding(['owner']), 'role/w': role('2026-01-02', { name: 'Writer', roles: ['author'], persons: ['p-1'] }) }
+    const got = await resolvePrincipal('Bearer email', setup(seed, credentials).deps)
+    expect([got.roles, got.name, got.attributes]).toEqual([['author'], 'Writer', undefined])
+  })
+
+  test('a document that gives attributes and no role isn’t about authority: it stays', async () => {
+    const got = await resolvePrincipal('Bearer email', setup(holding([]), credentials).deps)
+    expect([got.roles, got.attributes]).toEqual([[], { org: ['acme'] }])
+  })
+
+  test('the only way in is authorised the first time a strong role is used, and it is recorded', async () => {
+    const { deps, store } = setup(holding(['owner']), credentials)
+    // Too weak to use it: nothing to authorise.
+    await resolvePrincipal('Bearer email', deps)
+    expect((await store.get('system:sign-in/u1')).data.authorised).toBeUndefined()
+    expect((await resolvePrincipal('Bearer google', deps)).roles).toEqual(['owner'])
+    expect(typeof (await store.get('system:sign-in/u1')).data.authorised).toBe('string')
+  })
+
+  test('a second sign-in, however strong, carries the weak roles only: a throwaway address must not reach the site', async () => {
+    const seed = {
+      ...holding(['owner', 'admin', 'author']),
+      'system:sign-in/u1': { person: 'p-1', _created: 'x', authorised: 'x' },
+      'system:sign-in/u2': { person: 'p-1', _created: 'x' },
+      'system:person/p-1': { signIns: ['u1', 'u2'], _created: 'x' },
+    }
+    const { deps, store } = setup(seed, credentials)
+    expect((await resolvePrincipal('Bearer second', deps)).roles).toEqual(['author'])
+    expect((await resolvePrincipal('Bearer google', deps)).roles).toEqual(['owner', 'admin', 'author'])
+    expect((await store.get('system:sign-in/u2')).data.authorised).toBeUndefined()
+  })
+
+  test('two ways in and neither authorised: neither is, until the person chooses', async () => {
+    const seed = { ...holding(['owner']), 'system:sign-in/u2': { person: 'p-1', _created: 'x' }, 'system:person/p-1': { signIns: ['u1', 'u2'], _created: 'x' } }
+    const { deps } = setup(seed, credentials)
+    for (const t of ['google', 'second']) expect((await resolvePrincipal(`Bearer ${t}`, deps)).roles).toEqual([])
+  })
+
+  test('a paired device isn’t another way in, and is never authorised, even by a record that says so', async () => {
+    const seed = {
+      ...holding(['owner']),
+      'system:sign-in/u2': { person: 'p-1', _created: 'x', by: 'pairing', approvedBy: 'u1', authorised: 'x' },
+      'system:person/p-1': { signIns: ['u1', 'u2'], _created: 'x' },
+    }
+    const { deps } = setup(seed, credentials)
+    expect((await resolvePrincipal('Bearer second', deps)).roles).toEqual([])
+    expect((await resolvePrincipal('Bearer google', deps)).roles).toEqual(['owner'])
+  })
+
+  test('someone invited to a strong role has it from the start, by the sign-in that accepted', async () => {
+    const seed = { 'role/r': role('2026-01-01', { roles: ['admin'], persons: [], contacts: inviting('a@example.com') }) }
+    const { deps } = setup(seed, { t: by('password', { email: 'a@example.com', email_verified: true }) })
+    expect((await resolvePrincipal('Bearer t', deps)).roles).toEqual(['admin'])
+  })
+
+  test('a host that asks for more is heard', async () => {
+    const { deps } = setup(holding(['owner', 'author']), credentials)
+    const requirements = requirementsFrom({ ROLE_LEVELS: 'owner:two-factor', STRONG_ROLES: 'author' })
+    expect((await resolvePrincipal('Bearer google', { ...deps, requirements })).roles).toEqual(['author'])
+    const totp = { ...by('google.com'), firebase: { sign_in_provider: 'google.com', sign_in_second_factor: 'totp' } }
+    expect((await resolvePrincipal('Bearer t', { ...deps, requirements, verify: async () => totp })).roles).toEqual(['owner', 'author'])
+  })
+
+  test('the custom claim, which is the account’s, is written only by a session that sees every role', async () => {
+    const { deps, synced } = setup(holding(['owner', 'author']), credentials)
+    await resolvePrincipal('Bearer email', deps)
+    expect(synced).toEqual([])
+    await resolvePrincipal('Bearer google', deps)
+    expect(synced).toEqual([['u1', ['owner', 'author']]])
   })
 })
 

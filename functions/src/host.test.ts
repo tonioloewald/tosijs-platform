@@ -196,7 +196,7 @@ describe("a shared host never touches the project's Auth claims (0.6.0 review M4
     const store = {
       // Nothing stored but ada's sign-in (its person) and the role naming it.
       get: async (path: string) =>
-        path === 'system:sign-in/ada' ? { path, exists: true, data: { person: 'p-ada' } } : { path, exists: false, data: {} },
+        path === 'system:sign-in/ada' ? { path, exists: true, data: { person: 'p-ada', authorised: 'x' } } : { path, exists: false, data: {} },
       set: async () => undefined,
       delete: async () => undefined,
       query: async (collection: string) => (collection === 'role' ? [{ path: role._path, exists: true, data: role }] : []),

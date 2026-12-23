@@ -47,6 +47,7 @@ import { newDocId } from './collections/store'
 import { ROLES } from './collections/roles'
 import { claimPage } from './claim-page'
 import { fail, noStore } from './errors'
+import { hostRequirements } from './requirements'
 
 /**
  * `system:claim/current` (`CLAIM_PATH`), split for the instructions below. Not
@@ -60,6 +61,9 @@ const PROOF_FIELD = 'proof'
 const ceremonyDeps = {
   nonce: randomUUID,
   newId: () => newDocId(),
+  get requirements() {
+    return hostRequirements()
+  },
 }
 
 export const handleClaim: Handler = async (request, response: Response) => {

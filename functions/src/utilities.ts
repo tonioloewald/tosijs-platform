@@ -13,6 +13,7 @@ import { newDocId, type QueryOptions } from './collections/store'
 import { isHostingEdge } from './hosting-edges'
 import { clientKey, parseAddress } from './ip-ranges'
 import { hostSettings } from '../shared/host'
+import { hostRequirements } from './requirements'
 
 // Re-export types for use in other modules
 export type { Request, Response }
@@ -380,6 +381,7 @@ async function getUserRoles(req: AuthenticatedRequest): Promise<UserRoles> {
     // because `asset-manager.ts` still uploads to the legacy `public/` folder
     // through the Storage client SDK (#2486); kept deliberately.
     onResolved: rolesClaimSync(process.env) ?? undefined,
+    requirements: hostRequirements(),
   })
 }
 

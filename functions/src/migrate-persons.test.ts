@@ -168,7 +168,7 @@ const asNow = async (client: Client) => {
   const signIn = (who: string, more: Json = {}): Promise<UserRoles> =>
     resolvePrincipal('Bearer t', {
       store,
-      verify: async () => ({ uid: who, firebase: { sign_in_provider: 'password' }, auth_time: 1, ...more }),
+      verify: async () => ({ uid: who, firebase: { sign_in_provider: 'google.com' }, auth_time: 1, ...more }),
       log: { warn: () => undefined, error: () => undefined },
     })
   /** What the released app asks: its library at its own uid. */

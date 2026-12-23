@@ -22,8 +22,9 @@ import {
   MAX_ROLE_DOCS,
   type RoleRecord,
 } from './join-roles'
-import { NO_SIGN_IN, atLeast, atMost, signInLevel } from '../auth/sign-in-level'
-import { acceptInvitations, personOf, signInOnRecord } from '../persons'
+import { NO_SIGN_IN, atLeast, atMost, signInLevel, type SignIn } from '../auth/sign-in-level'
+import { FLOORS, mayUse, type Requirements } from '../auth/requirements'
+import { acceptInvitations, authoriseOnlySignIn, personOf, signInOnRecord } from '../persons'
 import {
   TOKEN_PREFIX,
   hashToken,
@@ -60,6 +61,8 @@ export interface PrincipalDeps {
    * sync roles to custom claims for `storage.rules`; other hosts pass nothing.
    */
   onResolved?: (uid: string, roles: string[]) => Promise<void>
+  /** What each role needs of a sign-in on this host (D34, #5037); the platform's floors when absent. */
+  requirements?: Requirements
   now?: () => number
 }
 
@@ -167,6 +170,36 @@ async function rolesFor(
 }
 
 /**
+ * What of these role documents this sign-in may use (D34, #5037). A role it
+ * may not is taken out. A document whose every role is taken out goes whole,
+ * its attributes and its name with it, so the caller's answers are those of
+ * the same person holding no role (D35). So does every document below `basic`:
+ * a paired device carries its person's holdings and nothing of the host
+ * (#5063).
+ */
+async function usable(
+  deps: PrincipalDeps,
+  uid: string,
+  signIn: SignIn,
+  authorised: boolean,
+  held: Array<Row<RoleRecord>>
+): Promise<{ docs: Array<Row<RoleRecord>>; withheld: boolean }> {
+  if (!held.length) return { docs: held, withheld: false }
+  if (!atLeast(signIn.level, 'basic')) return { docs: [], withheld: true }
+  const requirements = deps.requirements ?? FLOORS
+  const allowed = (role: string, asAuthorised: boolean) => mayUse(role, signIn, asAuthorised, requirements)
+  const roles = held.flatMap((doc) => doc.roles ?? [])
+  // Asked only when being authorised is all that is missing.
+  const may = authorised || (roles.some((r) => allowed(r, true) && !allowed(r, false)) && (await authoriseOnlySignIn(deps.store, uid, deps.now?.())))
+  const docs = held.flatMap((doc) => {
+    if (!doc.roles?.length) return [doc]
+    const left = doc.roles.filter((role) => allowed(role, may))
+    return left.length ? [{ ...doc, roles: left }] : []
+  })
+  return { docs, withheld: roles.some((role) => !allowed(role, may)) }
+}
+
+/**
  * A capability token → what it can do RIGHT NOW (B2, #6). The principal's roles
  * are read live on every request, never trusted from mint time, so revoking a
  * human revokes every agent they authorised. Lookup is by hash (the secret is
@@ -250,12 +283,7 @@ export async function resolvePrincipal(
   // that proves something itself, which a paired one or a stranger's doesn't.
   const email = atLeast(signIn.level, 'basic') ? lookupEmail(credential) : undefined
   const { person, docs: held } = await rolesFor(deps, credential.uid, record?.person ?? null, email)
-  // A sign-in too weak for a role carries none, nor anything else its role
-  // documents give (attributes, their name): its answers are those of the same
-  // person holding no role (D34, #5063). A paired one is what this is for:
-  // what a phishing site's QR could reach is the person's holdings, never the
-  // host. Per-role requirements come with #5037.
-  const docs = atLeast(signIn.level, 'basic') ? held : []
+  const { docs, withheld } = await usable(deps, credential.uid, signIn, record?.authorised ?? false, held)
   if (docs.length >= MAX_ROLE_DOCS) {
     deps.log.error(
       `role lookup for ${credential.uid} hit the ${MAX_ROLE_DOCS}-document bound — ` +
@@ -280,7 +308,9 @@ export async function resolvePrincipal(
   // library) had no way to keep each account's rows to itself.
   if (userRole === anonymousUser) return { ...anonymousUser, principal, signIn, ...found }
 
-  if (userRole.roles?.length > 0) {
+  // Only what they hold, never what this request may use: the claim is the
+  // account's, so a weak session would take it from a strong one.
+  if (userRole.roles?.length > 0 && !withheld) {
     await deps.onResolved?.(credential.uid, userRole.roles)
   }
 

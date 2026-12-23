@@ -347,3 +347,32 @@ describe('waitForIndexes — a deploy waits until its indexes are built (#5036)'
     expect(functions).toBeGreaterThan(wait)
   })
 })
+
+describe('operatorSignIn — a sandbox test identity at provider level (D34, #5037)', () => {
+  test('signs for that uid alone, says an operator did it, and is a provider sign-in to the platform', async () => {
+    const { operatorSignIn } = await import('./sandbox-lib.js')
+    const { signInLevel } = await import('../functions/src/auth/sign-in-level')
+    let payload: Record<string, any> = {}
+    const idToken = await operatorSignIn('p', {
+      region: 'us-central1',
+      uid: 'u1',
+      apiFn: async (method: string, url: string, body?: { payload: string }) => {
+        if (url.includes('run.googleapis.com')) return { ok: true, json: { template: { serviceAccount: 'fn@p.iam' } } }
+        expect([method, url]).toEqual(['POST', 'https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/fn@p.iam:signJwt'])
+        payload = JSON.parse((body as { payload: string }).payload)
+        return { ok: true, json: { signedJwt: 'signed' } }
+      },
+      exchange: async (body: { token: string }) => ({ idToken: `id-for-${body.token}` }),
+    })
+    expect(idToken).toBe('id-for-signed')
+    expect([payload.uid, payload.iss, payload.exp - payload.iat]).toEqual(['u1', 'fn@p.iam', 600])
+    expect(signInLevel({ ...payload.claims, firebase: { sign_in_provider: 'custom' } }).level).toBe('provider')
+  })
+
+  test('without the grant it says which one to make, and where', async () => {
+    const { operatorSignIn } = await import('./sandbox-lib.js')
+    const apiFn = async (_: string, url: string) =>
+      url.includes('run.googleapis.com') ? { ok: true, json: { template: { serviceAccount: 'fn@p.iam' } } } : { ok: false, status: 403, json: {} }
+    await expect(operatorSignIn('p', { region: 'r', uid: 'u1', apiFn })).rejects.toThrow('add-iam-policy-binding fn@p.iam --project p')
+  })
+})

@@ -1,5 +1,8 @@
 import { NO_SIGN_IN, type SignIn } from '../auth/sign-in-level.js'
 
+/** Who holds which role. Writing it is assigning roles, which needs a sign-in of its own (auth/requirements.ts). */
+export const ROLE_COLLECTION = 'role'
+
 export const ROLES = {
   owner: 'owner',
   /**
@@ -85,8 +88,9 @@ export interface UserRoles {
   /**
    * How strongly this request signed in, and when (D34, #5030): set by role
    * resolution from the verified credential. Absent means no sign-in
-   * (`signInOf` reads it as `none`). Nothing grants or refuses on it yet; D35's
-   * trusted caller reads it.
+   * (`signInOf` reads it as `none`). Role resolution has already withheld the
+   * roles it is too weak for (#5037); the platform's acts (requirements.ts) and
+   * D35's trusted caller read it.
    */
   signIn?: SignIn
   /**

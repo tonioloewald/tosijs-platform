@@ -205,7 +205,8 @@ bun scripts/claim.js --alias mine
 ```
 
 Sign in with Google on that page and click **Claim**. Your account is now the
-host's `configurator`. That is the whole ceremony.
+host's `configurator`. That is the whole ceremony. (A sign-in by email link or
+password is refused: it would be too weak to use the role.)
 
 What the command did, with your operator credentials: it asked the host for its
 claim nonce, wrote it into `system:claim/current` as the proof, and **bound it
@@ -260,6 +261,37 @@ someone by writing a role document that names their address and nobody yet:
   `accepted` invites the address again.
 - **Invite one person per document.** The first to accept it closes it.
 - Agent tokens carry their owner's roles, within the token's own limits.
+
+### How strongly they must sign in
+
+A role is used only from a sign-in strong enough for it (D34):
+
+| Role | Needs at least | From any of the person's sign-ins? |
+|---|---|---|
+| author, editor | an email link, password, phone or emailed code | yes |
+| admin | the same | no |
+| developer, configurator, owner | Google, Apple, Microsoft or GitHub | no |
+
+- **"No" means only from a sign-in the person has authorised.** With one way
+  in, it is authorised the first time it uses such a role. A way in added
+  later isn't, so a forgotten address that someone else takes over never
+  reaches the site. A paired device carries no role at all.
+- **A role a sign-in is too weak for is withheld, and no answer says so.** An
+  owner who signs in by email link gets what anyone without a role gets, with
+  whatever writing roles they also hold.
+- **Changing who holds a role** also needs a sign-in from the last five
+  minutes. The refusal says so: `403 forbidden` with `requires: { level, fresh }`.
+- **A host can ask for more, never less,** in `functions/.env.<alias>`:
+
+```bash
+ROLE_LEVELS=owner:two-factor,editor:provider   # basic, provider, two-factor or passkey
+STRONG_ROLES=author,editor                     # only from an authorised sign-in
+WEAK_ROLES=admin                               # from any sign-in: admin is the only one you may open
+ACT_LEVELS=assign-roles:two-factor,approve-install:two-factor
+```
+
+  An entry that would lower a floor, or that it doesn't know, is ignored, and
+  the log says which. `passkey` is a level nothing reaches yet.
 
 ## 3. Write a manifest
 

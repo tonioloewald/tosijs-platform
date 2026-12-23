@@ -10,7 +10,7 @@
 // @ts-ignore - bun:test types intermittently available
 import { describe, test, expect } from 'bun:test'
 import type { Store } from './collections/store'
-import { PERSON_COLLECTION, SIGN_IN_COLLECTION, addPairedSignIn, ensurePerson, forgetSignIn, personOf, signInsOf } from './persons'
+import { PERSON_COLLECTION, SIGN_IN_COLLECTION, addPairedSignIn, authoriseOnlySignIn, ensurePerson, forgetSignIn, personOf, signInsOf } from './persons'
 import { recordSessionsEnded } from './sessions-ended'
 import { resolvePrincipal } from './collections/principal'
 import { claimConfigurator } from './install/claim-ceremony'
@@ -185,6 +185,26 @@ export function personsConformance(name: string, make: () => Promise<PersonStore
         expect(await addPairedSignIn(store, { approver, approvedAt: 2_000, uid: device(4) })).toBeNull()
         expect((await store.get(`${SIGN_IN_COLLECTION}/${device(4)}`)).exists).toBe(false)
         expect(await addPairedSignIn(store, { approver, approvedAt: 2_001, uid: device(5) })).toBe(person)
+      },
+      timeout
+    )
+
+    test(
+      'the only way in is authorised for strong roles, once, however many requests ask; with two, neither is (#5037)',
+      async () => {
+        const store = await make()
+        await ensurePerson(store, uid('sole'))
+        expect(await Promise.all([1, 2, 3].map(() => authoriseOnlySignIn(store, uid('sole'))))).toEqual([true, true, true])
+        const record = (await store.get(`${SIGN_IN_COLLECTION}/${uid('sole')}`)).data
+        expect(typeof record.authorised).toBe('string')
+        // Still theirs, and still the answer.
+        expect(typeof record.person).toBe('string')
+        expect(await authoriseOnlySignIn(store, uid('sole'))).toBe(true)
+
+        const person = await ensurePerson(store, uid('one-of-two'))
+        await store.set(`${PERSON_COLLECTION}/${person}`, { signIns: [uid('one-of-two'), uid('other')], _created: 'x' })
+        await store.set(`${SIGN_IN_COLLECTION}/${uid('other')}`, { person, _created: 'x' })
+        for (const who of ['one-of-two', 'other', 'nobody-at-all']) expect([who, await authoriseOnlySignIn(store, uid(who))]).toEqual([who, false])
       },
       timeout
     )

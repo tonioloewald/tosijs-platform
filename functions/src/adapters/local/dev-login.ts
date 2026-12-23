@@ -23,14 +23,14 @@ export const DEV_TOKEN_KEY = 'dev-identity-token'
 const escape = (s: unknown) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
-const tokenFor = (uid: string, email?: string, name?: string, level: SignInLevel = 'basic') =>
+const tokenFor = (uid: string, email?: string, name?: string, level: SignInLevel = 'provider') =>
   devToken({ sub: uid, ...devSignIn(level), ...(email ? { email, email_verified: true } : {}), ...(name ? { name } : {}) })
 
-const levelOptions = SIGN_IN_LEVELS.map((l) => `<option${l === 'basic' ? ' selected' : ''}>${l}</option>`).join('')
+const levelOptions = SIGN_IN_LEVELS.map((l) => `<option${l === 'provider' ? ' selected' : ''}>${l}</option>`).join('')
 
-/** `?level=`, one of D34's levels (#5030); `basic` when absent or unknown. */
+/** `?level=`, one of D34's levels (#5030); `provider` when absent or unknown. */
 const levelFrom = (value: unknown): SignInLevel =>
-  (SIGN_IN_LEVELS as readonly string[]).includes(String(value)) ? (value as SignInLevel) : 'basic'
+  (SIGN_IN_LEVELS as readonly string[]).includes(String(value)) ? (value as SignInLevel) : 'provider'
 
 /** Store `token` (or clear it), then go to the site. */
 const apply = (token: string | null) => `<script>

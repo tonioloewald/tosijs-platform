@@ -31,8 +31,16 @@ to act as one. **Breaking for hosts: the stored records need a migration, below.
   person holds and carries no role, so someone who holds a role may approve one
   now. A paired device can't approve another. `end-all` and `delete-account`
   cover every way the person signs in.
-- **A role needs at least a basic sign-in** (#5030, #5063), and a token approved
-  in the browser carries only roles the approving session could use.
+- **Roles follow how strongly someone signed in** (#5030, #5037). Owner,
+  configurator and developer need Google, Apple, Microsoft or GitHub; an email
+  link is enough for writing. Those three and admin also need a sign-in the
+  person has authorised, which their only one is by itself. A role a sign-in is
+  too weak for is withheld and not mentioned.
+  - Changing who holds a role needs a sign-in from the last five minutes.
+  - A host can ask for more: `ROLE_LEVELS`, `STRONG_ROLES`, `WEAK_ROLES`,
+    `ACT_LEVELS` (BETA.md §2).
+  - A token approved in the browser carries only roles the approving session
+    could use.
 - **Tables in blog posts** have room around their cells, shaded alternate rows
   and a coloured header, in light and dark. A wide one scrolls by itself.
 - **For code that uses the library:** `UserRoles.userIds` is gone. Set
@@ -62,9 +70,13 @@ prints counts, not whose anything is.
 - **An app with entitlements** needs a manifest version whose rules on that
   collection compare `person`: `{"field": "person", "op": "eq", "principal":
   "person"}`. The dry run names the collections.
-- **Who signs in how:** a role needs a Google, Apple, Microsoft or GitHub
-  sign-in, an email link, a password, a phone or an emailed code. Any other
-  provider holds no role here.
+- **Who signs in how:** check that each owner, configurator and developer signs
+  in with Google, Apple, Microsoft or GitHub before you deploy. One who uses an
+  email link or a password keeps the role and can't use it until they do. A
+  sign-in by any other provider uses no role here.
+- **Sandbox scripts** (`sandbox-token.js` and what uses it) sign their test
+  people in at that level, which takes one IAM grant on the sandbox. The script
+  prints the command when it is missing.
 - **Sessions carry on.** One started by an emailed code or a pairing before the
   upgrade counts as paired: it keeps what its person holds, and has no role
   until they sign in again.

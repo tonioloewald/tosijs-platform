@@ -11,7 +11,8 @@
  *   person. One a pairing made also says so, and who approved it:
  *   `{ by: 'pairing', approvedBy: <uid> }` (#5063). That is for good: such a
  *   sign-in is never stronger than `paired`, whatever its token says
- *   (`signInOnRecord`).
+ *   (`signInOnRecord`). `authorised` says when its person made it one that may
+ *   use their strong roles (auth/requirements.ts; #5037).
  *
  * Neither has a collection config, so `/doc`, `/docs` and every other door
  * refuse them (deny by default); only the platform's own code here writes them.
@@ -58,12 +59,14 @@ export interface SignInRecord {
   _created: string
   by?: 'pairing'
   approvedBy?: string
+  authorised?: string
 }
 
-/** What the platform knows of a sign-in: whose it is, and whether a pairing made it. */
+/** What the platform knows of a sign-in: whose it is, whether a pairing made it, and whether it may use strong roles. */
 export interface OnRecord {
   person: string
   paired: boolean
+  authorised: boolean
 }
 
 const CACHE_MS = 10_000
@@ -93,9 +96,15 @@ function remember(store: object, uid: string, record: OnRecord, now: number): vo
 /** A fresh person id: 120 random bits, URL-safe. */
 export const newPersonId = (): string => randomBytes(15).toString('base64url')
 
+/** A pairing's sign-in is never authorised, whatever its record says. */
+const standing = (data: Record<string, unknown>): Omit<OnRecord, 'person'> => {
+  const paired = data.by === 'pairing'
+  return { paired, authorised: !paired && typeof data.authorised === 'string' && data.authorised !== '' }
+}
+
 const recordOn = (doc: { exists: boolean; data: Record<string, unknown> }): OnRecord | null => {
   const person = doc.exists ? doc.data.person : undefined
-  return typeof person === 'string' && person !== '' ? { person, paired: doc.data.by === 'pairing' } : null
+  return typeof person === 'string' && person !== '' ? { person, ...standing(doc.data) } : null
 }
 
 /**
@@ -111,7 +120,7 @@ const recordOn = (doc: { exists: boolean; data: Record<string, unknown> }): OnRe
  */
 export async function signInOnRecord(store: Pick<Store, 'get'>, uid: string, now = Date.now()): Promise<OnRecord | null> {
   const hit = cacheOf(store).get(uid)
-  if (hit && hit.until > now) return { person: hit.person, paired: hit.paired }
+  if (hit && hit.until > now) return { person: hit.person, paired: hit.paired, authorised: hit.authorised }
   const record = recordOn(await store.get(`${SIGN_IN_COLLECTION}/${uid}`))
   if (record) remember(store, uid, record, now)
   else cacheOf(store).delete(uid)
@@ -134,9 +143,9 @@ export const recordIn = async (tx: Pick<Tx, 'get'>, uid: string): Promise<OnReco
  * body has read (`personIn`) that it has none. After every read: a
  * transaction's reads come first.
  */
-export function makePerson(tx: Pick<Tx, 'set'>, uid: string, id: string, at: string): void {
+export function makePerson(tx: Pick<Tx, 'set'>, uid: string, id: string, at: string, more: Pick<SignInRecord, 'authorised'> = {}): void {
   tx.set(`${PERSON_COLLECTION}/${id}`, { signIns: [uid], _created: at })
-  tx.set(`${SIGN_IN_COLLECTION}/${uid}`, { person: id, _created: at })
+  tx.set(`${SIGN_IN_COLLECTION}/${uid}`, { person: id, _created: at, ...more })
 }
 
 /**
@@ -156,7 +165,7 @@ export async function ensurePerson(
     // discards the old one's writes.
     const id = newId()
     makePerson(tx, uid, id, now().toJSON())
-    return { person: id, paired: false }
+    return { person: id, paired: false, authorised: false }
   })
   remember(store, uid, record, Date.now())
   return record.person
@@ -198,7 +207,8 @@ export async function acceptInvitations(
     for (const { path } of accepted) tx.set(path, { persons: [person], accepted: at, _modified: at }, { merge: true })
     return { person, accepted }
   })
-  if (outcome) remember(store, uid, { person: outcome.person, paired: false }, Date.now())
+  // Read again next time: accepting may have made the person.
+  if (outcome) cacheOf(store).delete(uid)
   return outcome
 }
 
@@ -215,6 +225,47 @@ export async function withPerson(store: Pick<Store, 'transaction'>, caller: User
   if (!uid) return caller
   if (!caller.token && !atLeast(signInOf(caller).level, 'paired')) return caller
   return { ...caller, person: await ensurePerson(store, uid) }
+}
+
+/** Sign-ins that asked to be authorised and weren't, so each isn't asked about on every request. */
+const declined = new WeakMap<object, Map<string, number>>()
+
+/**
+ * The first time a person needs a strong role, the sign-in they use is
+ * authorised for it, if it is the only one they have (D34: "the first time,
+ * the strongest sign-in the person has"). True when `uid` is authorised, now or
+ * already.
+ *
+ * With one way in there is nothing to choose between: it is how they came by
+ * the role, by a claim, an invitation or the owner naming them. With more than
+ * one, choosing is theirs to do from a sign-in already authorised, and until
+ * then none of the others may use a strong role. Paired devices don't count as
+ * a way in here, and can't be authorised.
+ */
+export async function authoriseOnlySignIn(store: Pick<Store, 'transaction'>, uid: string, now = Date.now()): Promise<boolean> {
+  const refused = declined.get(store) ?? new Map<string, number>()
+  declined.set(store, refused)
+  if ((refused.get(uid) ?? 0) > now) return false
+  const authorised = await store.transaction(async (tx) => {
+    const mine = await tx.get(`${SIGN_IN_COLLECTION}/${uid}`)
+    const record = recordOn(mine)
+    if (!record || record.paired) return false
+    if (record.authorised) return true
+    const others = signInsIn(await tx.get(`${PERSON_COLLECTION}/${record.person}`)).filter((s) => s !== uid)
+    for (const other of others) {
+      const theirs = await tx.get(`${SIGN_IN_COLLECTION}/${other}`)
+      if (theirs.exists && !recordOn(theirs)?.paired) return false
+    }
+    tx.set(`${SIGN_IN_COLLECTION}/${uid}`, { authorised: new Date(now).toJSON() }, { merge: true })
+    return true
+  })
+  cacheOf(store).delete(uid)
+  if (authorised) refused.delete(uid)
+  else {
+    if (refused.size >= CACHE_MAX) refused.clear()
+    refused.set(uid, now + CACHE_MS)
+  }
+  return authorised
 }
 
 /** Every sign-in of `person`, read fresh. */

@@ -30,12 +30,20 @@
  *   bun scripts/sandbox-token.js                     # token for the owner test user
  *   bun scripts/sandbox-token.js --role public       # a principal with no role doc
  *   eval "$(bun scripts/sandbox-token.js --export)"  # sets SANDBOX_ID_TOKEN
+ *   … --level basic                                  # as an address and password sign in
+ *
+ * ## How strongly it signs in
+ *
+ * At D34's `provider` level, as somebody using Google would: the strong roles
+ * need that (functions/src/auth/requirements.ts). It takes one IAM grant on the
+ * sandbox's functions account (sandbox-lib.js `operatorSignIn` says which, when
+ * it's missing).
  */
 
 import fs from 'fs'
 import path from 'path'
 import { randomBytes } from 'crypto'
-import { resolveSandbox, projectRoot, parseArgs, hostDatabaseOf, assertHost, passwordSignInRemedy } from './sandbox-lib.js'
+import { resolveSandbox, projectRoot, parseArgs, hostDatabaseOf, hostRegion, assertHost, operatorSignIn, passwordSignInRemedy } from './sandbox-lib.js'
 
 const { has, val } = parseArgs(process.argv)
 const ALIAS = val('alias') ?? 'sandbox'
@@ -124,7 +132,16 @@ if (!res.ok) {
   }
 }
 
-const { idToken, localId } = res.json
+const { localId } = res.json
+let { idToken } = res.json
+if (val('level') !== 'basic') {
+  try {
+    idToken = await operatorSignIn(projectId, { region: hostRegion(projectId, { alias: ALIAS }), uid: localId, apiKey })
+  } catch (e) {
+    console.error(`sandbox-token: ${e.message}`)
+    process.exit(1)
+  }
+}
 
 /**
  * `--grant <role>`: give this test principal a role document.

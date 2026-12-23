@@ -20,7 +20,8 @@ import type { Store } from '../collections/store'
 import { ROLES } from '../collections/roles'
 import { MAX_ROLE_DOCS, credentialName, lookupEmail } from '../collections/join-roles'
 import { atLeast, signInLevel } from '../auth/sign-in-level'
-import { makePerson, newPersonId, recordIn } from '../persons'
+import { FLOORS, type Requirements } from '../auth/requirements'
+import { SIGN_IN_COLLECTION, makePerson, newPersonId, recordIn } from '../persons'
 import {
   CLAIM_PATH,
   NONCE_TTL_MS,
@@ -37,6 +38,8 @@ export interface CeremonyDeps {
   nonce: () => string
   /** A fresh document id in `collection` (Firestore: an auto-id). */
   newId: (collection: string) => string
+  /** What the role needs of a sign-in here; the platform's floors when absent. */
+  requirements?: Requirements
 }
 
 /** Who is claiming: the verified credential, as `getUser` returns it. */
@@ -115,9 +118,10 @@ export function claimConfigurator(
   const roleId = deps.newId('role')
   const logId = deps.newId('install-log')
   const newPerson = newPersonId()
-  // A role belongs to a person, and a sign-in that proves nothing itself (an
-  // anonymous one, a paired one) isn't a way to become one with authority.
-  if (!atLeast(signInLevel(user).level, 'basic')) return Promise.resolve({ status: 'refused', reason: 'weak-sign-in' })
+  // A sign-in too weak to use the role (D34, #5037) would claim a host it then
+  // couldn't configure, and use up the proof doing it.
+  const { level } = (deps.requirements ?? FLOORS).role(ROLES.configurator)
+  if (!atLeast(signInLevel(user).level, level)) return Promise.resolve({ status: 'refused', reason: 'weak-sign-in' })
   return store.transaction(async (tx) => {
     // All reads before any write — a transaction rule, and the reason the role
     // lookup happens up here rather than next to the grant.
@@ -142,7 +146,9 @@ export function claimConfigurator(
 
     const reclaim = hasBeenClaimed(state)
     const person = held ?? newPerson
-    if (!held) makePerson(tx, user.uid, person, nowIso)
+    // Whoever can write the datastore may say which sign-in is the host's.
+    if (held) tx.set(`${SIGN_IN_COLLECTION}/${user.uid}`, { authorised: nowIso }, { merge: true })
+    else makePerson(tx, user.uid, person, nowIso, { authorised: nowIso })
 
     // Grant `configurator` on the caller's existing role document, or make
     // one. Written directly, NOT through /doc: `role` is owner-only (D4), and
