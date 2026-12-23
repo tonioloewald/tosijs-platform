@@ -31,6 +31,16 @@ to act as one. **Breaking for hosts: the stored records need a migration, below.
   person holds and carries no role, so someone who holds a role may approve one
   now. A paired device can't approve another. `end-all` covers every way the
   person signs in.
+- **People can manage how they sign in** (#5035): `/signin` adds an email address
+  to the account you are signed in to (`send` and `verify` with `link: true`),
+  lists your sign-ins, removes one (`unlink`), and says which may use strong
+  roles (`authorise`, `withdraw`). An address that is someone else's is refused,
+  never joined or moved. BETA.md §5d.
+  - The identity port has an optional `describe(uid)`; without it these four
+    answer 404.
+  - An account made for an address nobody proved, once the address's holder
+    signs in, loses the devices paired to it. If its maker had proved an address
+    of their own, they keep their data under that one.
 - **"Delete my account" removes one app's data** (#5034): `delete-account` takes
   `app`, which may be left out on a host where one app keeps accounts. The
   person, their sign-ins and their sessions go too when they hold nothing else

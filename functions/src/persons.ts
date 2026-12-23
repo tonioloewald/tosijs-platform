@@ -57,9 +57,12 @@ export interface PersonRecord {
 export interface SignInRecord {
   person: string
   _created: string
-  by?: 'pairing'
+  /** How it was added, when it isn't how the person began; and by which of their sign-ins. */
+  by?: 'pairing' | 'link'
   approvedBy?: string
-  authorised?: string
+  /** A paired device's, as its approver was shown it ("Safari on macOS"). */
+  device?: string
+  authorised?: string | null
 }
 
 /** What the platform knows of a sign-in: whose it is, whether a pairing made it, and whether it may use strong roles. */
@@ -143,7 +146,7 @@ export const recordIn = async (tx: Pick<Tx, 'get'>, uid: string): Promise<OnReco
  * body has read (`personIn`) that it has none. After every read: a
  * transaction's reads come first.
  */
-export function makePerson(tx: Pick<Tx, 'set'>, uid: string, id: string, at: string, more: Pick<SignInRecord, 'authorised'> = {}): void {
+export function makePerson(tx: Pick<Tx, 'set'>, uid: string, id: string, at: string, more: { authorised?: string } = {}): void {
   tx.set(`${PERSON_COLLECTION}/${id}`, { signIns: [uid], _created: at })
   tx.set(`${SIGN_IN_COLLECTION}/${uid}`, { person: id, _created: at, ...more })
 }
@@ -305,27 +308,87 @@ const signInsIn = (doc: { exists: boolean; data: Record<string, unknown> }): str
  */
 export async function addPairedSignIn(
   store: Pick<Store, 'transaction'>,
-  { approver, approvedAt, uid }: { approver: string; approvedAt: number; uid: string },
-  { now = () => new Date(), newId = newPersonId }: { now?: () => Date; newId?: () => string } = {}
+  { approver, approvedAt, uid, device }: { approver: string; approvedAt: number; uid: string; device?: string },
+  options: { now?: () => Date; newId?: () => string } = {}
 ): Promise<string | null> {
-  const person = await store.transaction(async (tx) => {
-    const ended = await tx.get(`${SESSIONS_ENDED_COLLECTION}/${approver}`)
-    if (ended.exists && typeof ended.data.at === 'number' && !(approvedAt > ended.data.at)) return null
-    if ((await tx.get(`${SIGN_IN_COLLECTION}/${uid}`)).exists) return null
-    const held = await personIn(tx, approver)
+  const made = await addSignIn(store, { from: approver, provenAt: approvedAt, uid, how: { by: 'pairing', approvedBy: approver, ...(device ? { device } : {}) } }, options)
+  return made.status === 'added' ? made.person : null
+}
+
+/**
+ * An address the caller `from` has just proven becomes another way into their
+ * person (D34, #5035): `uid` is its Firebase user. Never a move: one that is
+ * somebody's already is `taken`, whoever they are, and nothing changes.
+ */
+export const addLinkedSignIn = (
+  store: Pick<Store, 'transaction'>,
+  { from, provenAt, uid }: { from: string; provenAt: number; uid: string },
+  options: { now?: () => Date; newId?: () => string } = {}
+): Promise<Added> => addSignIn(store, { from, provenAt, uid, how: { by: 'link', approvedBy: from } }, options)
+
+export type Added = { status: 'added' | 'already'; person: string } | { status: 'taken' | 'ended' }
+
+/** One transaction; `provenAt` is judged against the end of `from`'s sessions, as above. */
+async function addSignIn(
+  store: Pick<Store, 'transaction'>,
+  { from, provenAt, uid, how }: { from: string; provenAt: number; uid: string; how: Pick<SignInRecord, 'by' | 'approvedBy' | 'device'> },
+  { now = () => new Date(), newId = newPersonId }: { now?: () => Date; newId?: () => string }
+): Promise<Added> {
+  return store.transaction(async (tx): Promise<Added> => {
+    const ended = await tx.get(`${SESSIONS_ENDED_COLLECTION}/${from}`)
+    if (ended.exists && typeof ended.data.at === 'number' && !(provenAt > ended.data.at)) return { status: 'ended' }
+    const held = await personIn(tx, from)
+    const theirs = await tx.get(`${SIGN_IN_COLLECTION}/${uid}`)
+    if (theirs.exists) {
+      const { person } = recordOn(theirs) ?? {}
+      return person && person === held && how.by === 'link' ? { status: 'already', person } : { status: 'taken' }
+    }
     const at = now().toJSON()
     const id = held ?? newId()
     if (held) {
       const others = signInsIn(await tx.get(`${PERSON_COLLECTION}/${held}`))
-      tx.set(`${PERSON_COLLECTION}/${held}`, { signIns: [...new Set([...others, approver, uid])] }, { merge: true })
+      tx.set(`${PERSON_COLLECTION}/${held}`, { signIns: [...new Set([...others, from, uid])] }, { merge: true })
     } else {
-      tx.set(`${PERSON_COLLECTION}/${id}`, { signIns: [approver, uid], _created: at })
-      tx.set(`${SIGN_IN_COLLECTION}/${approver}`, { person: id, _created: at })
+      tx.set(`${PERSON_COLLECTION}/${id}`, { signIns: [from, uid], _created: at })
+      tx.set(`${SIGN_IN_COLLECTION}/${from}`, { person: id, _created: at })
     }
-    tx.set(`${SIGN_IN_COLLECTION}/${uid}`, { person: id, _created: at, by: 'pairing', approvedBy: approver } satisfies SignInRecord)
-    return id
+    tx.set(`${SIGN_IN_COLLECTION}/${uid}`, { person: id, _created: at, ...how } satisfies SignInRecord)
+    return { status: 'added', person: id }
   })
-  return person
+}
+
+/** Everything on record about each of `person`'s sign-ins, read fresh, oldest first. */
+export async function signInRecords(store: Pick<Store, 'get'>, person: string): Promise<Array<{ uid: string; since: string; device?: string } & OnRecord>> {
+  const found: Array<{ uid: string; since: string; device?: string } & OnRecord> = []
+  for (const uid of await signInsOf(store, person)) {
+    const doc = await store.get(`${SIGN_IN_COLLECTION}/${uid}`)
+    const record = recordOn(doc)
+    if (record?.person !== person) continue
+    found.push({ uid, since: String(doc.data._created ?? ''), ...(typeof doc.data.device === 'string' ? { device: doc.data.device } : {}), ...record })
+  }
+  return found.sort((a, b) => (a.since < b.since ? -1 : a.since > b.since ? 1 : 0))
+}
+
+/**
+ * Make `uid` one of the person's sign-ins that may use their strong roles, or
+ * stop it being one. In one transaction, so the last one can't be withdrawn by
+ * two requests at once. False when that would leave none, or `uid` is a paired
+ * device or isn't `person`'s.
+ */
+export async function setAuthorised(store: Pick<Store, 'transaction'>, person: string, uid: string, on: boolean, now = Date.now()): Promise<boolean> {
+  const done = await store.transaction(async (tx) => {
+    const records = new Map<string, OnRecord | null>()
+    for (const signIn of signInsIn(await tx.get(`${PERSON_COLLECTION}/${person}`))) records.set(signIn, await recordIn(tx, signIn))
+    const mine = records.get(uid)
+    if (!mine || mine.person !== person || mine.paired) return false
+    if (mine.authorised === on) return true
+    if (!on && ![...records].some(([other, record]) => other !== uid && record?.authorised)) return false
+    tx.set(`${SIGN_IN_COLLECTION}/${uid}`, { authorised: on ? new Date(now).toJSON() : null }, { merge: true })
+    return true
+  })
+  cacheOf(store).delete(uid)
+  declined.get(store)?.delete(uid)
+  return done
 }
 
 /**

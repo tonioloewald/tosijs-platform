@@ -30,6 +30,12 @@
  * - **Off unless set up:** with no email sender (email.ts), or an identity
  *   provider that can't mint tokens, it answers 404 and says why.
  *
+ * Linking an address (D34, #5035): the same two steps with `link: true`, signed
+ * in. The code comes without a link, works for the account that asked and no
+ * other, and `verify` answers `{ linked: true }`: the address is now another way
+ * into the caller's person. The rest of managing one's sign-ins (`sign-ins`,
+ * `unlink`, `authorise`, `withdraw`) is own-sign-ins.ts.
+ *
  * Pairing (D33): a signed-in device signs in another by QR code (pairing.ts).
  *
  *   POST /signin { action: "pair" }                    → { key, code, redeem, link, expiresInSeconds: 180 }
@@ -88,6 +94,7 @@ import {
   type By,
 } from './pairing'
 import { fail, noStore, oneAnswerIfUnsigned } from './errors'
+import { OWN_SIGN_IN_ACTIONS, ownSignIns } from './own-sign-ins'
 import { log } from './log'
 
 export const SIGNIN_COLLECTION = 'system:signin'
@@ -142,6 +149,8 @@ interface SigninRecord {
   expiresAt: string
   attempts: number
   sends: string[]
+  /** What the code is for: signing in (absent), or linking the address to this account. */
+  linkTo?: string
 }
 
 export interface CodeDeps {
@@ -155,9 +164,10 @@ const sixDigits = () => String(randomInt(0, 1_000_000)).padStart(6, '0')
 
 /**
  * Make a code for `email` and record its hash. Returns the code to send, or
- * null when the address has had its five codes this hour.
+ * null when the address has had its five codes this hour. `linkTo`: the account
+ * asking to link the address, the only one the code then works for.
  */
-export async function issueCode(email: string, deps: CodeDeps): Promise<string | null> {
+export async function issueCode(email: string, deps: CodeDeps, linkTo?: string): Promise<string | null> {
   const now = (deps.now ?? Date.now)()
   const code = (deps.newCode ?? sixDigits)()
   const salt = randomBytes(16).toString('base64url')
@@ -173,6 +183,7 @@ export async function issueCode(email: string, deps: CodeDeps): Promise<string |
       expiresAt: new Date(now + CODE_TTL_MS).toJSON(),
       attempts: 0,
       sends: [...recent, new Date(now).toJSON()],
+      ...(linkTo ? { linkTo } : {}),
     }
     tx.set(path, record as unknown as Record<string, unknown>)
     return code
@@ -181,14 +192,19 @@ export async function issueCode(email: string, deps: CodeDeps): Promise<string |
 
 export type CodeCheck = 'ok' | 'wrong' | 'expired' | 'exhausted'
 
-/** Check a code against the latest one sent to `email`. A right one is used up. */
-export async function checkCode(email: string, code: string, deps: CodeDeps): Promise<CodeCheck> {
+/**
+ * Check a code against the latest one sent to `email`. A right one is used up.
+ * One sent to link an address doesn't sign anybody in, nor link it to another
+ * account, and one sent to sign in links nothing: whoever reads a code out is
+ * agreeing to what the email said it does.
+ */
+export async function checkCode(email: string, code: string, deps: CodeDeps, linkTo?: string): Promise<CodeCheck> {
   const now = (deps.now ?? Date.now)()
   const path = recordPath(email)
   return deps.store.transaction(async (tx) => {
     const doc = await tx.get(path)
     const record = doc.exists ? (doc.data as unknown as SigninRecord) : null
-    if (!record?.codeHash || !(now < Date.parse(record.expiresAt))) return 'expired'
+    if (!record?.codeHash || !(now < Date.parse(record.expiresAt)) || record.linkTo !== linkTo) return 'expired'
     if (record.attempts >= MAX_ATTEMPTS) return 'exhausted'
     const offered = Buffer.from(hash(`${record.salt}:${code}`))
     const held = Buffer.from(record.codeHash)
@@ -247,6 +263,7 @@ export const SIGNIN_ONE_ANSWER = { status: 404, body: { error: 'not-found' as co
 
 export function signinHandler(deps: SigninDeps): Handler {
   const pairing = signinPairing(deps)
+  const own = ownSignIns({ store: deps.store, identity: deps.identity, now: deps.now, refusal: NOT_THIS_SIGNIN })
   const roles = deps.roles ?? getUserRoles
   return async (req, res) => {
     noStore(res)
@@ -267,8 +284,13 @@ export function signinHandler(deps: SigninDeps): Handler {
       await pairing(req, res, action as string, who)
       return
     }
+    if (OWN_SIGN_IN_ACTIONS.includes(action as string)) {
+      await own.act(res, action as string, who, req.body as Record<string, unknown>, normaliseEmail)
+      return
+    }
     if (!EMAIL_ACTIONS.includes(action as string)) {
-      fail(res, 400, 'bad-request', 'action: "send", "verify", "pair", "inspect", "approve", "redeem", "end-all" or "delete-account"')
+      const known = [...EMAIL_ACTIONS, ...PAIRING_ACTIONS, ...OWN_SIGN_IN_ACTIONS, 'end-all', 'delete-account']
+      fail(res, 400, 'bad-request', `action: one of ${known.map((a) => `"${a}"`).join(', ')}`)
       return
     }
     const sender = deps.sender()
@@ -284,9 +306,14 @@ export function signinHandler(deps: SigninDeps): Handler {
       fail(res, 400, 'bad-request', 'email: an email address')
       return
     }
+    // `link: true`, said and never inferred from being signed in: a signed-in
+    // browser verifying a code is signing in (the podcast app's 1.0, D34).
+    const linking = (req.body as { link?: unknown }).link === true
+    const linkTo = linking ? own.mayLink(who, res) : undefined
+    if (linkTo === null) return
 
     if (action === 'send') {
-      const issued = await issueCode(email, deps)
+      const issued = await issueCode(email, deps, linkTo)
       if (!issued) {
         res.set('Retry-After', '3600')
         // No numbers (D35): Retry-After says when.
@@ -295,7 +322,14 @@ export function signinHandler(deps: SigninDeps): Handler {
       }
       const app = deps.appName ? `${deps.appName}: ` : ''
       const minutes = CODE_TTL_MS / 60_000
-      const text = deps.linkPage
+      // The code alone when linking: a link opens a page, which would sign that
+      // browser in with the code and spend it.
+      const text = linking
+        ? `Your code to add this address to your account is ${issued}.\n\n` +
+          `Enter it in the app where you asked for it. It works once, for ${minutes} minutes. ` +
+          "If you didn't ask for it, ignore this email and give the code to nobody: " +
+          'whoever enters it can have this address sign in to their account.'
+        : deps.linkPage
         ? `Your sign-in code is ${issued}.\n\n` +
           `Or open this link on the device you're signing in on:\n${signinLink(deps.linkPage, email, issued)}\n\n` +
           `The code and the link work once, for ${minutes} minutes. If you didn't ask for them, ignore this email: ` +
@@ -304,7 +338,7 @@ export function signinHandler(deps: SigninDeps): Handler {
           `It works once, for ${minutes} minutes. If you didn't ask for it, ignore this email: ` +
           'nobody can sign in without the code.'
       try {
-        await sender.send({ to: email, subject: `${app}your sign-in code`, text })
+        await sender.send({ to: email, subject: `${app}${linking ? 'your code to add this address' : 'your sign-in code'}`, text })
       } catch (e) {
         log.error(`signin: the ${sender.name} sender failed (${e instanceof Error ? e.name : typeof e})`)
         fail(res, 502, 'internal', 'the code could not be sent; try again later')
@@ -319,7 +353,7 @@ export function signinHandler(deps: SigninDeps): Handler {
         fail(res, 400, 'bad-request', 'code: the six digits from the email')
         return
       }
-      const checked = await checkCode(email, code.trim(), deps)
+      const checked = await checkCode(email, code.trim(), deps, linkTo)
       if (checked === 'wrong') {
         fail(res, 400, 'refused', 'that code is not right')
         return
@@ -339,7 +373,14 @@ export function signinHandler(deps: SigninDeps): Handler {
         // (a minted token, an approved pairing) is older (0.8.0 re-review FB2).
         const before = (deps.now ?? Date.now)()
         const signedIn = await (provider.signInByEmail as NonNullable<typeof provider.signInByEmail>)(email)
-        if (signedIn.tookOver) await recordSessionsEnded(deps.store, signedIn.uid, before)
+        if (signedIn.tookOver) {
+          await recordSessionsEnded(deps.store, signedIn.uid, before)
+          await own.takenOver(signedIn.uid)
+        }
+        if (linking) {
+          await own.link(res, who, signedIn.uid, before)
+          return
+        }
         res.status(200).json({ customToken: signedIn.customToken })
       } catch (e) {
         if ((e as { code?: string }).code === 'auth/user-disabled') {

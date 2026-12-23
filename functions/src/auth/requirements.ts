@@ -73,6 +73,10 @@ export interface ActRequirement {
 export const ACT_FLOORS = {
   /** Any write to a role document. */
   'assign-roles': { level: 'provider', fresh: true },
+  /** Adding or removing a way in, for someone who holds a role (#5035). */
+  'change-sign-ins': { level: 'basic', fresh: true },
+  /** Saying which of one's sign-ins may use one's strong roles (#5035). A passkey in time, as assigning roles (#5039). */
+  'authorise-sign-in': { level: 'provider', fresh: true },
   /** Installing, upgrading or removing a library. */
   'approve-install': { level: 'provider', fresh: false },
 } as const satisfies Record<string, ActRequirement>

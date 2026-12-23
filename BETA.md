@@ -274,20 +274,23 @@ A role is used only from a sign-in strong enough for it (D34):
 
 - **"No" means only from a sign-in the person has authorised.** With one way
   in, it is authorised the first time it uses such a role. A way in added
-  later isn't, so a forgotten address that someone else takes over never
-  reaches the site. A paired device carries no role at all.
+  later isn't until they say so (`authorise`, §5d), so a forgotten address that
+  someone else takes over never reaches the site. A paired device carries no
+  role at all.
 - **A role a sign-in is too weak for is withheld, and no answer says so.** An
   owner who signs in by email link gets what anyone without a role gets, with
   whatever writing roles they also hold.
 - **Changing who holds a role** also needs a sign-in from the last five
   minutes. The refusal says so: `403 forbidden` with `requires: { level, fresh }`.
+  So does changing how you sign in, for someone who holds a role, and
+  authorising a sign-in.
 - **A host can ask for more, never less,** in `functions/.env.<alias>`:
 
 ```bash
 ROLE_LEVELS=owner:two-factor,editor:provider   # basic, provider, two-factor or passkey
 STRONG_ROLES=author,editor                     # only from an authorised sign-in
 WEAK_ROLES=admin                               # from any sign-in: admin is the only one you may open
-ACT_LEVELS=assign-roles:two-factor,approve-install:two-factor
+ACT_LEVELS=assign-roles:two-factor             # or approve-install, change-sign-ins, authorise-sign-in
 ```
 
   An entry that would lower a floor, or that it doesn't know, is ignored, and
@@ -657,7 +660,8 @@ Every error has the same shape, `{"error": "<code>", "message": "<prose>", …}`
 | `unattributed` | 403 | The collection requires attribution (`envelope.requireAttribution`) and the caller has no principal. | After signing in |
 | `immutable` | 409 | A changed rewrite, or a delete, of a document in an `immutable` collection. An identical rewrite is a no-op instead. | No |
 | `refused` | 400 / 403 | An install, token, claim or batch decision refused the request. `problems` lists why. | No: fix what it names |
-| `conflict` | 409 | Re-installing a published manifest version with different content. | No: bump the version |
+| `conflict` | 409 | Re-installing a published manifest version with different content; or a sign-in that can't be removed or withdrawn as things stand (`message` says why). | No: change what it names |
+| `address-taken` | 409 | Linking an address that already signs in to another account. Nothing changed. | No: use that account, or another address |
 | `not-sequenced` | 400 | `since=` on a collection without `envelope.seq`. | No |
 | `rate-limited` | 429 | More than 100 requests/minute from one IP. | Yes, after `Retry-After` |
 | `too-large` | 413 | A file exceeds its storage area's `maxBytes`, or the endpoint's upload limit; or a document would be over 1 MiB, or hold one string over 1,048,487 bytes (Firestore's limits, enforced on every store since 0.8.1). | No |
@@ -946,9 +950,9 @@ await post({ action: 'approve', key })   // → { approved: true }; or { code: "
   that device, sign in there yourself.
 - **It stays a paired sign-in for good,** even if it is given an address or a
   password later (Firebase lets any session do that to its own user). That
-  address then signs in to the same person, still with no role. So changing an
-  address from a paired device adds one: the person's own address goes on
-  working. Offer that change only where they signed in themselves.
+  address then signs in to the same person, still with no role. So don't change
+  an address that way: add one with `link: true` (below), where they signed in
+  themselves.
 - **Its Auth user has no address and no provider.** Leave Identity Platform's
   automatic clean-up of anonymous users off on a host that uses pairing:
   Firebase doesn't say whether it counts such a user as anonymous.
@@ -970,7 +974,44 @@ await post({ action: 'approve', key })   // → { approved: true }; or { code: "
   - **Per host:** the record is this host's. A second host in the same project
     keeps its own, so ending sessions on one doesn't reach the other's minted
     tokens (D31 keeps production hosts to one per project).
-  - Ending one device alone is not built yet.
+  - **One device alone:** `unlink` it (below).
+
+### Let people manage how they sign in
+
+A person can have several ways in: a Google account, an email address, devices
+they paired (D34). All of these go to `/signin` with their ID token:
+
+```js
+// Add an address. The code goes to it; the session goes on.
+await post({ action: 'send', email, link: true })
+await post({ action: 'verify', email, code, link: true })   // → { linked: true }
+await post({ action: 'sign-ins' })
+// → { signIns: [{ id, how: "Google", address: "a…@example.org", since, current: true },
+//               { id, how: "paired device", device: "Safari on iPadOS", since, current: false }] }
+await post({ action: 'unlink', email })       // or { signIn: id } → { unlinked: true }
+await post({ action: 'authorise', signIn })   // → { authorised: true }; and { action: 'withdraw', signIn }
+```
+
+- **`link: true` is what adds.** Without it, `verify` signs in, even from a
+  signed-in page. Nothing is ever joined because two addresses match.
+- **An address that already signs in to another account is refused:** `409
+  address-taken`, and nothing changes. To move one, remove it there first:
+  `unlink` it, or delete that account if it is the only way in.
+- **The email carries the code alone,** with no link, and says that whoever
+  enters it can have the address sign in to their account. The code works only
+  for the account that asked for it.
+- **`unlink` is for good:** its sessions end and its account is deleted. The
+  address can then sign in as someone new, or be added again. The one in use now
+  can't be removed (`409 conflict`), so to change an address: add the new one,
+  sign in with it, then unlink the old one.
+- **A weaker sign-in can't remove a stronger one** (`403`), so someone who takes
+  over an old address of yours can't shut you out.
+- **What is added** reaches what the person holds, and the author and editor
+  roles. `authorise` lets one use the other roles too (§2), `withdraw` stops it,
+  and the last authorised one can't be withdrawn. Both need a Google, Apple,
+  Microsoft or GitHub sign-in from the last five minutes, and one that is
+  authorised itself.
+- **Not from a paired device,** nor with an agent's token.
 
 ### Delete an account from inside the app
 

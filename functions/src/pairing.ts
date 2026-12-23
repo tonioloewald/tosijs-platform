@@ -212,7 +212,7 @@ export async function redeemPairing(
   deps: PairingDeps,
   key: string,
   redeem: string
-): Promise<{ status: 'pending'; expiresInSeconds: number } | { status: 'approved'; approver: string; approvedAt: number } | 'none' | 'gone'> {
+): Promise<{ status: 'pending'; expiresInSeconds: number } | { status: 'approved'; approver: string; approvedAt: number; device: string } | 'none' | 'gone'> {
   const now = (deps.now ?? Date.now)()
   const path = pairingPath(key)
   const outcome = await deps.store.transaction(async (tx) => {
@@ -231,7 +231,7 @@ export async function redeemPairing(
     // At or before: an approval in the same millisecond as the end is ended too.
     const approvedAt = Date.parse(pairing.approvedAt ?? '')
     if (endedAt !== null && !(approvedAt > endedAt)) return 'gone' as const
-    return { status: 'approved' as const, approver: pairing.uid as string, approvedAt }
+    return { status: 'approved' as const, approver: pairing.uid as string, approvedAt, device: pairing.device }
   })
   return outcome
 }

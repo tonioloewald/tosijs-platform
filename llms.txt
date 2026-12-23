@@ -89,6 +89,10 @@ loewald.com. Verified against a real deployed host by seven acceptance scripts
   code and a `redeem` secret; a signed-in device `inspect`s and `approve`s; the new one
   polls `redeem` for a `{customToken}`: a sign-in of its own on the approver's person,
   which carries no role. `{action:"end-all"}` ends every session of the person.
+  `send` and `verify` with `link:true`, signed in, add the address to the caller's person
+  (`{linked:true}`, or 409 `address-taken`); `{action:"sign-ins"}` lists theirs,
+  `{action:"unlink", email|signIn}` removes one, and `authorise`/`withdraw` with `signIn`
+  say which may use strong roles.
   Needs `SIGNIN_PAIR_PAGE`. `{action:"delete-account", app, confirm:true}` deletes
   what that app keeps for the person (collections that declare `account`,
   entitlements), releasing purchase claims; the person and their sign-ins go too when

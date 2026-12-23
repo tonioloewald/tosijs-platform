@@ -10,7 +10,7 @@
 // @ts-ignore - bun:test types intermittently available
 import { describe, test, expect } from 'bun:test'
 import type { Store } from './collections/store'
-import { PERSON_COLLECTION, SIGN_IN_COLLECTION, addPairedSignIn, authoriseOnlySignIn, ensurePerson, forgetSignIn, personOf, signInsOf } from './persons'
+import { PERSON_COLLECTION, SIGN_IN_COLLECTION, addLinkedSignIn, addPairedSignIn, authoriseOnlySignIn, ensurePerson, forgetSignIn, personOf, setAuthorised, signInRecords, signInsOf } from './persons'
 import { recordSessionsEnded } from './sessions-ended'
 import { resolvePrincipal } from './collections/principal'
 import { claimConfigurator } from './install/claim-ceremony'
@@ -54,6 +54,36 @@ export function personsConformance(name: string, make: () => Promise<PersonStore
         expect(new Set(people).size).toBe(1)
         const made = await store.query(PERSON_COLLECTION, { arrayContains: { field: 'signIns', value: uid('race') } })
         expect(made.map((d) => d.path)).toEqual([`${PERSON_COLLECTION}/${people[0]}`])
+      },
+      timeout
+    )
+
+    test(
+      'two people linking one address at once: one has it, the other is told it is taken (#5035)',
+      async () => {
+        const store = await make()
+        const [a, b] = [await ensurePerson(store, uid('link-a')), await ensurePerson(store, uid('link-b'))]
+        const link = (from: string) => addLinkedSignIn(store, { from: uid(from), provenAt: Date.now(), uid: uid('shared') })
+        const both = await Promise.all([link('link-a'), link('link-b')])
+        expect(both.map((r) => r.status).sort()).toEqual(['added', 'taken'])
+        const winner = both[0].status === 'added' ? a : b
+        expect(await personOf(store, uid('shared'))).toBe(winner)
+        expect(await signInsOf(store, winner)).toContain(uid('shared'))
+        expect(await signInsOf(store, winner === a ? b : a)).toHaveLength(1)
+      },
+      timeout
+    )
+
+    test(
+      'of two authorised sign-ins, withdrawing both at once leaves one (#5035)',
+      async () => {
+        const store = await make()
+        const person = await ensurePerson(store, uid('auth-a'))
+        await addLinkedSignIn(store, { from: uid('auth-a'), provenAt: Date.now(), uid: uid('auth-b') })
+        for (const n of ['auth-a', 'auth-b']) expect(await setAuthorised(store, person, uid(n), true)).toBe(true)
+        const done = await Promise.all(['auth-a', 'auth-b'].map((n) => setAuthorised(store, person, uid(n), false)))
+        expect(done.sort()).toEqual([false, true])
+        expect((await signInRecords(store, person)).filter((r) => r.authorised)).toHaveLength(1)
       },
       timeout
     )

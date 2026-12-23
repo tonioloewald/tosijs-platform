@@ -118,6 +118,16 @@ export const firebaseIdentity: IdentityProvider = {
 
   signInByEmail: (email) => signInByEmailWith(firebaseAdmin().auth(), email),
 
+  async describe(uid) {
+    try {
+      const user = await firebaseAdmin().auth().getUser(uid)
+      return { ...(user.email ? { email: user.email } : {}), providers: user.providerData.map((p) => p.providerId) }
+    } catch (e) {
+      if ((e as { code?: string }).code === 'auth/user-not-found') return null
+      throw e
+    }
+  },
+
   pairDevice: (approver) => pairDeviceWith(firebaseAdmin().auth(), approver),
 
   // Immediate, not within the hour: every request's verifyIdToken checks revocation.

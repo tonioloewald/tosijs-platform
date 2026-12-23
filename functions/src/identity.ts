@@ -52,6 +52,12 @@ export interface IdentityProvider {
    * `mintClaims('pairing')`, as signInByEmail's carries its own.
    */
   pairDevice?(approver: string): Promise<{ uid: string; customToken: string }>
+  /**
+   * What an account signs in with, or null when there is none: its address, and
+   * its providers as the provider names them (`google.com`, `password`).
+   * Optional: without it nobody can list, link or remove a sign-in (#5035).
+   */
+  describe?(uid: string): Promise<{ email?: string; providers: string[] } | null>
   /** End every session of the account at once (D33 end-all). Optional. Resolves when it is already gone. */
   endSessions?(uid: string): Promise<void>
   /** Delete the account itself (#4982). Optional. Resolves when it is already gone. */

@@ -80,6 +80,7 @@ export const ERROR_CODES = [
   'immutable',
   'refused',
   'conflict',
+  'address-taken',
   'not-sequenced',
   'rate-limited',
   'too-large',

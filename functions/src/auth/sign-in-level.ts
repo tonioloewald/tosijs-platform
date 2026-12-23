@@ -83,6 +83,10 @@ const PROVIDERS: Record<string, SignInLevel> = {
   'github.com': 'provider',
 }
 
+/** The strongest level an account with these providers and address can sign in at, by them alone. */
+export const levelOfAccount = ({ email, providers }: { email?: string; providers: string[] }): SignInLevel =>
+  providers.map((p) => lookup(PROVIDERS, p) ?? ('none' as const)).reduce<SignInLevel>(stronger, email ? 'basic' : 'none')
+
 /** The claims every token the platform mints carries: when, and how it was earned. */
 export const mintClaims = (by: PlatformSignIn, now = Date.now()): Record<string, unknown> => ({
   [MINTED_AT]: now,

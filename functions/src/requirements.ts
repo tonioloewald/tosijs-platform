@@ -24,6 +24,8 @@ export function hostRequirements(): Requirements {
 const WHAT: Record<Act, string> = {
   'assign-roles': 'changing who holds a role',
   'approve-install': 'installing on this host',
+  'change-sign-ins': 'changing how you sign in',
+  'authorise-sign-in': 'choosing which sign-ins are authorised',
 }
 
 /**
