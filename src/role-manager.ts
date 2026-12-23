@@ -25,6 +25,7 @@ import {
 import { SchemaEditor, schemaEditor } from './schema-editor'
 import { RoleSchema, Role, emptyRole } from '../functions/shared/role'
 import * as fb from './firebase'
+import { orThrow } from './service-result'
 
 const { h4, button, div, span, template, input } = elements
 
@@ -129,15 +130,13 @@ class RoleManager extends Component<RoleManagerParts> {
 
   loadRoles = async () => {
     try {
-      console.log('Loading roles...')
-      const roles = await fb.service.docs.get({ p: 'role' })
-      console.log('Loaded roles:', roles)
+      const roles = orThrow(await fb.service.docs.get({ p: 'role' }))
       roleManagerData.roles.value = roles || []
     } catch (e) {
       console.error('Failed to load roles:', e)
       postNotification({
         type: 'error',
-        message: `Failed to load roles: ${e}`,
+        message: `Failed to load roles: ${(e as Error).message}`,
       })
     }
   }
@@ -194,20 +193,24 @@ class RoleManager extends Component<RoleManagerParts> {
         // Generate ID from name
         const id =
           editorValue.name.toLowerCase().replace(/[^\w]+/g, '-') + '-role'
-        await fb.service.doc.post({
-          p: `role/${id}`,
-          data: editorValue,
-        })
+        orThrow(
+          await fb.service.doc.post({
+            p: `role/${id}`,
+            data: editorValue,
+          })
+        )
         postNotification({
           type: 'info',
           message: `Role "${editorValue.name}" created`,
           duration: 3,
         })
       } else {
-        await fb.service.doc.put({
-          p: this.originalPath,
-          data: editorValue,
-        })
+        orThrow(
+          await fb.service.doc.put({
+            p: this.originalPath,
+            data: editorValue,
+          })
+        )
         postNotification({
           type: 'info',
           message: `Role "${editorValue.name}" updated`,
@@ -220,7 +223,7 @@ class RoleManager extends Component<RoleManagerParts> {
     } catch (e) {
       postNotification({
         type: 'error',
-        message: `Failed to save role: ${e}`,
+        message: `Failed to save role: ${(e as Error).message}`,
       })
     } finally {
       closeNotification()
@@ -242,7 +245,7 @@ class RoleManager extends Component<RoleManagerParts> {
     })
 
     try {
-      await fb.service.doc.delete({ p: this.originalPath })
+      orThrow(await fb.service.doc.delete({ p: this.originalPath }))
       postNotification({
         type: 'info',
         message: `Role "${selectedRole?.name}" deleted`,
@@ -253,7 +256,7 @@ class RoleManager extends Component<RoleManagerParts> {
     } catch (e) {
       postNotification({
         type: 'error',
-        message: `Failed to delete role: ${e}`,
+        message: `Failed to delete role: ${(e as Error).message}`,
       })
     } finally {
       closeNotification()
