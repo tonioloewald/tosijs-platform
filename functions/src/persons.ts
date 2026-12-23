@@ -9,7 +9,9 @@
  * - `system:person/<id>`: `{ signIns: [uid…], _created }`;
  * - `system:sign-in/<uid>`: `{ person, _created }`, how a request finds its
  *   person. One a pairing made also says so, and who approved it:
- *   `{ by: 'pairing', approvedBy: <uid> }` (#5063).
+ *   `{ by: 'pairing', approvedBy: <uid> }` (#5063). That is for good: such a
+ *   sign-in is never stronger than `paired`, whatever its token says
+ *   (`signInOnRecord`).
  *
  * Neither has a collection config, so `/doc`, `/docs` and every other door
  * refuse them (deny by default); only the platform's own code here writes them.
@@ -58,9 +60,15 @@ export interface SignInRecord {
   approvedBy?: string
 }
 
+/** What the platform knows of a sign-in: whose it is, and whether a pairing made it. */
+export interface OnRecord {
+  person: string
+  paired: boolean
+}
+
 const CACHE_MS = 10_000
 const CACHE_MAX = 10_000
-type Found = Map<string, { person: string; until: number }>
+type Found = Map<string, OnRecord & { until: number }>
 // One cache per store, so a test's fresh store never sees another's persons.
 // Pass the same store object every time (the host's `dataStore`), or nothing
 // is ever found in it.
@@ -76,33 +84,50 @@ function cacheOf(store: object): Found {
   return found
 }
 
-function remember(store: object, uid: string, person: string, now: number): void {
+function remember(store: object, uid: string, record: OnRecord, now: number): void {
   const found = cacheOf(store)
   if (found.size >= CACHE_MAX) found.clear()
-  found.set(uid, { person, until: now + CACHE_MS })
+  found.set(uid, { ...record, until: now + CACHE_MS })
 }
 
 /** A fresh person id: 120 random bits, URL-safe. */
 export const newPersonId = (): string => randomBytes(15).toString('base64url')
 
-const personOn = (doc: { exists: boolean; data: Record<string, unknown> }): string | null => {
+const recordOn = (doc: { exists: boolean; data: Record<string, unknown> }): OnRecord | null => {
   const person = doc.exists ? doc.data.person : undefined
-  return typeof person === 'string' && person !== '' ? person : null
+  return typeof person === 'string' && person !== '' ? { person, paired: doc.data.by === 'pairing' } : null
+}
+
+/**
+ * What is on record about this sign-in, or null when it has no person yet:
+ * whose it is, and whether a pairing made it.
+ *
+ * `paired` matters because a token can't be trusted to say so. Firebase lets
+ * any session add an address or a password to its own user, with the public web
+ * key and nothing of ours in between, and that user's next token is an
+ * ordinary email sign-in's. A phished pairing could make itself strong enough
+ * for the owner's roles that way, and an app changing an address does the same
+ * innocently.
+ */
+export async function signInOnRecord(store: Pick<Store, 'get'>, uid: string, now = Date.now()): Promise<OnRecord | null> {
+  const hit = cacheOf(store).get(uid)
+  if (hit && hit.until > now) return { person: hit.person, paired: hit.paired }
+  const record = recordOn(await store.get(`${SIGN_IN_COLLECTION}/${uid}`))
+  if (record) remember(store, uid, record, now)
+  else cacheOf(store).delete(uid)
+  return record
 }
 
 /** This sign-in's person, or null when it has none yet. */
-export async function personOf(store: Pick<Store, 'get'>, uid: string, now = Date.now()): Promise<string | null> {
-  const hit = cacheOf(store).get(uid)
-  if (hit && hit.until > now) return hit.person
-  const person = personOn(await store.get(`${SIGN_IN_COLLECTION}/${uid}`))
-  if (person) remember(store, uid, person, now)
-  else cacheOf(store).delete(uid)
-  return person
-}
+export const personOf = async (store: Pick<Store, 'get'>, uid: string, now = Date.now()): Promise<string | null> =>
+  (await signInOnRecord(store, uid, now))?.person ?? null
 
 /** This sign-in's person, read inside a transaction (never from the cache), or null. */
-export const personIn = async (tx: Pick<Tx, 'get'>, uid: string): Promise<string | null> =>
-  personOn(await tx.get(`${SIGN_IN_COLLECTION}/${uid}`))
+export const personIn = async (tx: Pick<Tx, 'get'>, uid: string): Promise<string | null> => (await recordIn(tx, uid))?.person ?? null
+
+/** `signInOnRecord`, read inside a transaction. */
+export const recordIn = async (tx: Pick<Tx, 'get'>, uid: string): Promise<OnRecord | null> =>
+  recordOn(await tx.get(`${SIGN_IN_COLLECTION}/${uid}`))
 
 /**
  * Write a new person whose one sign-in is `uid`, inside a transaction whose
@@ -124,17 +149,17 @@ export async function ensurePerson(
   uid: string,
   { now = () => new Date(), newId = newPersonId }: { now?: () => Date; newId?: () => string } = {}
 ): Promise<string> {
-  const person = await store.transaction(async (tx) => {
-    const existing = await personIn(tx, uid)
+  const record = await store.transaction(async (tx) => {
+    const existing = await recordIn(tx, uid)
     if (existing) return existing
     // Made inside the body: a transaction that re-runs makes a new id and
     // discards the old one's writes.
     const id = newId()
     makePerson(tx, uid, id, now().toJSON())
-    return id
+    return { person: id, paired: false }
   })
-  remember(store, uid, person, Date.now())
-  return person
+  remember(store, uid, record, Date.now())
+  return record.person
 }
 
 /**
@@ -155,7 +180,10 @@ export async function acceptInvitations(
   { now = () => new Date(), newId = newPersonId }: { now?: () => Date; newId?: () => string } = {}
 ): Promise<{ person: string; accepted: StoredDoc[] } | null> {
   const outcome = await store.transaction(async (tx) => {
-    const held = await personIn(tx, uid)
+    const record = await recordIn(tx, uid)
+    // An address given to a paired sign-in proves nothing about its person.
+    if (record?.paired) return null
+    const held = record?.person
     const open: StoredDoc[] = []
     for (const path of paths) {
       const doc = await tx.get(path)
@@ -170,7 +198,7 @@ export async function acceptInvitations(
     for (const { path } of accepted) tx.set(path, { persons: [person], accepted: at, _modified: at }, { merge: true })
     return { person, accepted }
   })
-  if (outcome) remember(store, uid, outcome.person, Date.now())
+  if (outcome) remember(store, uid, { person: outcome.person, paired: false }, Date.now())
   return outcome
 }
 
@@ -229,7 +257,6 @@ export async function addPairedSignIn(
     tx.set(`${SIGN_IN_COLLECTION}/${uid}`, { person: id, _created: at, by: 'pairing', approvedBy: approver } satisfies SignInRecord)
     return id
   })
-  if (person) remember(store, approver, person, Date.now())
   return person
 }
 

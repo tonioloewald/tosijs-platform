@@ -143,6 +143,15 @@ describe('claimConfigurator', () => {
     }
   })
 
+  test('nor may a paired sign-in claim, whatever its token says now (#5063)', async () => {
+    const { store, deps } = setup(armed(), {
+      [`system:sign-in/${alice.uid}`]: { person: 'p-1', _created: 'x', by: 'pairing', approvedBy: 'u' },
+    })
+    expect(await claimConfigurator(store, alice, deps)).toEqual({ status: 'refused', reason: 'weak-sign-in' })
+    expect((await store.get(CLAIM_PATH)).data.proof).toBe('live')
+    expect(await store.query('role', { orderBy: '~' })).toEqual([])
+  })
+
   test('a refusal writes NOTHING', async () => {
     const { store, deps } = setup(armed({ proof: 'wrong' }))
     expect(await claimConfigurator(store, alice, deps)).toEqual({ status: 'refused', reason: 'mismatch' })

@@ -20,7 +20,7 @@ import type { Store } from '../collections/store'
 import { ROLES } from '../collections/roles'
 import { MAX_ROLE_DOCS, credentialName, lookupEmail } from '../collections/join-roles'
 import { atLeast, signInLevel } from '../auth/sign-in-level'
-import { makePerson, newPersonId, personIn } from '../persons'
+import { makePerson, newPersonId, recordIn } from '../persons'
 import {
   CLAIM_PATH,
   NONCE_TTL_MS,
@@ -122,7 +122,10 @@ export function claimConfigurator(
     // All reads before any write — a transaction rule, and the reason the role
     // lookup happens up here rather than next to the grant.
     const state = await readState(tx)
-    const held = await personIn(tx, user.uid)
+    const record = await recordIn(tx, user.uid)
+    // Whatever its token says: an address can be added to a paired sign-in.
+    if (record?.paired) return { status: 'refused', reason: 'weak-sign-in' }
+    const held = record?.person ?? null
     const existingRoles = held
       ? await tx.query('role', { arrayContains: { field: 'persons', value: held }, orderBy: '~', limit: MAX_ROLE_DOCS })
       : []

@@ -22,8 +22,8 @@ import {
   MAX_ROLE_DOCS,
   type RoleRecord,
 } from './join-roles'
-import { NO_SIGN_IN, atLeast, signInLevel } from '../auth/sign-in-level'
-import { acceptInvitations, personOf } from '../persons'
+import { NO_SIGN_IN, atLeast, atMost, signInLevel } from '../auth/sign-in-level'
+import { acceptInvitations, personOf, signInOnRecord } from '../persons'
 import {
   TOKEN_PREFIX,
   hashToken,
@@ -127,7 +127,7 @@ async function invitationsTo(store: Pick<Store, 'query'>, email: string): Promis
 }
 
 /**
- * This sign-in's person and the role documents that name them, after accepting
+ * The role documents that name this sign-in's person, after accepting
  * any invitation to the address it has proven (D34, #5032).
  *
  * Roles belong to persons, so a role document that names one grants through
@@ -141,9 +141,13 @@ async function invitationsTo(store: Pick<Store, 'query'>, email: string): Promis
  * A failure to accept leaves the invitation open for the next request, and
  * this one without the role.
  */
-async function rolesFor(deps: PrincipalDeps, uid: string, email: string | undefined): Promise<{ person: string | null; docs: Array<Row<RoleRecord>> }> {
-  const [person, open] = await Promise.all([personOf(deps.store, uid), email ? invitationsTo(deps.store, email) : []])
-  const docs = person ? await rolesOfPerson(deps.store, person) : []
+async function rolesFor(
+  deps: PrincipalDeps,
+  uid: string,
+  person: string | null,
+  email: string | undefined
+): Promise<{ person: string | null; docs: Array<Row<RoleRecord>> }> {
+  const [docs, open] = await Promise.all([person ? rolesOfPerson(deps.store, person) : [], email ? invitationsTo(deps.store, email) : []])
   if (!open.length || !email) return { person, docs }
   try {
     const outcome = await acceptInvitations(deps.store, uid, email, open.map((d) => `role/${d._id}`))
@@ -235,13 +239,17 @@ export async function resolvePrincipal(
   const credential = await deps.verify(bearer)
   if (!credential) return anonymousUser
 
-  // How strongly it signed in, from the same verified credential (D34, #5030).
-  const signIn = signInLevel(credential)
+  // How strongly it signed in, from the same verified credential (D34, #5030),
+  // and never more than what we know of how it came to be: a sign-in a pairing
+  // made stays paired, whatever was added to it since (persons.ts).
+  const record = await signInOnRecord(deps.store, credential.uid)
+  const claimed = signInLevel(credential)
+  const signIn = record?.paired ? atMost(claimed, 'paired') : claimed
   // Only a VERIFIED email may accept an invitation (M1): with email sign-in
   // enabled anyone can create an account under any address. And only a sign-in
   // that proves something itself, which a paired one or a stranger's doesn't.
   const email = atLeast(signIn.level, 'basic') ? lookupEmail(credential) : undefined
-  const { person, docs: held } = await rolesFor(deps, credential.uid, email)
+  const { person, docs: held } = await rolesFor(deps, credential.uid, record?.person ?? null, email)
   // A sign-in too weak for a role carries none, nor anything else its role
   // documents give (attributes, their name): its answers are those of the same
   // person holding no role (D34, #5063). A paired one is what this is for:

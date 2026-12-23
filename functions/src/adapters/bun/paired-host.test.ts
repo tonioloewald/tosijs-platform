@@ -14,7 +14,8 @@ import { join } from 'path'
 import { serveLocal, type LocalHost } from './serve'
 import { dataStore } from '../../datastore'
 import { grantRole } from '../../role-fixture.suite'
-import { ensurePerson } from '../../persons'
+import { addPairedSignIn, ensurePerson } from '../../persons'
+import { resolvePrincipal } from '../../collections/principal'
 import { devSignIn, devToken } from '../local/identity'
 import { sha256Base64Url } from '../../auth/authorize'
 
@@ -74,6 +75,27 @@ describe('a paired sign-in carries its person and no role (D34, #5063)', () => {
     }
     expect((await dataStore.get('role/planted')).exists).toBe(false)
     expect((await dataStore.get(`role/${OWNER}`)).exists).toBe(true)
+  })
+
+  test('an address put on a paired sign-in later does not lift it: it is paired however it signs in (D34)', async () => {
+    // Firebase lets any session add an address to its own user, with the
+    // public web key and nothing of ours in between. The podcast app's 1.0
+    // does it to change an address, and so could a phished pairing. Its next
+    // token is an ordinary email sign-in's; only our record says how it began.
+    const person = await ensurePerson(dataStore, OWNER)
+    const DEVICE = 'paired-dev'
+    expect(await addPairedSignIn(dataStore, { approver: OWNER, approvedAt: Date.now(), uid: DEVICE })).toBe(person)
+    await dataStore.set('role/open-invitation', { name: 'Invited', roles: ['admin'], persons: [], contacts: [{ type: 'email', value: 'new@example.invalid' }], _created: 'x' })
+    for (const level of ['paired', 'basic', 'provider', 'two-factor', 'passkey'] as const) {
+      const token = devToken({ sub: DEVICE, email: 'new@example.invalid', email_verified: true, ...devSignIn(level) })
+      const me = JSON.parse((await call('GET', 'user', token)).body)
+      expect([level, me.name, me.roles]).toEqual([level, 'unknown', []])
+      // Nor may it let in another device, whatever its token says.
+      const seen = await resolvePrincipal(`Bearer ${token}`, { store: dataStore, verify: async () => ({ uid: DEVICE, ...devSignIn(level) }), log: console })
+      expect([level, seen.person, seen.signIn?.level]).toEqual([level, person, 'paired'])
+    }
+    // And it accepts no invitation to the address it was given.
+    expect((await dataStore.get('role/open-invitation')).data.persons).toEqual([])
   })
 
   test('nor can it approve a token its session could not use: the exchange mints nothing', async () => {

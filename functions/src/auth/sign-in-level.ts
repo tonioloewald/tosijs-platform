@@ -30,9 +30,11 @@
  * on the account later doesn't lift a Google or password sign-in, and a paired
  * sign-in stays paired whatever factor it shows.
  *
- * It decides nothing yet: the principal carries it (principal.ts), and only
- * D35's trusted caller reads it (trusted.ts). Withholding the roles a sign-in
- * is too weak for is #5037.
+ * **The credential is not the whole answer.** A user made by a pairing can be
+ * given an address or a password later, straight through Firebase, and its next
+ * token says `password`. So role resolution holds a sign-in on record as
+ * paired to `paired` (principal.ts, persons.ts `signInOnRecord`), and anything
+ * that decides on a level asks the principal, or the record, never this alone.
  */
 
 /** Weakest first. `none` is no sign-in at all, below D34's five. */
@@ -87,6 +89,9 @@ const rank = (level: SignInLevel): number => SIGN_IN_LEVELS.indexOf(level)
 
 /** Is `have` at least as strong as `need`? */
 export const atLeast = (have: SignInLevel, need: SignInLevel): boolean => rank(have) >= rank(need)
+
+/** The same sign-in, no stronger than `most`: what the platform knows of it that its token doesn't say. */
+export const atMost = (signIn: SignIn, most: SignInLevel): SignIn => (rank(signIn.level) > rank(most) ? { ...signIn, level: most } : signIn)
 
 const stronger = (a: SignInLevel, b: SignInLevel): SignInLevel => (rank(a) >= rank(b) ? a : b)
 

@@ -159,7 +159,9 @@ describe('doc.ts denial branches do not disclose existence', () => {
   test('role lookup by email requires a VERIFIED email (M1)', () => {
     // Behaviour: principal.test.ts ("a VERIFIED email accepts an invitation…").
     expect(principalTs).toContain("atLeast(signIn.level, 'basic') ? lookupEmail(credential) : undefined")
-    expect(principalTs).toContain('rolesFor(deps, credential.uid, email)')
+    expect(principalTs).toContain('rolesFor(deps, credential.uid, record?.person ?? null, email)')
+    // And only as strong as the record of how it was made allows (#5063).
+    expect(principalTs).toContain("record?.paired ? atMost(claimed, 'paired') : claimed")
   })
 
   test('doc.ts is wired to the pipeline and keeps no second write path', () => {
